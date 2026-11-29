@@ -1,0 +1,41 @@
+/* Oppsett: Rad, Stabel og DokumentStabel i components/layout. Luft settes med `mellomrom` i komponentene. */
+
+.rad {
+  display: flex;
+  flex-direction: row;
+}
+
+.stabel {
+  display: flex;
+  flex-direction: column;
+}
+
+.dokument-stabel {
+  display: flex;
+  flex-direction: column;
+}
+
+.dokument-stabel > .dokument-stabel-del {
+  display: contents;
+}
+
+.dokument-stabel > .dokument-stabel-del:empty {
+  display: none;
+}
+
+@media print {
+  .dokument-stabel {
+    display: block;
+  }
+
+  .dokument-stabel > .dokument-stabel-del {
+    display: flow-root;
+    break-inside: auto;
+  }
+
+  .dokument-stabel
+    > .dokument-stabel-del:not(:empty)
+    ~ .dokument-stabel-del:not(:empty) {
+    padding-top: var(--dokument-stabel-gap);
+  }
+}

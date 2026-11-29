@@ -1,0 +1,114 @@
+/* Siden i PDF-en: sidestørrelse, marger, topp- og bunntekst og sideskift. */
+
+* {
+  /* A4 er 595 x 842 *punkter*, som tilsvarer 793,7 x 1122,5 CSS-px ved 96 dpi.
+     Å deklarere 595px x 842px ga en side som var 25 % for liten, med bare
+     595 - 128 = 467px innholdsbredde for et oppsett bygget rundt
+     --content-width: 670px. Chromium skjulte dette ved å skalere innholdet ned
+     til det passet (~2/3); WeasyPrint rendrer det tro mot CSS, så innholdet
+     rant over sidekantene. Bruk ekte A4 slik at siden matcher oppsettet. */
+  --paper-width: 210mm;
+  --paper-height: 297mm;
+}
+
+@page {
+  size: var(--paper-width) var(--paper-height);
+  margin: 64px 64px 74px 64px;
+  padding-bottom: 0cm;
+  padding-top: 0cm;
+
+  @top-center {
+    content: element(header);
+    /* Uten eksplisitt bredde blir marginboksen shrink-to-fit og innholdet
+       midtstilt. 100% = bredden på marginbåndet mellom hjørneboksene, som er
+       nøyaktig lik innholdsbredden på siden. */
+    width: 100%;
+    vertical-align: top;
+  }
+  @bottom-center {
+    content: element(footer);
+    width: 100%;
+    vertical-align: bottom;
+  }
+}
+
+/* Innholdet på siden. Padding + border-box i stedet for marginer, ellers flyter
+   boksen ut til høyre for sideområdet og venstre- og høyremargen blir ulike. */
+.container {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0cm 0.5cm;
+  height: 100%;
+}
+
+/* Header og footer er running elements som hentes inn i @top-center /
+   @bottom-center på hver side. De legges ut som en sidebred flex-rad:
+   saksreferanse til venstre, sidetall til høyre. Med `position: relative`
+   ble headeren liggende i den normale flyten og la beslag på hele første side. */
+#header {
+  position: running(header);
+}
+
+#footer {
+  position: running(footer);
+}
+
+#header,
+#footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  width: 100%;
+  font-family: "Source Sans 3";
+  font-size: 8px;
+  line-height: 16px;
+}
+
+#header > span,
+#footer > span {
+  white-space: nowrap;
+}
+
+.pageSeparator {
+  margin-left: 5px;
+  margin-right: 5px;
+}
+
+/* Starter innholdet på en ny side. */
+.ny-side {
+  break-before: page;
+}
+
+.navlogo_new {
+  position: relative;
+  right: 0;
+  top: 20px;
+  scale: 4;
+  margin-top: -15px;
+  margin-right: 90px;
+  margin-bottom: 44px;
+  width: 80px;
+  height: 80px;
+}
+
+@media print {
+  /* `div { break-inside: avoid }` traff *alle* divs, også de ytterste
+     container-divene. En container som er høyere enn én side kan ikke unngå
+     sidebrudd; Chromium ignorerte regelen da, mens WeasyPrint tegnet innholdet
+     oppå hverandre nederst på siden. Begrens derfor til de innerste divene
+     (de som ikke selv inneholder en div), som er de vi faktisk vil holde samlet. */
+  div:not(:has(div)) {
+    break-inside: avoid;
+  }
+
+  .page {
+    margin: 0;
+    border: initial;
+    border-radius: initial;
+    width: initial;
+    min-height: initial;
+    box-shadow: initial;
+    background: initial;
+  }
+}

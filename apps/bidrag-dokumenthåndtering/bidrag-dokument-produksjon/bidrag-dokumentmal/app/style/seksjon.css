@@ -1,0 +1,63 @@
+/* Delene av et notat: tittel, søknadsdetaljer, seksjoner og kolonner. */
+
+/* Notattittelen og datoen øverst. */
+.title2 {
+  display: inline-block;
+  top: 0rem;
+  left: 0;
+  font-weight: bold;
+}
+
+/* Saksnummer og roller øverst i dokumentet. */
+.soknad_detaljer {
+  margin-bottom: 30px;
+}
+
+/* Mottakerens adresse og Navs kontaktinformasjon øverst i vedtaket. */
+.mottakeradresse {
+  margin-bottom: 52px;
+}
+
+/* Overskriften til en seksjon, f.eks. «Inntekter». */
+.section-title {
+  margin: 32px 0 0 0;
+}
+
+/* Overskrift og lenke til vedlegg på samme linje. */
+.elements_inline :first-child {
+  display: inline;
+  margin-right: 16px;
+}
+
+.elements_inline :last-child {
+  display: inline;
+  vertical-align: middle;
+}
+
+.subsection {
+  margin-top: 16px;
+}
+
+.horizontal-line {
+  border-top: 0.8px solid black;
+  width: 100%;
+  margin-top: 13px;
+  margin-bottom: 8px;
+}
+
+/* Teksten saksbehandler har skrevet. */
+.begrunnelse p {
+  padding: 0;
+  margin: 0;
+}
+
+.two_column_view {
+  float: left;
+  width: 50%;
+}
+
+.two_column_view_v2 {
+  display: inline-block;
+  vertical-align: top;
+  margin-right: 16px;
+}

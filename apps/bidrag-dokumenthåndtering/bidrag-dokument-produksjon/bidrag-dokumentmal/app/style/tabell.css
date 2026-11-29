@@ -1,0 +1,88 @@
+/* Tabeller: DokumentTabell, KolonneTabell og FeltTabell. Klassene settes av tabellStil.ts. */
+
+.table {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.table thead {
+  display: table-header-group;
+}
+
+.table tr {
+  display: table-row;
+}
+
+.table thead tr th {
+  display: table-cell;
+  text-align: left;
+}
+
+.table tbody {
+  display: table-row-group;
+}
+
+.table tbody tr th {
+  display: table-cell;
+  text-align: left;
+  font-weight: bold;
+}
+
+.table tbody tr td {
+  display: table-cell;
+}
+
+/* Overskriftsraden med blå bakgrunn. */
+.tabellhode {
+  background-color: var(--tabell-hode);
+}
+
+/* Luft rundt innholdet i en celle i store tabeller. */
+.tabellcelle {
+  padding: 8px 12px;
+}
+
+/* Luft over og under overskriftene i små tabeller. */
+.tabellcelle-liten {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+/* Strek under cellen. Stilen settes på alle sider (med bredde 0 over og på sidene), fordi
+   sammenslåtte tabellkanter (border-collapse) prioriterer `solid` foran `none`. */
+.tabellcelle-kant {
+  border-style: solid;
+  border-width: 0 0 1px 0;
+}
+
+/* Annenhver rad har grå bakgrunn. */
+.tabellcelle-stripet {
+  background-color: var(--tabell-stripe);
+}
+
+/* Detaljer som vises under en rad, f.eks. inntektsposter. */
+.table_row_details {
+  padding-top: 8px;
+}
+
+.table_row_details.tabellcelle-detaljer {
+  padding-bottom: 8px;
+}
+
+.table_row_details dl {
+  margin: 0;
+}
+
+.table_container {
+  margin: 0;
+  padding: 0;
+}
+
+/* Tittel over en tabell, med valgfri undertittel på samme linje. */
+.tabelltittel {
+  display: inline-block;
+  vertical-align: middle;
+  margin-bottom: 8px;
+}

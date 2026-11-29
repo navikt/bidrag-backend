@@ -1,0 +1,124 @@
+/* Privat avtale fra bidragskalkulatoren. */
+
+.bidragskalkulatorContainer {
+  width: 100%;
+
+  h1,
+  h2,
+  h3,
+  p,
+  dt,
+  dd {
+    font-family: "Source Sans Pro", "Source Sans 3", Arial, sans-serif;
+    letter-spacing: normal;
+    color: #000;
+  }
+
+  /* Main title */
+  h1 {
+    font-weight: 600;
+    color: var(--a-blue-800);
+    font-size: 24px;
+    line-height: 26px;
+  }
+
+  /* Section headings */
+  h2 {
+    font-size: 18px;
+    line-height: 22px;
+    font-weight: 600;
+    color: var(--a-blue-800);
+  }
+
+  /* Subheadings (SignaturBoks titles) */
+  h3 {
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 600;
+    color: var(--a-blue-700);
+  }
+
+  /* Definition list labels */
+  dt {
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 600;
+  }
+
+  /* Definition list values */
+  dd {
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 400;
+    margin-left: 0;
+  }
+
+  /* Paragraph text */
+  p {
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 400;
+  }
+
+  .underskrifter h3 {
+    margin-top: 16px;
+    margin-bottom: 12px;
+  }
+
+  .signatur-seksjon {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 25px;
+  }
+
+  .signatur-element {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+  }
+
+  .signature-label {
+    font-size: 11px;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+
+  .signature-line {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 1.2em;
+    border-bottom: 1px dotted #000;
+    line-height: 0;
+  }
+}
+
+@media print {
+  .bidragskalkulatorContainer {
+    page: bidragskalkulatorPage;
+
+    .rad,
+    .stabel {
+      break-inside: auto !important;
+      page-break-inside: auto !important;
+    }
+  }
+}
+
+@page bidragskalkulatorPage {
+  size: auto;
+  margin: 64px 64px 74px 64px;
+  padding-bottom: 0cm;
+  padding-top: 0cm;
+
+  @top-center {
+    content: element(header);
+    width: 100%;
+    vertical-align: top;
+  }
+  @bottom-center {
+    content: element(footer);
+    width: 100%;
+    vertical-align: bottom;
+  }
+}
