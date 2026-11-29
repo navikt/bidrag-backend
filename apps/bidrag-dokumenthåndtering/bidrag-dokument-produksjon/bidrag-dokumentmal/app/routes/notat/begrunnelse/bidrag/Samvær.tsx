@@ -1,38 +1,35 @@
 import { useNotatFelles } from "~/components/notat_felles/NotatContext";
-import { LenkeTilVedlegg } from "~/components/notat_felles/Seksjon";
+import { Seksjon } from "~/components/notat_felles/Seksjon";
+import { ForHverSak, ForHvertBarn } from "~/components/notat_felles/ForHver";
 import { NotatSamvaersperiodeDto, NotatSamvaerBarnDto } from "~/types/Api";
 import {
   DokumentTabell,
   Tabellcelle,
-  Tabellrad,
-} from "~/components/DokumentTabell";
-import { formatPeriode, sortByAge } from "~/utils/date-utils";
-import { FeltTabell, Feltrad } from "~/components/FeltTabell";
+} from "~/components/tabell/DokumentTabell";
+import { FeltTabell, Feltrad } from "~/components/tabell/FeltTabell";
 import NotatBegrunnelse from "~/components/NotatBegrunnelse";
-import DokumentStabel from "~/components/DokumentStabel";
 import { rolleTilVisningsnavnV2 } from "~/utils/visningsnavn";
-import {
-  TypeInnhold,
-  useDokumentFelles,
-} from "~/components/vedtak_felles/FellesContext";
+
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
+import { ForHverPeriode } from "~/components/tabell/ForHverPeriode";
 export default function Samvær() {
   const { data, erAvslag, gjelderFlereSaker } = useNotatFelles();
   if (erAvslag) return null;
   const samvær = data.samværV2;
   if (samvær == null || samvær.barn.length === 0) return null;
   return (
-    <div>
-      <div className={"elements_inline section-title"}>
-        <h2>{tekst("notat.begrunnelse.bidrag.samvær.tittel", "Samvær")}</h2>
-        <LenkeTilVedlegg
-          vedlegg="samvær"
-          lenketekst={tekst(
-            "ord.seVedleggForBeregningsdetaljer",
-            "se vedlegg nr. {} for beregningsdetaljer",
-          )}
-        />
-      </div>
+    <Seksjon
+      tittel={tekst("notat.begrunnelse.bidrag.samvær.tittel", "Samvær")}
+      vedlegg="samvær"
+      lenketekst={(nummer) =>
+        tekst(
+          "ord.seVedleggForBeregningsdetaljer",
+          "se vedlegg nr. {{nummer}} for beregningsdetaljer",
+          { nummer },
+        )
+      }
+    >
       {gjelderFlereSaker ? (
         <SamværPerSak data={samvær.barn} />
       ) : samvær.erSammeForAlle ? (
@@ -40,58 +37,31 @@ export default function Samvær() {
       ) : (
         <SamværBarn data={samvær.barn} />
       )}
-    </div>
+    </Seksjon>
   );
 }
 function SamværPerSak({ data }: { data: NotatSamvaerBarnDto[] }) {
   const { data: notatData } = useNotatFelles();
-  const { typeInnhold } = useDokumentFelles();
-  const sammeSamværForAlleSaker =
-    notatData.samværV2?.sammeSamværForAlleSaker ?? [];
-  const saksnummerListe = Array.from(
-    new Set(data.map((barn) => barn.gjelderBarn.saksnummer)),
-  );
+  const erSammeForAlleISaken = (saksnummer: string) =>
+    notatData.samværV2?.sammeSamværForAlleSaker?.find(
+      (sak) => sak.saksnummer == saksnummer,
+    )?.erLikForAlle;
   return (
-    <DokumentStabel gap={4}>
-      {saksnummerListe.map((saksnummer) => {
-        const barnListe = data.filter(
-          (barn) => barn.gjelderBarn.saksnummer == saksnummer,
-        );
-        const erSammeForAlle = sammeSamværForAlleSaker.find(
-          (it) => it.saksnummer == saksnummer,
-        )?.erLikForAlle;
-        return (
-          <div key={saksnummer}>
-            <div>
-              <FeltTabell>
-                <Feltrad
-                  label={tekst("ord.saksnummer", "Saksnummer")}
-                  labelBold
-                >
-                  {typeInnhold == TypeInnhold.NOTAT
-                    ? saksnummer
-                    : tekst(
-                        "ord.saksnummerMedHenvisning",
-                        "{} (Oppgi saksnummeret ved henvendelse til oss.)",
-                      ).replace("{}", `${saksnummer}`)}
-                </Feltrad>
-              </FeltTabell>
-            </div>
-            {erSammeForAlle ? (
-              <SamværBarnFelles data={barnListe} />
-            ) : (
-              <SamværBarn data={barnListe} />
-            )}
-          </div>
-        );
-      })}
-    </DokumentStabel>
+    <ForHverSak liste={data} sak={(barn) => barn.gjelderBarn.saksnummer}>
+      {(barnISaken, saksnummer) =>
+        erSammeForAlleISaken(saksnummer) ? (
+          <SamværBarnFelles data={barnISaken} />
+        ) : (
+          <SamværBarn data={barnISaken} />
+        )
+      }
+    </ForHverSak>
   );
 }
 function SamværBarnFelles({ data }: { data: NotatSamvaerBarnDto[] }) {
   const førsteSamvær = data[0];
   return (
-    <div className={"mb-medium"}>
+    <Avstand under="stor">
       {data.length === 1 ? (
         <div>
           <FeltTabell>
@@ -113,30 +83,34 @@ function SamværBarnFelles({ data }: { data: NotatSamvaerBarnDto[] }) {
       )}
       <SamværTabell data={førsteSamvær.perioder} />
       <NotatBegrunnelse data={førsteSamvær?.begrunnelse} />
-    </div>
+    </Avstand>
   );
 }
 function SamværBarn({ data }: { data: NotatSamvaerBarnDto[] }) {
-  return data
-    .sort((a, b) => sortByAge(a.gjelderBarn, b.gjelderBarn))
-    .map((barn, i) => (
-      <div className={"mb-medium"} key={barn.gjelderBarn.ident + "-" + i}>
-        <div>
-          <FeltTabell>
-            <Feltrad label={rolleTilVisningsnavnV2(barn.gjelderBarn)} labelBold>
-              {barn.gjelderBarn.navn}
-            </Feltrad>
-          </FeltTabell>
-        </div>
-        <SamværTabell data={barn.perioder} />
-        <NotatBegrunnelse data={barn?.begrunnelse} />
-      </div>
-    ));
+  return (
+    <ForHvertBarn liste={data} barn={(barn) => barn.gjelderBarn}>
+      {(barn) => (
+        <Avstand under="stor">
+          <div>
+            <FeltTabell>
+              <Feltrad
+                label={rolleTilVisningsnavnV2(barn.gjelderBarn)}
+                labelBold
+              >
+                {barn.gjelderBarn.navn}
+              </Feltrad>
+            </FeltTabell>
+          </div>
+          <SamværTabell data={barn.perioder} />
+          <NotatBegrunnelse data={barn?.begrunnelse} />
+        </Avstand>
+      )}
+    </ForHvertBarn>
+  );
 }
 function SamværTabell({ data }: { data: NotatSamvaersperiodeDto[] }) {
   return (
     <DokumentTabell
-      layoutAuto
       bredde="350px"
       kolonner={[
         {
@@ -150,14 +124,13 @@ function SamværTabell({ data }: { data: NotatSamvaersperiodeDto[] }) {
         },
       ]}
     >
-      {data.map((periode, index) => (
-        <Tabellrad key={index} index={index}>
-          <Tabellcelle>
-            {formatPeriode(periode.periode.fom, periode.periode.tom)}
-          </Tabellcelle>
-          <Tabellcelle>{periode.samværsklasseVisningsnavn}</Tabellcelle>
-        </Tabellrad>
-      ))}
+      <ForHverPeriode perioder={data} periode={(periode) => periode.periode}>
+        {(periode) => (
+          <>
+            <Tabellcelle>{periode.samværsklasseVisningsnavn}</Tabellcelle>
+          </>
+        )}
+      </ForHverPeriode>
     </DokumentTabell>
   );
 }

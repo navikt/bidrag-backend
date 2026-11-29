@@ -5,10 +5,11 @@ import {
   formatterProsent,
   rolleTilVisningsnavn,
 } from "~/utils/visningsnavn";
-import { FeltTabell, Feltrad } from "~/components/FeltTabell";
-import { CalculationTable } from "~/components/CalculationTable";
+import { FeltTabell, Feltrad } from "~/components/tabell/FeltTabell";
+import { Beregningstabell } from "~/components/tabell/Beregningstabell";
 import { barnetilleggTiltakspengerVisningsnavn } from "~/constants/beregning";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
 export const BarnetilleggSkattesats = ({ rolle }: { rolle: Rolletype }) => {
   const { barnetilleggBP, barnetilleggBM } = useBeregningDetaljer();
   const barnetillegg = rolle == Rolletype.BP ? barnetilleggBP : barnetilleggBM;
@@ -21,15 +22,16 @@ export const BarnetilleggSkattesats = ({ rolle }: { rolle: Rolletype }) => {
   )
     return null;
   return (
-    <div className={"mb-2"}>
+    <Avstand under="liten">
       <h4>
         {tekst(
           "notat.opplysninger.bidrag.beregningsdetaljer.barnetilleggSkattesats.tittel",
-          "Beregning av skatteprosent på barnetillegg ({rolle})",
-        ).replace("{rolle}", rolleTilVisningsnavn(rolle))}
+          "Beregning av skatteprosent på barnetillegg ({{rolle}})",
+          { rolle: rolleTilVisningsnavn(rolle) },
+        )}
       </h4>
-      <CalculationTable
-        data={[
+      <Beregningstabell
+        rader={[
           {
             label: tekst(
               "notat.opplysninger.bidrag.beregningsdetaljer.barnetilleggSkattesats.skatt",
@@ -86,6 +88,6 @@ export const BarnetilleggSkattesats = ({ rolle }: { rolle: Rolletype }) => {
           >{`${formatterBeløpForBeregning(barnetilleggSkattesats.sumSkatt, true)} / ${formatterBeløpForBeregning(barnetilleggSkattesats.sumInntekt)} = ${formatterProsent(barnetilleggSkattesats.skattFaktor)}`}</Feltrad>
         </FeltTabell>
       </div>
-    </div>
+    </Avstand>
   );
 };

@@ -1,12 +1,13 @@
+import { Seksjon } from "~/components/notat_felles/Seksjon";
 import { Fragment } from "react";
 import { useNotatFelles } from "~/components/notat_felles/NotatContext";
 import { rolleTilVisningsnavn } from "~/utils/visningsnavn";
-import { FeltTabell, Feltrad } from "~/components/FeltTabell";
+import { FeltTabell, Feltrad } from "~/components/tabell/FeltTabell";
 import {
   DokumentTabell,
   Tabellcelle,
   Tabellrad,
-} from "~/components/DokumentTabell";
+} from "~/components/tabell/DokumentTabell";
 import { konverterRolletype } from "~/utils/converter-utils";
 import {
   NotatGebyrDetaljerDto,
@@ -17,6 +18,8 @@ import { PersonV2 } from "~/components/Person";
 import HorizontalLine from "~/components/HorizontalLine";
 import { formater } from "~/utils/visning";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
+import { avstand } from "~/components/layout/mellomrom";
 // Rekkefølgen rollene vises i innenfor hver sak.
 const rollerekkefølge = [Rolletype.BM, Rolletype.BP, Rolletype.BA];
 // Gebyr per sak. Hver sak viser rollene med inntekt og resultat for hver søknad.
@@ -28,10 +31,7 @@ export default function Gebyr() {
   if (saker.length == 0) return null;
   const visSaksnummer = saker.length > 1;
   return (
-    <div>
-      <div className={"elements_inline section-title"}>
-        <h2>{tekst("notat.begrunnelse.bidrag.gebyr.tittel", "Gebyr")}</h2>
-      </div>
+    <Seksjon tittel={tekst("notat.begrunnelse.bidrag.gebyr.tittel", "Gebyr")}>
       {saker.map((sak) => (
         <GebyrForSak
           key={sak.saksnummer}
@@ -39,7 +39,7 @@ export default function Gebyr() {
           visSaksnummer={visSaksnummer}
         />
       ))}
-    </div>
+    </Seksjon>
   );
 }
 function GebyrForSak({
@@ -52,7 +52,7 @@ function GebyrForSak({
   return (
     <>
       {visSaksnummer && (
-        <div className={"mt-4"}>
+        <Avstand over="stor">
           <FeltTabell>
             <Feltrad
               label={tekst("notat.begrunnelse.bidrag.gebyr.søknad.sak", "Sak")}
@@ -61,7 +61,7 @@ function GebyrForSak({
               {sak.saksnummer}
             </Feltrad>
           </FeltTabell>
-        </div>
+        </Avstand>
       )}
       <GebyrForRoller gebyr={sak.gebyrRoller} />
       {sak.gebyr18År.length > 0 && (
@@ -83,7 +83,7 @@ function GebyrForRoller({ gebyr }: { gebyr: NotatGebyrDetaljerDto[] }) {
   return roller.map((søknader, i) => (
     <div
       key={søknader[0].rolle.ident! + i}
-      className={roller.length - 1 == i ? "" : "mb-2"}
+      style={avstand({ under: roller.length - 1 == i ? undefined : "liten" })}
     >
       <GebyrForRolle søknader={søknader} />
       <HorizontalLine />
@@ -98,16 +98,15 @@ function GebyrForRolle({ søknader }: { søknader: NotatGebyrDetaljerDto[] }) {
   const flereSøknader = søknader.length > 1;
   return (
     <>
-      <div className={"mb-1 mt-2"}>
+      <Avstand over="liten" under="ekstraLiten">
         <FeltTabell>
           <Feltrad label={rolleTilVisningsnavn(rolle.rolle!)} labelBold>
             <PersonV2 {...rolle} />
           </Feltrad>
         </FeltTabell>
-      </div>
+      </Avstand>
       <div>
         <DokumentTabell
-          layoutAuto
           kolonner={[
             { tittel: tekst("ord.beskrivelse", "Beskrivelse") },
             { tittel: tekst("ord.beløp", "Beløp") },
@@ -155,7 +154,7 @@ function GebyrForRolle({ søknader }: { søknader: NotatGebyrDetaljerDto[] }) {
         </DokumentTabell>
         {søknader.map((gebyr, i) => (
           <Fragment key={gebyr.søknad?.søknadsid ?? i}>
-            <div className={"mt-4"}>
+            <Avstand over="stor">
               <FeltTabell>
                 {flereSøknader && gebyr.søknad && (
                   <>
@@ -184,7 +183,7 @@ function GebyrForRolle({ søknader }: { søknader: NotatGebyrDetaljerDto[] }) {
                   </Feltrad>
                 )}
               </FeltTabell>
-            </div>
+            </Avstand>
           </Fragment>
         ))}
       </div>

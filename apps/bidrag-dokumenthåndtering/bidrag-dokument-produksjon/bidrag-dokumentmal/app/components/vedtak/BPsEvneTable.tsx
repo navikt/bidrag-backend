@@ -7,12 +7,12 @@ import {
   DokumentTabell,
   Tabellcelle,
   Tabellrad,
-} from "~/components/DokumentTabell";
+} from "~/components/tabell/DokumentTabell";
 import {
   MathDivision,
   MathValue,
   MathMultiplication,
-} from "~/components/CalculationTable";
+} from "~/components/tabell/Beregningstabell";
 import { tekst } from "~/utils/tekst";
 export const BPsEvneTable = ({
   delberegningBidragsevne,
@@ -25,7 +25,6 @@ export const BPsEvneTable = ({
     <>
       <h4>{`Bidragspliktiges evne`}</h4>
       <DokumentTabell
-        layoutAuto
         kolonner={[
           { tittel: tekst("ord.beskrivelse", "Beskrivelse"), bredde: "250px" },
           {

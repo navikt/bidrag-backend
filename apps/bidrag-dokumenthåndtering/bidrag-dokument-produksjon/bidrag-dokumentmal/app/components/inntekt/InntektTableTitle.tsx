@@ -1,3 +1,5 @@
+import { avstand } from "~/components/layout/mellomrom";
+
 export default function InntektTableTitle({
   title,
   subtitle,
@@ -10,7 +12,8 @@ export default function InntektTableTitle({
   if (!title) return null;
   return (
     <div
-      className={`inline-block align-middle mb-2 ${witMarginTop ? "mt-4" : ""}`}
+      className="tabelltittel"
+      style={avstand({ over: witMarginTop ? "stor" : undefined })}
     >
       <h3 style={{ padding: 0, margin: "0 0 5px 0", display: "inline" }}>
         {title}

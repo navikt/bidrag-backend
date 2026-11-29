@@ -1,37 +1,42 @@
-import {
-  useNotatFelles,
-  useVedleggNummer,
-} from "~/components/notat_felles/NotatContext";
-import elementIds from "~/utils/elementIds";
+import { useNotatFelles } from "~/components/notat_felles/NotatContext";
 import {
   DokumentTabell,
   Tabellcelle,
   Tabellrad,
-} from "~/components/DokumentTabell";
-import DokumentStabel from "~/components/DokumentStabel";
+} from "~/components/tabell/DokumentTabell";
+import DokumentStabel from "~/components/layout/DokumentStabel";
 import { NotatSamvaerBarnDto, NotatSamvaersperiodeDto } from "~/types/Api";
-import { FeltTabell, Feltrad } from "~/components/FeltTabell";
+import { FeltTabell, Feltrad } from "~/components/tabell/FeltTabell";
 import { formatPeriode } from "~/utils/date-utils";
 import { rolleTilVisningsnavnV2 } from "~/utils/visningsnavn";
 import { tekst } from "~/utils/tekst";
+import { VedleggSeksjon } from "~/components/notat_felles/Seksjon";
+import { ForHvertBarn } from "~/components/notat_felles/ForHver";
 export default function VedleggSamvær() {
-  const vedleggNummer = useVedleggNummer("samvær");
   const { data, erAvslag } = useNotatFelles();
   if (erAvslag) return null;
   return (
-    <div className={`${vedleggNummer == 1 ? "break-before-page" : ""}`}>
-      <h2 id={elementIds.vedleggSamvær}>
-        {tekst(
+    <VedleggSeksjon
+      vedlegg="samvær"
+      tittel={(nummer) =>
+        tekst(
           "notat.opplysninger.bidrag.samvær.tittel",
-          "Vedlegg nr. {}: Samvær",
-        ).replace("{}", `${vedleggNummer}`)}
-      </h2>
-      {(data.samværV2?.barn ?? []).map((samværBarn, index) => (
-        <div key={index + "-" + samværBarn.gjelderBarn.ident}>
-          <SamværsberegningDetaljerBarn samværBarn={samværBarn} key={index} />
-        </div>
-      ))}
-    </div>
+          "Vedlegg nr. {{nummer}}: Samvær",
+          { nummer },
+        )
+      }
+    >
+      <ForHvertBarn
+        liste={data.samværV2?.barn ?? []}
+        barn={(samværBarn) => samværBarn.gjelderBarn}
+      >
+        {(samværBarn) => (
+          <div>
+            <SamværsberegningDetaljerBarn samværBarn={samværBarn} />
+          </div>
+        )}
+      </ForHvertBarn>
+    </VedleggSeksjon>
   );
 }
 function SamværsberegningDetaljerBarn({
@@ -43,7 +48,7 @@ function SamværsberegningDetaljerBarn({
     (p) => p.beregning != null,
   );
   return (
-    <DokumentStabel gap={2}>
+    <DokumentStabel mellomrom="liten">
       <div>
         <FeltTabell>
           <Feltrad
@@ -93,21 +98,25 @@ function SamværKalkulatorTable({
     if (gjennomsnittligSamværPerMåned === 0) return "";
     return tekst(
       "notat.opplysninger.bidrag.samvær.beregning.samværPerMåned",
-      " (samvær per måned: {antall} {netter})",
-    )
-      .replace("{antall}", `${gjennomsnittligSamværPerMåned}`)
-      .replace(
-        "{netter}",
-        gjennomsnittligSamværPerMåned === 1
-          ? tekst("notat.opplysninger.bidrag.samvær.beregning.natt", "natt")
-          : tekst(
-              "notat.opplysninger.bidrag.samvær.beregning.netter",
-              "netter",
-            ),
-      );
+      " (samvær per måned: {{antall}} {{netter}})",
+      {
+        antall: gjennomsnittligSamværPerMåned,
+        netter:
+          gjennomsnittligSamværPerMåned === 1
+            ? tekst("notat.opplysninger.bidrag.samvær.beregning.natt", "natt")
+            : tekst(
+                "notat.opplysninger.bidrag.samvær.beregning.netter",
+                "netter",
+              ),
+      },
+    );
   };
   return (
-    <DokumentStabel gap={1} className="pt-2 pb-2">
+    <DokumentStabel
+      mellomrom="ekstraLiten"
+      polstringOver="liten"
+      polstringUnder="liten"
+    >
       <div>
         {tekst(
           "notat.opplysninger.bidrag.samvær.regelmessigSamvær.tittel",
@@ -129,14 +138,14 @@ function SamværKalkulatorTable({
           >
             {tekst(
               "notat.opplysninger.bidrag.samvær.regelmessigSamvær.antallNetterVerdi",
-              "{} / 14 dager",
-            ).replace("{}", `${beregning!.regelmessigSamværNetter}`)}
+              "{{verdi}} / 14 dager",
+              { verdi: beregning!.regelmessigSamværNetter },
+            )}
           </Feltrad>
         </FeltTabell>
       </div>
       <div>
         <DokumentTabell
-          layoutAuto
           kolonner={[
             {
               tittel: tekst(
@@ -180,10 +189,12 @@ function SamværKalkulatorTable({
             >
               {tekst(
                 "notat.opplysninger.bidrag.samvær.beregning.samværsklasse",
-                "Samværsklasse {samværsklasse}{samværPerMåned}",
-              )
-                .replace("{samværsklasse}", `${samværsklasseVisningsnavn}`)
-                .replace("{samværPerMåned}", samværNetterBeskrivelse())}
+                "Samværsklasse {{samværsklasse}}{{samværPerMåned}}",
+                {
+                  samværsklasse: samværsklasseVisningsnavn,
+                  samværPerMåned: samværNetterBeskrivelse(),
+                },
+              )}
             </Feltrad>
           </FeltTabell>
         </div>

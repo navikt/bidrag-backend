@@ -1,6 +1,8 @@
 import xss from "xss";
 import { NotatBegrunnelseDto } from "~/types/Api";
-import { FeltTabell, Feltrader, Feltrad } from "~/components/FeltTabell";
+import { FeltTabell, Feltrader, Feltrad } from "~/components/tabell/FeltTabell";
+import { Avstand } from "~/components/layout/Avstand";
+import { avstand } from "~/components/layout/mellomrom";
 
 type NotatProps = {
   data?: NotatBegrunnelseDto;
@@ -12,8 +14,8 @@ export default function NotatBegrunnelse({
 }: NotatProps) {
   return (
     <div
-      className={"mt-2"}
       style={{
+        ...avstand({ over: "liten" }),
         maxWidth: "35rem",
         overflowWrap: "anywhere",
       }}
@@ -40,7 +42,7 @@ export default function NotatBegrunnelse({
         </FeltTabell>
       </div>
       {data?.innholdFraOmgjortVedtak && (
-        <div className={"pt-1"}>
+        <Avstand polstringOver="ekstraLiten">
           <FeltTabell>
             <Feltrad
               label={
@@ -61,7 +63,7 @@ export default function NotatBegrunnelse({
               }
             </Feltrad>
           </FeltTabell>
-        </div>
+        </Avstand>
       )}
     </div>
   );

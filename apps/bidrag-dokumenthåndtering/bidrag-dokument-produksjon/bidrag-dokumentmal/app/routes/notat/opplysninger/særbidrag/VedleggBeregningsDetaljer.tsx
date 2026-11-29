@@ -1,25 +1,22 @@
-import elementIds from "~/utils/elementIds";
 import { formatterBeløp } from "~/utils/visningsnavn";
 import {
   Resultatkode,
   NotatResultatSaerbidragsberegningDto,
 } from "~/types/Api";
-import {
-  useNotatFelles,
-  useVedleggNummer,
-} from "~/components/notat_felles/NotatContext";
+import { useNotatFelles } from "~/components/notat_felles/NotatContext";
 import { erResutlatMedBeregning } from "~/routes/notat/felles/SærbidragHelpers";
 import { BPsEvneTable } from "~/components/vedtak/BPsEvneTable";
 import {
   DokumentTabell,
   Tabellcelle,
   Tabellrad,
-} from "~/components/DokumentTabell";
+} from "~/components/tabell/DokumentTabell";
 import { BPsAndel } from "~/routes/notat/opplysninger/særbidrag/BPAndelTable";
 import { BPsBeregnedeTotalbidrag } from "~/routes/notat/opplysninger/særbidrag/BPsBeregnedeTotalbidrag";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
+import { VedleggSeksjon } from "~/components/notat_felles/Seksjon";
 export default function VedleggBeregningsDetaljer() {
-  const vedleggNummer = useVedleggNummer("beregningsdetaljer");
   const { data } = useNotatFelles();
   if (
     !erResutlatMedBeregning(
@@ -28,15 +25,18 @@ export default function VedleggBeregningsDetaljer() {
   )
     return null;
   return (
-    <div className={`${vedleggNummer == 1 ? "break-before-page" : ""}`}>
-      <h2 id={elementIds.vedleggBeregningsdetaljer} className={"pb-2"}>
-        {tekst(
+    <VedleggSeksjon
+      vedlegg="beregningsdetaljer"
+      tittel={(nummer) =>
+        tekst(
           "notat.opplysninger.særbidrag.beregningsdetaljer.vedleggBeregningsdetaljer.tittel",
-          "Vedlegg nr. {}: Beregningsdetaljer",
-        ).replace("{}", vedleggNummer.toString())}
-      </h2>
+          "Vedlegg nr. {{nummer}}: Beregningsdetaljer",
+          { nummer },
+        )
+      }
+    >
       <VedleggBeregningsDetaljerInnhold />
-    </div>
+    </VedleggSeksjon>
   );
 }
 function VedleggBeregningsDetaljerInnhold() {
@@ -53,18 +53,18 @@ function VedleggBeregningsDetaljerInnhold() {
   return (
     <>
       <BPsAndel />
-      <div className={"mb-medium"} />
+      <Avstand under="stor" />
       <BPsEvneTable
         inntekter={beregnetSærbidrag.inntekter!}
         delberegningBidragsevne={beregnetSærbidrag.delberegningBidragsevne!}
       />
-      <div className={"mb-medium"} />
+      <Avstand under="stor" />
       <BPsBeregnedeTotalbidrag
         delberegning={
           beregnetSærbidrag.delberegningBidragspliktigesBeregnedeTotalbidrag!
         }
       />
-      <div className={"mb-medium"} />
+      <Avstand under="stor" />
 
       <DokumentTabell
         kolonner={[

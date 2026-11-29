@@ -4,7 +4,6 @@ import {
   type MetaFunction,
 } from "react-router";
 import { PropsWithChildren } from "react";
-import "~/style/style.css";
 import {
   NotatDel,
   NotatProvider,
@@ -81,8 +80,6 @@ export default function NotatSide({
     <div id={id}>
       <NotatProvider
         data={data}
-        styling={"V2"}
-        renderPDFVersion={response.renderPDFVersion}
         renderMode={renderMode}
         vedlegg={vedlegg(data)}
         del={del}

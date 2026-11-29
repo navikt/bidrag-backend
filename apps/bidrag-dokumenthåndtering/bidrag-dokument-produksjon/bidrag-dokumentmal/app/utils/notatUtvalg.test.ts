@@ -10,6 +10,10 @@ import {
 import {
   delUnderholdskostnader,
   finnInntekterFor,
+  grupperPerBarn,
+  grupperPerSak,
+  sorterEtterPeriode,
+  sorterEtterAlder,
   velgRoller,
 } from "~/utils/notatUtvalg";
 
@@ -114,5 +118,81 @@ describe("delUnderholdskostnader", () => {
       søknadsbarn: [],
       andreBarn: [],
     });
+  });
+});
+
+describe("sorterEtterAlder", () => {
+  it("skal sortere eldst først uten å endre lista som sendes inn", () => {
+    const liste = [{ barn: yngsteBarn }, { barn: eldsteBarn }];
+
+    const sortert = sorterEtterAlder(liste, (rad) => rad.barn);
+
+    expect(sortert.map((rad) => rad.barn.ident)).toEqual(["eldst", "yngst"]);
+    expect(liste.map((rad) => rad.barn.ident)).toEqual(["yngst", "eldst"]);
+  });
+});
+
+describe("grupperPerBarn", () => {
+  it("skal samle radene per barn med barna sortert eldst først", () => {
+    const rader = [
+      { barn: yngsteBarn, beløp: 1 },
+      { barn: eldsteBarn, beløp: 2 },
+      { barn: yngsteBarn, beløp: 3 },
+    ];
+
+    const grupper = grupperPerBarn(rader, (rad) => rad.barn);
+
+    expect(
+      grupper.map((g) => [g.barn.ident, g.rader.map((r) => r.beløp)]),
+    ).toEqual([
+      ["eldst", [2]],
+      ["yngst", [1, 3]],
+    ]);
+  });
+
+  it("skal bruke fødselsdatoen når barnet mangler ident", () => {
+    const utenIdent = { ...yngsteBarn, ident: undefined };
+    const grupper = grupperPerBarn(
+      [{ barn: utenIdent }, { barn: utenIdent }],
+      (rad) => rad.barn,
+    );
+
+    expect(grupper).toHaveLength(1);
+    expect(grupper[0].rader).toHaveLength(2);
+  });
+
+  it("skal gi tom liste når det ikke finnes rader", () => {
+    expect(
+      grupperPerBarn([], (rad: { barn: DokumentmalPersonDto }) => rad.barn),
+    ).toEqual([]);
+  });
+});
+
+describe("grupperPerSak", () => {
+  it("skal samle radene per sak i den rekkefølgen sakene først står", () => {
+    const rader = [
+      { sak: "2", navn: "a" },
+      { sak: "1", navn: "b" },
+      { sak: "2", navn: "c" },
+    ];
+
+    expect(grupperPerSak(rader, (rad) => rad.sak)).toEqual([
+      { saksnummer: "2", rader: [rader[0], rader[2]] },
+      { saksnummer: "1", rader: [rader[1]] },
+    ]);
+  });
+});
+
+describe("sorterEtterPeriode", () => {
+  it("skal sortere tidligst først og legge perioder uten start sist", () => {
+    const liste = [
+      { navn: "mangler", fom: undefined },
+      { navn: "mars", fom: "2024-03" },
+      { navn: "januar", fom: "2024-01" },
+    ];
+    expect(
+      sorterEtterPeriode(liste, (rad) => rad.fom).map((rad) => rad.navn),
+    ).toEqual(["januar", "mars", "mangler"]);
+    expect(liste[0].navn).toBe("mangler");
   });
 });

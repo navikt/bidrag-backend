@@ -1,4 +1,5 @@
 import copy
+import json
 from pathlib import Path
 import signal
 import unittest
@@ -9,10 +10,10 @@ from weasyprint.formatting_structure.boxes import TableBox, TextBox
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / "app/components/__tests__/__snapshots__/DokumentStabel.html"
+FIXTURE = ROOT / "app/components/layout/__tests__/__snapshots__/DokumentStabel.html"
+STYLE_DIR = ROOT / "app/style"
 STYLESHEETS = [
-    ROOT / "app/style/style.css",
-    ROOT / "app/style/tw_output.css",
+    STYLE_DIR / name for name in json.loads((STYLE_DIR / "stilark.json").read_text())
 ]
 TOLERANCE_PX = 0.1
 RENDER_TIMEOUT_SECONDS = 15
@@ -58,8 +59,8 @@ class DokumentStabelLayoutTest(unittest.TestCase):
             element.set(
                 "class",
                 " ".join(
-                    name for name in element.get("class").split()
-                    if name != "dokument-stabel"
+                    "stabel" if name == "dokument-stabel" else name
+                    for name in element.get("class").split()
                 ),
             )
             children = list(element)

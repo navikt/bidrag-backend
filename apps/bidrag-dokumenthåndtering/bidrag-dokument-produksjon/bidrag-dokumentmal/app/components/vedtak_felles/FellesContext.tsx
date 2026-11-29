@@ -6,7 +6,6 @@ import {
   VedtakNotatDto,
 } from "~/types/Api";
 import { konverterRolletype, erRolle } from "~/utils/converter-utils";
-import { ThemeProvider, Styling } from "~/components/notat_felles/ThemeContext";
 
 interface IDokumentFellesContext {
   bidragsmottaker: DokumentmalPersonDto;
@@ -27,13 +26,11 @@ export function useDokumentFelles(): IDokumentFellesContext {
   return useContext(DokumentFellesContext) as IDokumentFellesContext;
 }
 export type FellesDataProps = {
-  styling: Styling;
   notat?: VedtakNotatDto;
   dokumentbestilling?: DokumentBestilling;
 };
 
 export function DokumentFellesProvider({
-  styling,
   children,
   notat,
   dokumentbestilling,
@@ -44,19 +41,17 @@ export function DokumentFellesProvider({
     rolle: konverterRolletype(d.rolle),
   }));
   return (
-    <ThemeProvider styling={styling}>
-      <DokumentFellesContext.Provider
-        value={{
-          typeInnhold: notat ? TypeInnhold.NOTAT : TypeInnhold.VEDTAK,
-          roller: roller,
-          saksnummer: notat?.saksnummer ?? dokumentbestilling?.saksnummer ?? "",
-          bidragsmottaker: roller.find(erRolle(Rolletype.BM))!,
-          bidragspliktig: roller.find(erRolle(Rolletype.BP)),
-          søknadsbarn: roller.filter(erRolle(Rolletype.BA)),
-        }}
-      >
-        {children}
-      </DokumentFellesContext.Provider>
-    </ThemeProvider>
+    <DokumentFellesContext.Provider
+      value={{
+        typeInnhold: notat ? TypeInnhold.NOTAT : TypeInnhold.VEDTAK,
+        roller: roller,
+        saksnummer: notat?.saksnummer ?? dokumentbestilling?.saksnummer ?? "",
+        bidragsmottaker: roller.find(erRolle(Rolletype.BM))!,
+        bidragspliktig: roller.find(erRolle(Rolletype.BP)),
+        søknadsbarn: roller.filter(erRolle(Rolletype.BA)),
+      }}
+    >
+      {children}
+    </DokumentFellesContext.Provider>
   );
 }

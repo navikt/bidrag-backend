@@ -4,13 +4,14 @@ import {
   formatterBeløpForBeregning,
   formatterProsent,
 } from "~/utils/visningsnavn";
-import { FeltTabell, JusterteFeltrader } from "~/components/FeltTabell";
+import { FeltTabell, JusterteFeltrader } from "~/components/tabell/FeltTabell";
 import {
   MathValue,
   MathMultiplication,
-  CalculationTable,
-} from "~/components/CalculationTable";
+  Beregningstabell,
+} from "~/components/tabell/Beregningstabell";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
 export const BPsAndel = () => {
   const { data } = useNotatFelles();
   const beregnetSærbidrag = data.vedtak!
@@ -26,13 +27,12 @@ export const BPsAndel = () => {
           "Bidragspliktiges andel",
         )}
       </h4>
-      <CalculationTable
-        width={"55%"}
-        resultColumnWidth="100px"
-        alignResults
-        withContainer={false}
-        className={"pb-2 "}
-        data={[
+      <Beregningstabell
+        bredde={"55%"}
+        resultatbredde="100px"
+        høyrejusterResultat
+        holdSamlet={false}
+        rader={[
           {
             label: tekst(
               "notat.opplysninger.særbidrag.beregningsdetaljer.bpsAndel.bidragspliktigesInntekt",
@@ -68,7 +68,7 @@ export const BPsAndel = () => {
             ),
           },
         ]}
-        summary={{
+        sum={{
           label: tekst(
             "notat.opplysninger.særbidrag.beregningsdetaljer.bpsAndel.totalInntekt",
             "Total inntekt",
@@ -80,7 +80,7 @@ export const BPsAndel = () => {
         }}
       />
 
-      <div className={"pt-2"}>
+      <Avstand polstringOver="liten">
         <FeltTabell>
           <JusterteFeltrader
             rows={[
@@ -103,11 +103,11 @@ export const BPsAndel = () => {
             ]}
           />
         </FeltTabell>
-      </div>
+      </Avstand>
       <>
         {delberegningBpsAndel.endeligAndelFaktor !==
           delberegningBpsAndel.beregnetAndelFaktor && (
-          <div className="text-red-500" style={{ width: "200px" }}>
+          <div className="advarsel" style={{ width: "200px" }}>
             {tekst(
               "notat.opplysninger.særbidrag.beregningsdetaljer.bpsAndel.andelBegrensetTil",
               "Andel begrenset til",

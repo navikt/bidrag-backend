@@ -1,10 +1,11 @@
-import { FeltTabell, Feltrad } from "~/components/FeltTabell";
+import { FeltTabell, Feltrad } from "~/components/tabell/FeltTabell";
 import {
   formatterBeløpForBeregning,
   formatterProsent,
 } from "~/utils/visningsnavn";
 import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/VedleggBeregningsDetaljer";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
 export const EndringUnderGrense = () => {
   const {
     endringUnderGrense,
@@ -14,7 +15,7 @@ export const EndringUnderGrense = () => {
   } = useBeregningDetaljer();
   if (!erEndringUnderGrense) return null;
   return (
-    <div className={"pt-2"}>
+    <Avstand polstringOver="liten">
       <h4>
         {tekst(
           "notat.opplysninger.bidrag.beregningsdetaljer.endringUnderGrense.tittel",
@@ -37,6 +38,6 @@ export const EndringUnderGrense = () => {
           >{`(${formatterBeløpForBeregning(endeligBeløp)} - ${formatterBeløpForBeregning(sluttberegning.beregnetBeløp)}) / ${formatterBeløpForBeregning(endeligBeløp)} = ${formatterProsent(endringUnderGrense.faktiskEndringFaktor)}`}</Feltrad>
         </FeltTabell>
       </div>
-    </div>
+    </Avstand>
   );
 };

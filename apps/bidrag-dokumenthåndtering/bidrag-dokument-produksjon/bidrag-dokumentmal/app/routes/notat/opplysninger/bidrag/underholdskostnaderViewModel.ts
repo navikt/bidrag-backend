@@ -1,4 +1,4 @@
-import type { CalculationTableRow } from "~/components/CalculationTable";
+import type { Beregningsrad } from "~/components/tabell/Beregningstabell";
 import {
   InntektBelopstype,
   NotatUnderholdskostnadPeriodeBeregningsdetaljer,
@@ -19,28 +19,24 @@ export function harTilleggsstønad(detaljer: Beregningsdetaljer): boolean {
 
 export function lagFaktiskTilsynsutgiftRader(
   detaljer: Beregningsdetaljer,
-): CalculationTableRow[] {
+): Beregningsrad[] {
   return detaljer.tilsynsutgifterBarn.map((barn) => ({
     label: barn.gjelderBarn.navn,
     calculation: tekst(
       "notat.opplysninger.bidrag.underholdskostnader.faktiskTilsynsutgifter.beregning",
-      "({totalTilsynsutgift} - {kostpenger}) x 11/12",
-    )
-      .replace(
-        "{totalTilsynsutgift}",
-        formatterBeløpForBeregning(barn.totalTilsynsutgift),
-      )
-      .replace(
-        "{kostpenger}",
-        formatterBeløpForBeregning(barn.kostpenger ?? undefined),
-      ),
+      "({{totalTilsynsutgift}} - {{kostpenger}}) x 11/12",
+      {
+        totalTilsynsutgift: formatterBeløpForBeregning(barn.totalTilsynsutgift),
+        kostpenger: formatterBeløpForBeregning(barn.kostpenger ?? undefined),
+      },
+    ),
     result: formatterBeløpForBeregning(barn.faktiskUtgiftBeregnet),
   }));
 }
 
 export function lagTilleggsstønadRader(
   detaljer: Beregningsdetaljer,
-): CalculationTableRow[] {
+): Beregningsrad[] {
   return detaljer.tilsynsutgifterBarn
     .filter(({ tilleggsstønadBeløp }) => tilleggsstønadBeløp !== undefined)
     .map((barn) => ({
@@ -49,17 +45,21 @@ export function lagTilleggsstønadRader(
         barn.beløpstype === InntektBelopstype.DAGSATS
           ? tekst(
               "notat.opplysninger.bidrag.underholdskostnader.tilleggsstønadBeregning.beregningDagsats",
-              "({beløp} x 260) / 12 x 11 / 12",
-            ).replace(
-              "{beløp}",
-              formatterBeløpForBeregning(barn.tilleggsstønadBeløp ?? undefined),
+              "({{beløp}} x 260) / 12 x 11 / 12",
+              {
+                beløp: formatterBeløpForBeregning(
+                  barn.tilleggsstønadBeløp ?? undefined,
+                ),
+              },
             )
           : tekst(
               "notat.opplysninger.bidrag.underholdskostnader.tilleggsstønadBeregning.beregning",
-              "{beløp} x 11 / 12",
-            ).replace(
-              "{beløp}",
-              formatterBeløpForBeregning(barn.tilleggsstønadBeløp ?? undefined),
+              "{{beløp}} x 11 / 12",
+              {
+                beløp: formatterBeløpForBeregning(
+                  barn.tilleggsstønadBeløp ?? undefined,
+                ),
+              },
             ),
       result: formatterBeløpForBeregning(barn.tilleggsstønad ?? undefined),
     }));
@@ -67,22 +67,20 @@ export function lagTilleggsstønadRader(
 
 export function lagTilsynsutgiftRader(
   detaljer: Beregningsdetaljer,
-): CalculationTableRow[] {
+): Beregningsrad[] {
   const barnRader = detaljer.tilsynsutgifterBarn.map((barn) => ({
     label: barn.gjelderBarn.navn,
     calculation: barn.tilleggsstønad
       ? tekst(
           "notat.opplysninger.bidrag.underholdskostnader.tilsynsutgifter.beregning",
-          "{faktiskUtgift} - {tilleggsstønad}",
+          "{{faktiskUtgift}} - {{tilleggsstønad}}",
+          {
+            faktiskUtgift: formatterBeløpForBeregning(
+              barn.faktiskUtgiftBeregnet,
+            ),
+            tilleggsstønad: formatterBeløpForBeregning(barn.tilleggsstønad),
+          },
         )
-          .replace(
-            "{faktiskUtgift}",
-            formatterBeløpForBeregning(barn.faktiskUtgiftBeregnet),
-          )
-          .replace(
-            "{tilleggsstønad}",
-            formatterBeløpForBeregning(barn.tilleggsstønad),
-          )
       : undefined,
     result: formatterBeløpForBeregning(barn.beløp),
   }));
@@ -99,7 +97,7 @@ export function lagTilsynsutgiftRader(
 
 export function lagSkattefradragRader(
   detaljer: Beregningsdetaljer,
-): CalculationTableRow[] {
+): Beregningsrad[] {
   return [
     {
       label: tekst(
@@ -108,13 +106,14 @@ export function lagSkattefradragRader(
       ),
       calculation: tekst(
         "notat.opplysninger.bidrag.underholdskostnader.skattefradrag.maksFradragBeregning",
-        "{sjablonMaksFradrag} x {skattesats}",
-      )
-        .replace(
-          "{sjablonMaksFradrag}",
-          formatterBeløpForBeregning(detaljer.sjablonMaksFradrag),
-        )
-        .replace("{skattesats}", formatterProsent(detaljer.skattesatsFaktor)),
+        "{{sjablonMaksFradrag}} x {{skattesats}}",
+        {
+          sjablonMaksFradrag: formatterBeløpForBeregning(
+            detaljer.sjablonMaksFradrag,
+          ),
+          skattesats: formatterProsent(detaljer.skattesatsFaktor),
+        },
+      ),
       result: formatterBeløpForBeregning(detaljer.skattefradragMaksFradrag),
     },
     {
@@ -124,13 +123,14 @@ export function lagSkattefradragRader(
       ),
       calculation: tekst(
         "notat.opplysninger.bidrag.underholdskostnader.skattefradrag.totalTilsynsutgiftBeregning",
-        "{totalTilsynsutgift} x {skattesats}",
-      )
-        .replace(
-          "{totalTilsynsutgift}",
-          formatterBeløpForBeregning(detaljer.totalTilsynsutgift),
-        )
-        .replace("{skattesats}", formatterProsent(detaljer.skattesatsFaktor)),
+        "{{totalTilsynsutgift}} x {{skattesats}}",
+        {
+          totalTilsynsutgift: formatterBeløpForBeregning(
+            detaljer.totalTilsynsutgift,
+          ),
+          skattesats: formatterProsent(detaljer.skattesatsFaktor),
+        },
+      ),
       result: formatterBeløpForBeregning(
         detaljer.skattefradragTotalTilsynsutgift,
       ),
@@ -148,7 +148,7 @@ export function lagSkattefradragRader(
 
 export function lagBeregnetTilsynsutgiftRader(
   detaljer: Beregningsdetaljer,
-): CalculationTableRow[] {
+): Beregningsrad[] {
   return [
     {
       label: tekst(
@@ -158,16 +158,14 @@ export function lagBeregnetTilsynsutgiftRader(
       calculation: detaljer.erBegrensetAvMaksTilsyn
         ? tekst(
             "notat.opplysninger.bidrag.underholdskostnader.beregnetTilsynsutgifter.bruttoBeløpBeregning",
-            "{totalTilsynsutgift} x {fordelingFaktor}",
+            "{{totalTilsynsutgift}} x {{fordelingFaktor}}",
+            {
+              totalTilsynsutgift: formatterBeløpForBeregning(
+                detaljer.totalTilsynsutgift,
+              ),
+              fordelingFaktor: formatterProsent(detaljer.fordelingFaktor),
+            },
           )
-            .replace(
-              "{totalTilsynsutgift}",
-              formatterBeløpForBeregning(detaljer.totalTilsynsutgift),
-            )
-            .replace(
-              "{fordelingFaktor}",
-              formatterProsent(detaljer.fordelingFaktor),
-            )
         : undefined,
       result: formatterBeløpForBeregning(detaljer.justertBruttoTilsynsutgift),
     },
@@ -178,22 +176,18 @@ export function lagBeregnetTilsynsutgiftRader(
       ),
       calculation: tekst(
         "notat.opplysninger.bidrag.underholdskostnader.beregnetTilsynsutgifter.skattefradragPerBarnBeregning",
-        "{skattefradrag} / {antallBarn}",
-      )
-        .replace(
-          "{skattefradrag}",
-          formatterBeløpForBeregning(detaljer.skattefradrag),
-        )
-        .replace(
-          "{antallBarn}",
-          formatterBeløpForBeregning(detaljer.antallBarnMedTilsynsutgifter),
-        ),
+        "{{skattefradrag}} / {{antallBarn}}",
+        {
+          skattefradrag: formatterBeløpForBeregning(detaljer.skattefradrag),
+          antallBarn: formatterBeløpForBeregning(
+            detaljer.antallBarnMedTilsynsutgifter,
+          ),
+        },
+      ),
       result: tekst(
         "notat.opplysninger.bidrag.underholdskostnader.beregnetTilsynsutgifter.skattefradragPerBarnResultat",
-        "- {}",
-      ).replace(
-        "{}",
-        formatterBeløpForBeregning(detaljer.skattefradragPerBarn),
+        "- {{verdi}}",
+        { verdi: formatterBeløpForBeregning(detaljer.skattefradragPerBarn) },
       ),
     },
     {

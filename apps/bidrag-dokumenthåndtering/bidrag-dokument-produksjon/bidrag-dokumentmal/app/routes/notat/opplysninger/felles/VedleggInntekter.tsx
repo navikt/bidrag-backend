@@ -1,4 +1,4 @@
-import { dateToDDMMYYYY, formatPeriode } from "~/utils/date-utils";
+import { dateToDDMMYYYY } from "~/utils/date-utils";
 import {
   Arbeidsforhold,
   Inntektsrapportering,
@@ -8,16 +8,11 @@ import {
   DokumentmalPersonDto,
 } from "~/types/Api";
 import { formatterBeløp, sammenlignRoller } from "~/utils/visningsnavn";
-import { groupBy } from "~/utils/array-utils";
-import elementIds from "~/utils/elementIds";
-import { Fragment } from "react";
 import {
   DokumentTabell,
   type Kolonne,
   Tabellcelle,
-  Tabelldetaljer,
-  Tabellrad,
-} from "~/components/DokumentTabell";
+} from "~/components/tabell/DokumentTabell";
 import { getInntektTableHeaders } from "~/constants/tableHeaders";
 import {
   useNotatFelles,
@@ -26,46 +21,54 @@ import {
 import Inntektsposter from "~/routes/notat/felles/Inntektsposter";
 import { isHarInntekter } from "~/components/inntektTableHelpers";
 import InntektTableTitle from "~/components/inntekt/InntektTableTitle";
-import TableGjelderBarn from "~/components/TableGjelderBarn";
-import { useTheme } from "~/components/notat_felles/ThemeContext";
 import GjelderPerson from "~/components/GjelderPerson";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
+import { VedleggSeksjon } from "~/components/notat_felles/Seksjon";
+import { ForHvertBarn } from "~/components/notat_felles/ForHver";
+import { grupperPerBarn } from "~/utils/notatUtvalg";
+import { ForHverPeriode } from "~/components/tabell/ForHverPeriode";
+import KildeIcon from "~/components/KildeIcon";
 export default function VedleggInntekter() {
-  const vedleggNummer = useVedleggNummer("inntekter");
   const { erAvslag, bidragsmottaker, bidragspliktig, søknadsbarn, type } =
     useNotatFelles();
   if (erAvslag && type != NotatMalType.BIDRAG) return null;
   return (
-    <div>
-      <h2
-        id={elementIds.vedleggInntekter}
-        className={`${vedleggNummer == 1 ? "break-before-page" : ""}`}
-      >
-        {tekst(
+    <VedleggSeksjon
+      vedlegg="inntekter"
+      tittel={(nummer) =>
+        tekst(
           "notat.opplysninger.felles.inntekter.tittel",
-          "Vedlegg nr. {}: Inntekt - ",
-        ).replace("{}", `${vedleggNummer}`)}
-        {tekst(
-          "felles.fraOffentligeRegistre",
-          "Hentet fra offentlige registre",
-        )}
-      </h2>
+          "Vedlegg nr. {{nummer}}: Inntekt - {{kilde}}",
+          {
+            nummer,
+            kilde: tekst(
+              "felles.fraOffentligeRegistre",
+              "Hentet fra offentlige registre",
+            ),
+          },
+        )
+      }
+    >
       <OpplysningerForRolle
         rolle={bidragsmottaker}
         showRole={type !== NotatMalType.FORSKUDD}
       />
       {type !== NotatMalType.FORSKUDD && bidragspliktig && (
-        <div className={"mt-medium"}>
+        <Avstand over="stor">
           <OpplysningerForRolle rolle={bidragspliktig} />
-        </div>
+        </Avstand>
       )}
-      {type !== NotatMalType.FORSKUDD &&
-        søknadsbarn.map((barn) => (
-          <div key={barn.ident} className={"mt-medium"}>
-            <OpplysningerForRolle rolle={barn} />
-          </div>
-        ))}
-    </div>
+      {type !== NotatMalType.FORSKUDD && (
+        <ForHvertBarn liste={søknadsbarn} barn={(barn) => barn}>
+          {(barn) => (
+            <Avstand over="stor">
+              <OpplysningerForRolle rolle={barn} />
+            </Avstand>
+          )}
+        </ForHvertBarn>
+      )}
+    </VedleggSeksjon>
   );
 }
 function OpplysningerForRolle({
@@ -91,8 +94,9 @@ function OpplysningerForRolle({
           <h4>
             {tekst(
               "notat.opplysninger.felles.inntekter.tabeller.arbeidsforhold",
-              "{}.1 Arbeidsforhold",
-            ).replace("{}", `${vedleggNummer}`)}
+              "{{nummer}}.1 Arbeidsforhold",
+              { nummer: vedleggNummer },
+            )}
           </h4>
           <ArbeidsforholdTable data={inntekter.arbeidsforhold} />
         </div>
@@ -110,38 +114,43 @@ function OpplysningerForRolle({
             data={inntekter.årsinntekter}
             tittel={tekst(
               "notat.opplysninger.felles.inntekter.tabeller.skattepliktigeOgPensjonsgivende",
-              "{}.2 Skattepliktige og pensjonsgivende inntekter",
-            ).replace("{}", `${vedleggNummer}`)}
+              "{{nummer}}.2 Skattepliktige og pensjonsgivende inntekter",
+              { nummer: vedleggNummer },
+            )}
             medInntektsposter
           />
           <OffentligeInntekter
             data={inntekter.barnetillegg}
             tittel={tekst(
               "notat.opplysninger.felles.inntekter.tabeller.barnetillegg",
-              "{}.3 Barnetillegg",
-            ).replace("{}", `${vedleggNummer}`)}
+              "{{nummer}}.3 Barnetillegg",
+              { nummer: vedleggNummer },
+            )}
             medBarn
           />
           <OffentligeInntekter
             data={inntekter.utvidetBarnetrygd}
             tittel={tekst(
               "notat.opplysninger.felles.inntekter.tabeller.utvidetBarnetrygd",
-              "{}.4 Utvidet barnetrygd",
-            ).replace("{}", `${vedleggNummer}`)}
+              "{{nummer}}.4 Utvidet barnetrygd",
+              { nummer: vedleggNummer },
+            )}
           />
           <OffentligeInntekter
             data={inntekter.småbarnstillegg}
             tittel={tekst(
               "notat.opplysninger.felles.inntekter.tabeller.småbarnstillegg",
-              "{}.5 Småbarnstillegg",
-            ).replace("{}", `${vedleggNummer}`)}
+              "{{nummer}}.5 Småbarnstillegg",
+              { nummer: vedleggNummer },
+            )}
           />
           <OffentligeInntekter
             data={inntekter.kontantstøtte}
             tittel={tekst(
               "notat.opplysninger.felles.inntekter.tabeller.kontantstøtte",
-              "{}.6 Kontantstøtte",
-            ).replace("{}", `${vedleggNummer}`)}
+              "{{nummer}}.6 Kontantstøtte",
+              { nummer: vedleggNummer },
+            )}
             medBarn
           />
         </>
@@ -205,33 +214,27 @@ function InntektTable({
           ].filter((d) => typeof d != "boolean") as Kolonne[]
         }
       >
-        {data.map((d, index) => {
-          const periode = d.opprinneligPeriode;
-          return (
-            <Fragment key={index}>
-              <Tabellrad index={index}>
+        <ForHverPeriode
+          perioder={data}
+          periode={(d) => d.opprinneligPeriode}
+          detaljer={(d) =>
+            medInntektsposter &&
+            d.inntektsposter.length > 0 && (
+              <Inntektsposter data={d} periode={d.opprinneligPeriode} />
+            )
+          }
+        >
+          {(d) => (
+            <>
+              {inkluderBeskrivelse && (
                 <Tabellcelle>
-                  {formatPeriode(periode!.fom, periode!.til)}
+                  {`${d.visningsnavn}${d.historisk ? tekst("notat.opplysninger.felles.inntekter.historisk", " (historisk)") : ""}`}
                 </Tabellcelle>
-                {inkluderBeskrivelse && (
-                  <Tabellcelle>
-                    {`${d.visningsnavn}${d.historisk ? tekst("notat.opplysninger.felles.inntekter.historisk", " (historisk)") : ""}`}
-                  </Tabellcelle>
-                )}
-                <Tabellcelle>{formatterBeløp(d.beløp)}</Tabellcelle>
-              </Tabellrad>
-              {medInntektsposter && d.inntektsposter.length > 0 && (
-                <Tabelldetaljer index={index}>
-                  <Inntektsposter
-                    data={d}
-                    periode={periode}
-                    withHorizontalLine={data.length > index + 1}
-                  />
-                </Tabelldetaljer>
               )}
-            </Fragment>
-          );
-        })}
+              <Tabellcelle>{formatterBeløp(d.beløp)}</Tabellcelle>
+            </>
+          )}
+        </ForHverPeriode>
       </DokumentTabell>
     </div>
   );
@@ -263,95 +266,79 @@ function ArbeidsforholdTable({ data }: { data: Arbeidsforhold[] }) {
         },
       ]}
     >
-      {data.map((d, index) => (
-        <Tabellrad key={index} index={index}>
-          <Tabellcelle>
-            {formatPeriode(d.periode.fom, d.periode.til)}
-          </Tabellcelle>
-          <Tabellcelle>{d.arbeidsgiver}</Tabellcelle>
-          <Tabellcelle>
-            {d.stillingProsent != undefined ? d.stillingProsent + "%" : "0%"}
-          </Tabellcelle>
-          <Tabellcelle>{dateToDDMMYYYY(d.lønnsendringDato)}</Tabellcelle>
-        </Tabellrad>
-      ))}
+      <ForHverPeriode perioder={data} periode={(d) => d.periode}>
+        {(d) => (
+          <>
+            <Tabellcelle>{d.arbeidsgiver}</Tabellcelle>
+            <Tabellcelle>
+              {d.stillingProsent != undefined ? d.stillingProsent + "%" : "0%"}
+            </Tabellcelle>
+            <Tabellcelle>{dateToDDMMYYYY(d.lønnsendringDato)}</Tabellcelle>
+          </>
+        )}
+      </ForHverPeriode>
     </DokumentTabell>
   );
 }
 function InntektPerBarnTable({ data }: InntektTableProps) {
-  const { styling } = useTheme();
   if (data.length == 0) return null;
   return (
     <div>
-      {groupBy(data, (d) => d.gjelderBarn?.ident!).map(([key, value], i) => {
-        const gjelderBarn = value[0].gjelderBarn!;
-        const erBarnetillegg =
-          value[0].type == Inntektsrapportering.BARNETILLEGG;
-        const addMargin = data.length > i + 1;
-        return (
-          <div
-            key={key + i.toString()}
-            className="table_container"
-            style={{
-              marginBottom: addMargin ? "16px" : "0px",
-            }}
-          >
-            <TableGjelderBarn gjelderBarn={gjelderBarn} />
-            <DokumentTabell
-              bredde="580px"
-              kolonner={getInntektTableHeaders(
-                erBarnetillegg,
-                false,
-                true,
-                "V2",
-              )}
+      <ForHvertBarn
+        liste={grupperPerBarn(data, (d) => d.gjelderBarn!)}
+        barn={(gruppe) => gruppe.barn}
+      >
+        {({ rader }, gjelderBarn, { erSiste }) => {
+          const erBarnetillegg =
+            rader[0].type == Inntektsrapportering.BARNETILLEGG;
+          return (
+            <div
+              className="table_container"
+              style={{
+                marginBottom: erSiste ? "0px" : "16px",
+              }}
             >
-              {data
-                .filter((d) => d.kilde == Kilde.OFFENTLIG)
-                .map((d, index) => {
-                  const periode = d.periode ?? d.opprinneligPeriode;
-                  const visningsnavnInntektstype =
-                    d.inntektsposter.length > 0
-                      ? d.inntektsposter[0].visningsnavn
-                      : "";
-                  const periodColumn =
-                    styling == "V2" && erBarnetillegg
-                      ? formatPeriode(periode!.fom, periode!.til)
-                      : undefined;
-                  return (
-                    <Fragment key={index}>
-                      {periodColumn && (
-                        <Tabellrad index={1} periode>
-                          <Tabellcelle fullSpan>{periodColumn}</Tabellcelle>
-                        </Tabellrad>
-                      )}
-                      <Tabellrad index={index} harPeriode={!!periodColumn}>
-                        {(styling == "V1" || !erBarnetillegg) && (
+              <GjelderPerson
+                rolle={gjelderBarn}
+                visFødselsdato
+                visSak={false}
+              />
+              <DokumentTabell
+                bredde="580px"
+                kolonner={getInntektTableHeaders(erBarnetillegg, false, true)}
+              >
+                <ForHverPeriode
+                  perioder={rader.filter((d) => d.kilde == Kilde.OFFENTLIG)}
+                  periode={(d) => d.periode ?? d.opprinneligPeriode}
+                  visPeriode={erBarnetillegg ? "linje" : "kolonne"}
+                >
+                  {(d) => (
+                    <>
+                      <Tabellcelle>
+                        <KildeIcon kilde={d.kilde} />
+                      </Tabellcelle>
+                      {erBarnetillegg ? (
+                        <>
                           <Tabellcelle>
-                            {formatPeriode(periode!.fom, periode!.til)}
+                            {d.inntektsposter[0]?.visningsnavn ?? ""}
                           </Tabellcelle>
-                        )}
-                        {erBarnetillegg ? (
-                          <>
-                            <Tabellcelle>
-                              {visningsnavnInntektstype}
-                            </Tabellcelle>
-                            <Tabellcelle>
-                              {formatterBeløp(d.månedsbeløp ?? 0)}
-                            </Tabellcelle>
-                            <Tabellcelle>{formatterBeløp(d.beløp)}</Tabellcelle>
-                          </>
-                        ) : (
+                          <Tabellcelle>
+                            {formatterBeløp(d.månedsbeløp ?? 0)}
+                          </Tabellcelle>
+                          <Tabellcelle>{d.beløpstypeVisningsnavn}</Tabellcelle>
                           <Tabellcelle>{formatterBeløp(d.beløp)}</Tabellcelle>
-                        )}
-                      </Tabellrad>
-                    </Fragment>
-                  );
-                })}
-            </DokumentTabell>
-          </div>
-        );
-      })}
+                        </>
+                      ) : (
+                        <Tabellcelle>{formatterBeløp(d.beløp)}</Tabellcelle>
+                      )}
+                    </>
+                  )}
+                </ForHverPeriode>
+              </DokumentTabell>
+            </div>
+          );
+        }}
+      </ForHvertBarn>
     </div>
   );
 }

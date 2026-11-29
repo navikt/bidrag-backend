@@ -1,8 +1,13 @@
-import TableGjelderBarn from "~/components/TableGjelderBarn";
-import { KolonneTabell, Tabelloppsett } from "~/components/KolonneTabell";
+import GjelderPerson from "~/components/GjelderPerson";
+import {
+  KolonneTabell,
+  Tabelloppsett,
+} from "~/components/tabell/KolonneTabell";
 import { useNotatFelles } from "~/components/notat_felles/NotatContext";
 import { NotatResultatForskuddBeregningBarnDto } from "~/types/Api";
 import { tekst } from "~/utils/tekst";
+import { avstand } from "~/components/layout/mellomrom";
+import { ForHvertBarn } from "~/components/notat_felles/ForHver";
 const tabellAvslag: Tabelloppsett = {
   bredde: "500px",
   kolonner: [
@@ -77,14 +82,14 @@ export default function Vedtak() {
         <div>{tekst("ord.manglerResultat", "Mangler resultat")}</div>
       ) : erAvslag ? (
         <div style={{ paddingTop: "0px" }}>
-          {resultat.map((barn) => (
-            <VedtakAvslagForBarn key={barn.barn.ident} barn={barn} />
-          ))}
+          <ForHvertBarn liste={resultat} barn={(resultat) => resultat.barn}>
+            {(resultat) => <VedtakAvslagForBarn barn={resultat} />}
+          </ForHvertBarn>
         </div>
       ) : (
-        resultat.map((barn) => (
-          <VedtakForBarn key={barn.barn.ident} barn={barn} />
-        ))
+        <ForHvertBarn liste={resultat} barn={(resultat) => resultat.barn}>
+          {(resultat) => <VedtakForBarn barn={resultat} />}
+        </ForHvertBarn>
       )}
     </div>
   );
@@ -101,7 +106,7 @@ function VedtakAvslagForBarn({
       : tekst("ord.avslag", "Avslag");
   return (
     <div className="table_container">
-      <TableGjelderBarn gjelderBarn={barn.barn} />
+      <GjelderPerson rolle={barn.barn} visFødselsdato visSak={false} />
       <KolonneTabell
         oppsett={tabellAvslag}
         rader={barn.perioder}
@@ -122,8 +127,8 @@ function VedtakForBarn({
   barn: NotatResultatForskuddBeregningBarnDto;
 }) {
   return (
-    <div className="table_container mb-medium">
-      <TableGjelderBarn gjelderBarn={barn.barn} />
+    <div className="table_container" style={avstand({ under: "stor" })}>
+      <GjelderPerson rolle={barn.barn} visFødselsdato visSak={false} />
       <KolonneTabell oppsett={tabellInnvilget} rader={barn.perioder} />
     </div>
   );

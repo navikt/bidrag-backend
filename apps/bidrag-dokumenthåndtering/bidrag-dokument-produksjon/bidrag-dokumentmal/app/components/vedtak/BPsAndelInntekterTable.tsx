@@ -2,9 +2,12 @@ import {
   DokumentTabell,
   Tabellcelle,
   Tabellrad,
-} from "~/components/DokumentTabell";
+} from "~/components/tabell/DokumentTabell";
 import { formatterBeløpForBeregning } from "~/utils/visningsnavn";
-import { MathValue, MathMultiplication } from "~/components/CalculationTable";
+import {
+  MathValue,
+  MathMultiplication,
+} from "~/components/tabell/Beregningstabell";
 import { NotatResultatBeregningInntekterDto } from "~/types/Api";
 import { tekst } from "~/utils/tekst";
 export default function BPsAndelInntekterTable({
@@ -16,7 +19,6 @@ export default function BPsAndelInntekterTable({
 }) {
   return (
     <DokumentTabell
-      layoutAuto
       kolonner={[
         { tittel: tekst("ord.beskrivelse", "Beskrivelse"), bredde: "250px" },
         {

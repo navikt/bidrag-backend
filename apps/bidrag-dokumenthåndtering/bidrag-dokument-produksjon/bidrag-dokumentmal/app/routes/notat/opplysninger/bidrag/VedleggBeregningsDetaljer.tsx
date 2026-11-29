@@ -1,4 +1,3 @@
-import elementIds from "~/utils/elementIds";
 import {
   BidragPeriodeBeregningsdetaljer,
   DokumentmalResultatBidragsberegningBarnDto,
@@ -7,11 +6,8 @@ import {
   Rolletype,
   Vedtakstype,
 } from "~/types/Api";
-import {
-  useNotatFelles,
-  useVedleggNummer,
-} from "~/components/notat_felles/NotatContext";
-import { FeltTabell, Feltrad } from "~/components/FeltTabell";
+import { useNotatFelles } from "~/components/notat_felles/NotatContext";
+import { FeltTabell, Feltrad } from "~/components/tabell/FeltTabell";
 import { deductDays, formatPeriode } from "~/utils/date-utils";
 import HorizontalLine from "~/components/HorizontalLine";
 import { BPAndelUnderholdskostnad } from "~/routes/notat/opplysninger/bidrag/beregningsdetaljer/BPAndelUnderholdskostnad";
@@ -32,23 +28,28 @@ import { BeregningForholdsmessigFordeling } from "~/routes/notat/opplysninger/bi
 import { PersonV2 } from "~/components/Person";
 import { rolleTilVisningsnavnV2 } from "~/utils/visningsnavn";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
+import { VedleggSeksjon } from "~/components/notat_felles/Seksjon";
+import { ForHvertBarn } from "~/components/notat_felles/ForHver";
 export default function VedleggBeregningsDetaljer() {
-  const vedleggNummer = useVedleggNummer("beregningsdetaljer");
   const { erAvslag, data, erInnkrevingsgrunnlag } = useNotatFelles();
   if (erAvslag || erInnkrevingsgrunnlag) return null;
   return (
     <>
-      <div className={`${vedleggNummer == 1 ? "break-before-page" : ""}`}>
-        <h2 id={elementIds.vedleggBeregningsdetaljer}>
-          {tekst(
+      <VedleggSeksjon
+        vedlegg="beregningsdetaljer"
+        tittel={(nummer) =>
+          tekst(
             "notat.opplysninger.bidrag.beregningsdetaljer.tittel",
-            "Vedlegg nr. {}: Beregningsdetaljer",
-          ).replace("{}", `${vedleggNummer}`)}
-        </h2>
+            "Vedlegg nr. {{nummer}}: Beregningsdetaljer",
+            { nummer },
+          )
+        }
+      >
         <VedleggBeregningsDetaljerInnhold />
         {data.erOrkestrertVedtak && (
           <div>
-            <h2 id={elementIds.vedleggBeregningsdetaljer}>
+            <h2>
               {tekst(
                 "notat.opplysninger.bidrag.beregningsdetaljer.tittelEndeligVedtak",
                 "Beregningsdetaljer endelig vedtak",
@@ -57,7 +58,7 @@ export default function VedleggBeregningsDetaljer() {
             <VedleggBeregningsDetaljerEndeligVedtakInnhold />
           </div>
         )}
-      </div>
+      </VedleggSeksjon>
     </>
   );
 }
@@ -99,8 +100,8 @@ function VedleggBeregningsDetaljerEndeligVedtakInnhold() {
   }
   return (
     <>
-      {resultatPerioder?.map(
-        (resultat: DokumentmalResultatBidragsberegningBarnDto) => {
+      <ForHvertBarn liste={resultatPerioder} barn={(resultat) => resultat.barn}>
+        {(resultat) => {
           return (
             <>
               <div>
@@ -157,8 +158,8 @@ function VedleggBeregningsDetaljerEndeligVedtakInnhold() {
                           }}
                         >
                           <>
-                            <div className={"pb-2"}>
-                              <div className={"mb-2"}>
+                            <Avstand polstringUnder="liten">
+                              <Avstand under="liten">
                                 <FeltTabell>
                                   <Feltrad
                                     label={tekst("ord.periode", "Periode")}
@@ -170,9 +171,9 @@ function VedleggBeregningsDetaljerEndeligVedtakInnhold() {
                                     )}
                                   </Feltrad>
                                 </FeltTabell>
-                              </div>
+                              </Avstand>
                               {renderTables()}
-                            </div>
+                            </Avstand>
                           </>
                         </BidragBeregningContext.Provider>
                         <HorizontalLine />
@@ -182,8 +183,8 @@ function VedleggBeregningsDetaljerEndeligVedtakInnhold() {
               )}
             </>
           );
-        },
-      )}
+        }}
+      </ForHvertBarn>
     </>
   );
 }
@@ -213,7 +214,7 @@ function VedleggBeregningsDetaljerInnhold() {
   return (
     <>
       {erForholdsmessigFordelt && (
-        <div className={"pb-2"}>
+        <Avstand polstringUnder="liten">
           <h4>
             {tekst(
               "notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordelingVarsel.tittel",
@@ -230,10 +231,10 @@ function VedleggBeregningsDetaljerInnhold() {
               "notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordelingVarsel.pgaRedusertEvne",
               "BP har ikke full bidragsevne. Bidraget er derfor forholdsmessig fordelt i minst en av periodene",
             )}
-        </div>
+        </Avstand>
       )}
-      {resultatPerioder?.map(
-        (resultat: DokumentmalResultatBidragsberegningBarnDto) => {
+      <ForHvertBarn liste={resultatPerioder} barn={(resultat) => resultat.barn}>
+        {(resultat) => {
           const perioderUtenAvslag = resultat.perioder.filter(
             (p) => !p.erDirekteAvslag,
           );
@@ -280,8 +281,8 @@ function VedleggBeregningsDetaljerInnhold() {
                       return (
                         <>
                           <BidragBeregningContext.Provider value={kontekst}>
-                            <div className={"pb-2"}>
-                              <div className={"mb-2"}>
+                            <Avstand polstringUnder="liten">
+                              <Avstand under="liten">
                                 <FeltTabell>
                                   <Feltrad
                                     label={tekst("ord.periode", "Periode")}
@@ -293,14 +294,14 @@ function VedleggBeregningsDetaljerInnhold() {
                                     )}
                                   </Feltrad>
                                 </FeltTabell>
-                              </div>
+                              </Avstand>
                               {detaljer.sluttberegning!
                                 .barnetErSelvforsørget ? (
                                 <BarnetErSelvforsørget />
                               ) : (
                                 <BPAndelUnderholdskostnad />
                               )}
-                            </div>
+                            </Avstand>
                           </BidragBeregningContext.Provider>
                           <HorizontalLine />
                         </>
@@ -310,8 +311,8 @@ function VedleggBeregningsDetaljerInnhold() {
                       <>
                         <BidragBeregningContext.Provider value={kontekst}>
                           <>
-                            <div className={"pb-2"}>
-                              <div className={"mb-2"}>
+                            <Avstand polstringUnder="liten">
+                              <Avstand under="liten">
                                 <FeltTabell>
                                   <Feltrad
                                     label={tekst("ord.periode", "Periode")}
@@ -323,13 +324,16 @@ function VedleggBeregningsDetaljerInnhold() {
                                     )}
                                   </Feltrad>
                                 </FeltTabell>
-                              </div>
+                              </Avstand>
                               <BPAndelUnderholdskostnad />
-                            </div>
+                            </Avstand>
                             {!detaljer.deltBosted && (
                               <>
                                 <Samværsfradrag />
-                                <div className={"pt-2 pb-2"} />
+                                <Avstand
+                                  polstringOver="liten"
+                                  polstringUnder="liten"
+                                />
                               </>
                             )}
                             {!detaljer.deltBosted &&
@@ -343,10 +347,16 @@ function VedleggBeregningsDetaljerInnhold() {
                                   <NettoBarnetilleggTable
                                     rolle={Rolletype.BM}
                                   />
-                                  <div className={"pt-2 pb-2"} />
+                                  <Avstand
+                                    polstringOver="liten"
+                                    polstringUnder="liten"
+                                  />
                                 </>
                               )}
-                            <div className={"pt-2 pb-2"}>
+                            <Avstand
+                              polstringOver="liten"
+                              polstringUnder="liten"
+                            >
                               <BPsEvneTable
                                 inntekter={detaljer!.inntekter!}
                                 delberegningBidragsevne={
@@ -355,7 +365,7 @@ function VedleggBeregningsDetaljerInnhold() {
                               />
                               <BeregningFordeltBidragEvne />
                               <BeregningForholdsmessigFordeling />
-                            </div>
+                            </Avstand>
 
                             <BeregningBegrensetRevurdering />
                             {!detaljer.deltBosted &&
@@ -369,7 +379,10 @@ function VedleggBeregningsDetaljerInnhold() {
                                   <NettoBarnetilleggTable
                                     rolle={Rolletype.BP}
                                   />
-                                  <div className={"pt-2 pb-2"} />
+                                  <Avstand
+                                    polstringOver="liten"
+                                    polstringUnder="liten"
+                                  />
                                 </>
                               )}
                             <EndeligBidragTable />
@@ -383,8 +396,8 @@ function VedleggBeregningsDetaljerInnhold() {
               )}
             </>
           );
-        },
-      )}
+        }}
+      </ForHvertBarn>
     </>
   );
 }

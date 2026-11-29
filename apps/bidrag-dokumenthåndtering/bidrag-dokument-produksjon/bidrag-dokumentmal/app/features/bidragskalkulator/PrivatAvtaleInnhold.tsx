@@ -1,4 +1,3 @@
-/* eslint-disable prettier/prettier */
 import { hentTekst, jaNeiTekster, SpråkType } from "~/utils/oversettelser";
 import Innholdsseksjon from "./Innholdsseksjon";
 import Underskrifter from "./Underskrifter";
@@ -17,6 +16,7 @@ import {
 } from "~/types/bidragskalkulator";
 import { formatterBeløpMedSpråk } from "~/utils/visningsnavn";
 import { formatterÅrMåned } from "~/utils/date-utils";
+import { Stabel } from "~/components/layout/Rad";
 
 type Props = {
   språk: SpråkType;
@@ -37,18 +37,18 @@ export default function PrivatAvtaleInnhold({ språk, data }: Props) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <Stabel mellomrom="stor">
       <Innholdsseksjon
         tekst={innhold.opplysningerPerson(
           "MOTTAKER",
           privatAvtalePdf.bidragsmottaker,
-          true
+          true,
         )}
       />
       <Innholdsseksjon
         tekst={innhold.opplysningerPerson(
           "PLIKTIG",
-          privatAvtalePdf.bidragspliktig
+          privatAvtalePdf.bidragspliktig,
         )}
       />
       {barnOgBidrag && (
@@ -63,7 +63,7 @@ export default function PrivatAvtaleInnhold({ språk, data }: Props) {
       />
       <Innholdsseksjon tekst={innhold.vedlegg(privatAvtalePdf.vedlegg)} />
       <Underskrifter språk={språk} />
-    </div>
+    </Stabel>
   );
 }
 
@@ -71,7 +71,7 @@ const innholdsseksjonTekst = {
   opplysningerPerson: (
     bidragstype: Bidragstype,
     person: IPerson,
-    erOver18: boolean = false
+    erOver18: boolean = false,
   ) => {
     const rolle = bidragstypeTekster[bidragstype];
     return {

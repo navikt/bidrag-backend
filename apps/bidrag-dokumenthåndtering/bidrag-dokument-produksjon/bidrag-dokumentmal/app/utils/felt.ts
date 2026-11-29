@@ -1,4 +1,4 @@
-import type { RowContent } from "~/components/DokumentTabell";
+import type { RowContent } from "~/components/tabell/DokumentTabell";
 import { formater, Visningsformat } from "~/utils/visning";
 import { tekst } from "~/utils/tekst";
 /**

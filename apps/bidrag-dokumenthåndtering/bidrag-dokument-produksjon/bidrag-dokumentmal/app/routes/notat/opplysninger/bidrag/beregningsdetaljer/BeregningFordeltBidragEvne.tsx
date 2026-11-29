@@ -1,5 +1,5 @@
 import { formatterBeløpForBeregning } from "~/utils/visningsnavn";
-import { FeltTabell, Feltrader } from "~/components/FeltTabell";
+import { FeltTabell, Feltrader } from "~/components/tabell/FeltTabell";
 import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/VedleggBeregningsDetaljer";
 import { tekst } from "~/utils/tekst";
 export const BeregningFordeltBidragEvne = () => {

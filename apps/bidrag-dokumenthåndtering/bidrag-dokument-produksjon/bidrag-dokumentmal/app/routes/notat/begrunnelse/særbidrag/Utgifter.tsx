@@ -10,9 +10,10 @@ import {
   DokumentTabell,
   Tabellcelle,
   Tabellrad,
-} from "~/components/DokumentTabell";
-import { FeltTabell, JustertFeltrad } from "~/components/FeltTabell";
+} from "~/components/tabell/DokumentTabell";
+import { FeltTabell, JustertFeltrad } from "~/components/tabell/FeltTabell";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
 export default function Utgifter() {
   const { data } = useNotatFelles();
   const utgifter = data.utgift;
@@ -41,7 +42,6 @@ function Utgiftsposter() {
         )}
       </h3>
       <DokumentTabell
-        layoutAuto
         bredde="630px"
         kolonner={[
           {
@@ -84,7 +84,7 @@ function Utgiftsposter() {
       </DokumentTabell>
 
       {beregnetUtgifter.length > 0 && (
-        <div className={"mt-medium mb-medium"}>
+        <Avstand over="stor" under="stor">
           <h3>
             {tekst(
               "notat.begrunnelse.særbidrag.utgifter.beregnetTotalt.tittel",
@@ -92,7 +92,6 @@ function Utgiftsposter() {
             )}
           </h3>
           <DokumentTabell
-            layoutAuto
             bredde="450px"
             kolonner={[
               {
@@ -129,7 +128,7 @@ function Utgiftsposter() {
               </Tabellrad>
             ))}
           </DokumentTabell>
-        </div>
+        </Avstand>
       )}
       <h3>{tekst("ord.totalt", "Totalt")}</h3>
       <div style={{ marginTop: "8px", width: "280px" }}>

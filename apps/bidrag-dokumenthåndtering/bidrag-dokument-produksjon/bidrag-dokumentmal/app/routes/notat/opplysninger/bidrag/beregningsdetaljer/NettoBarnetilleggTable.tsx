@@ -1,4 +1,4 @@
-import { FeltTabell, Feltrad } from "~/components/FeltTabell";
+import { FeltTabell, Feltrad } from "~/components/tabell/FeltTabell";
 import {
   formatterBeløpForBeregning,
   rolleTilVisningsnavn,
@@ -14,7 +14,7 @@ import {
   DokumentTabell,
   Tabellcelle,
   Tabellrad,
-} from "~/components/DokumentTabell";
+} from "~/components/tabell/DokumentTabell";
 import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/VedleggBeregningsDetaljer";
 import { barnetilleggTiltakspengerVisningsnavn } from "~/constants/beregning";
 import { tekst } from "~/utils/tekst";
@@ -34,12 +34,12 @@ export const NettoBarnetilleggTable = ({ rolle }: { rolle: Rolletype }) => {
       <h4>
         {tekst(
           "notat.opplysninger.bidrag.beregningsdetaljer.nettoBarnetillegg.tittel",
-          "Netto barnetillegg ({rolle})",
-        ).replace("{rolle}", rolleTilVisningsnavn(rolle))}
+          "Netto barnetillegg ({{rolle}})",
+          { rolle: rolleTilVisningsnavn(rolle) },
+        )}
       </h4>
 
       <DokumentTabell
-        layoutAuto
         kolonner={[
           {
             tittel: tekst(

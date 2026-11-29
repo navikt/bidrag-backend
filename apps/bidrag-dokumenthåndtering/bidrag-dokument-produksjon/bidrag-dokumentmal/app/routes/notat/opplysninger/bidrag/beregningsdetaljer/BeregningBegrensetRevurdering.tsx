@@ -1,12 +1,13 @@
-import { FeltTabell, Feltrader } from "~/components/FeltTabell";
+import { FeltTabell, Feltrader } from "~/components/tabell/FeltTabell";
 import { formatterBeløpForBeregning } from "~/utils/visningsnavn";
 import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/VedleggBeregningsDetaljer";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
 export const BeregningBegrensetRevurdering = () => {
   const { sluttberegning, samværsfradrag } = useBeregningDetaljer();
   if (!sluttberegning.begrensetRevurderingUtført) return null;
   return (
-    <div className={"mb-2"}>
+    <Avstand under="liten">
       <h4>
         {tekst(
           "notat.opplysninger.bidrag.beregningsdetaljer.begrensetRevurdering.tittel",
@@ -43,6 +44,6 @@ export const BeregningBegrensetRevurdering = () => {
           />
         </FeltTabell>
       </div>
-    </div>
+    </Avstand>
   );
 };

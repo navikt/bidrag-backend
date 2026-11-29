@@ -6,9 +6,10 @@ import {
   Tabellcelle,
   Tabelldetaljer,
   Tabellrad,
-} from "~/components/DokumentTabell";
-import { CalculationTable } from "~/components/CalculationTable";
+} from "~/components/tabell/DokumentTabell";
+import { Beregningstabell } from "~/components/tabell/Beregningstabell";
 import { tekst } from "~/utils/tekst";
+import { mellomrom } from "~/components/layout/mellomrom";
 export const BPsBeregnedeTotalbidrag = ({
   delberegning,
 }: {
@@ -77,57 +78,58 @@ export const BPsBeregnedeTotalbidrag = ({
                 </Tabellrad>
                 {showBeregningAvU && (
                   <Tabelldetaljer index={index}>
-                    <CalculationTable
-                      width={"200px"}
-                      resultColumnWidth="100px"
-                      alignResults
-                      simpleStyling
-                      withContainer={false}
-                      className={"ml-2"}
-                      data={[
-                        {
-                          label: `${tekst("notat.opplysninger.særbidrag.beregningsdetaljer.bpsBeregnedeTotalbidrag.reduksjonAvBpsAndelAvU.bpsAndelAvU", "BPs andel av U")}${
-                            !erVedtakFraBBM &&
-                            row.bidragJustertForNettoBarnetilleggBP
-                              ? tekst(
-                                  "notat.opplysninger.særbidrag.beregningsdetaljer.bpsBeregnedeTotalbidrag.reduksjonAvBpsAndelAvU.justertOppTilBpsNettoBarnetillegg",
-                                  " (justert opp til BPs netto barnetillegg)",
-                                )
-                              : ""
-                          }`,
+                    <div style={{ marginLeft: mellomrom.liten }}>
+                      <Beregningstabell
+                        bredde={"200px"}
+                        resultatbredde="100px"
+                        høyrejusterResultat
+                        liten
+                        holdSamlet={false}
+                        rader={[
+                          {
+                            label: `${tekst("notat.opplysninger.særbidrag.beregningsdetaljer.bpsBeregnedeTotalbidrag.reduksjonAvBpsAndelAvU.bpsAndelAvU", "BPs andel av U")}${
+                              !erVedtakFraBBM &&
+                              row.bidragJustertForNettoBarnetilleggBP
+                                ? tekst(
+                                    "notat.opplysninger.særbidrag.beregningsdetaljer.bpsBeregnedeTotalbidrag.reduksjonAvBpsAndelAvU.justertOppTilBpsNettoBarnetillegg",
+                                    " (justert opp til BPs netto barnetillegg)",
+                                  )
+                                : ""
+                            }`,
+                            result: formatterBeløpForBeregning(
+                              erVedtakFraBBM
+                                ? row.beregnetBeløp
+                                : row.bruttoBidragEtterBarnetilleggBM,
+                              true,
+                            ),
+                          },
+                          {
+                            label: tekst(
+                              "notat.opplysninger.særbidrag.beregningsdetaljer.bpsBeregnedeTotalbidrag.reduksjonAvBpsAndelAvU.faktiskBidrag",
+                              "Faktisk bidrag",
+                            ),
+                            result: (
+                              <div>
+                                -{" "}
+                                {formatterBeløpForBeregning(
+                                  erVedtakFraBBM
+                                    ? row.faktiskBeløp
+                                    : row.bruttoBidragEtterBarnetilleggBP,
+                                  true,
+                                )}
+                              </div>
+                            ),
+                          },
+                        ]}
+                        sum={{
+                          label: tekst("ord.resultat", "Resultat"),
                           result: formatterBeløpForBeregning(
-                            erVedtakFraBBM
-                              ? row.beregnetBeløp
-                              : row.bruttoBidragEtterBarnetilleggBM,
+                            row.reduksjonUnderholdskostnad,
                             true,
                           ),
-                        },
-                        {
-                          label: tekst(
-                            "notat.opplysninger.særbidrag.beregningsdetaljer.bpsBeregnedeTotalbidrag.reduksjonAvBpsAndelAvU.faktiskBidrag",
-                            "Faktisk bidrag",
-                          ),
-                          result: (
-                            <div>
-                              -{" "}
-                              {formatterBeløpForBeregning(
-                                erVedtakFraBBM
-                                  ? row.faktiskBeløp
-                                  : row.bruttoBidragEtterBarnetilleggBP,
-                                true,
-                              )}
-                            </div>
-                          ),
-                        },
-                      ]}
-                      summary={{
-                        label: tekst("ord.resultat", "Resultat"),
-                        result: formatterBeløpForBeregning(
-                          row.reduksjonUnderholdskostnad,
-                          true,
-                        ),
-                      }}
-                    />
+                        }}
+                      />
+                    </div>
                   </Tabelldetaljer>
                 )}
               </Fragment>

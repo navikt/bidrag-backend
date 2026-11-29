@@ -25,13 +25,13 @@ export default function Person({
 }
 
 export function PersonV2(
-  props: DokumentmalPersonDto & { visFødselsdato?: boolean },
+  props: DokumentmalPersonDto & { visFødselsdato?: boolean; visSak?: boolean },
 ) {
-  const { visFødselsdato = false, ...person } = props;
+  const { visFødselsdato = false, visSak = true, ...person } = props;
   const { gjelderFlereSaker } = useNotatFelles();
   const erBp = person.rolle === Rolletype.BP;
   const sakDetaljer =
-    gjelderFlereSaker && !erBp ? ` (sak ${person.saksnummer})` : "";
+    visSak && gjelderFlereSaker && !erBp ? ` (sak ${person.saksnummer})` : "";
   if (person.erBeskyttet) {
     //TODO: Visning av beskyttelse
     return (

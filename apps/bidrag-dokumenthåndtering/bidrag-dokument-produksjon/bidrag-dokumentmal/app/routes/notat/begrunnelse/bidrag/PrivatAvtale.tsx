@@ -1,3 +1,4 @@
+import { Seksjon } from "~/components/notat_felles/Seksjon";
 import { useNotatFelles } from "~/components/notat_felles/NotatContext";
 import {
   DokumentmalManuellVedtak,
@@ -11,9 +12,9 @@ import {
   DokumentTabell,
   Tabellcelle,
   Tabellrad,
-} from "~/components/DokumentTabell";
-import { dateToDDMMYYYY, formatPeriode } from "~/utils/date-utils";
-import { FeltTabell, Feltrad } from "~/components/FeltTabell";
+} from "~/components/tabell/DokumentTabell";
+import { dateToDDMMYYYY } from "~/utils/date-utils";
+import { FeltTabell, Feltrad } from "~/components/tabell/FeltTabell";
 import NotatBegrunnelse from "~/components/NotatBegrunnelse";
 import {
   formatterBeløp,
@@ -21,34 +22,32 @@ import {
   rolleTilVisningsnavnV2,
 } from "~/utils/visningsnavn";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
+import { avstand } from "~/components/layout/mellomrom";
+import { ForHverPeriode } from "~/components/tabell/ForHverPeriode";
+import { ForHvertBarn } from "~/components/notat_felles/ForHver";
 export default function PrivatAvtale() {
   const { data, erAvslag } = useNotatFelles();
   const privatAvtale = data.privatavtale;
   if (privatAvtale.length == 0 || erAvslag) return null;
   return (
-    <div>
-      <div className={"elements_inline section-title"}>
-        <h2>
-          {tekst(
-            "notat.begrunnelse.bidrag.privatAvtale.tittel",
-            "Privat avtale",
-          )}
-        </h2>
-      </div>
-      <>
-        {privatAvtale.map((barn, i) => (
-          <>
-            <PrivatAvtaleBarn
-              data={barn}
-              key={i + barn.gjelderBarn.ident!}
-              vedtakInnkreving={
-                data.behandling.vedtakstype === Vedtakstype.INNKREVING
-              }
-            />
-          </>
-        ))}
-      </>
-    </div>
+    <Seksjon
+      tittel={tekst(
+        "notat.begrunnelse.bidrag.privatAvtale.tittel",
+        "Privat avtale",
+      )}
+    >
+      <ForHvertBarn liste={privatAvtale} barn={(barn) => barn.gjelderBarn}>
+        {(barn) => (
+          <PrivatAvtaleBarn
+            data={barn}
+            vedtakInnkreving={
+              data.behandling.vedtakstype === Vedtakstype.INNKREVING
+            }
+          />
+        )}
+      </ForHvertBarn>
+    </Seksjon>
   );
 }
 function PrivatAvtaleBarn({
@@ -59,7 +58,7 @@ function PrivatAvtaleBarn({
   vedtakInnkreving: boolean;
 }) {
   return (
-    <div className={"mb-medium"}>
+    <Avstand under="stor">
       <div>
         <FeltTabell>
           <Feltrad label={rolleTilVisningsnavnV2(data.gjelderBarn)} labelBold>
@@ -67,7 +66,7 @@ function PrivatAvtaleBarn({
           </Feltrad>
         </FeltTabell>
       </div>
-      <div className={"mt-2"}>
+      <Avstand over="liten">
         <FeltTabell>
           <Feltrad
             label={tekst(
@@ -86,7 +85,7 @@ function PrivatAvtaleBarn({
             {data.avtaleTypeVisningsnavn}
           </Feltrad>
         </FeltTabell>
-      </div>
+      </Avstand>
       {data.avtaleType == PrivatAvtaleType.VEDTAK_FRA_NAV &&
       vedtakInnkreving ? (
         <PrivatAvtaleManuelleVedtakTabell
@@ -98,7 +97,7 @@ function PrivatAvtaleBarn({
 
       <PrivatAvtaleBeregnetTabell data={data.beregnetPrivatAvtalePerioder} />
       <NotatBegrunnelse data={data?.begrunnelse} />
-    </div>
+    </Avstand>
   );
 }
 function PrivatAvtaleManuelleVedtakTabell({
@@ -107,7 +106,7 @@ function PrivatAvtaleManuelleVedtakTabell({
   data: DokumentmalManuellVedtak[];
 }) {
   return (
-    <div className={"pt-2"}>
+    <Avstand polstringOver="liten">
       <h4>
         {tekst(
           "notat.begrunnelse.bidrag.privatAvtale.vedtakFraNav.tittel",
@@ -115,7 +114,6 @@ function PrivatAvtaleManuelleVedtakTabell({
         )}
       </h4>
       <DokumentTabell
-        layoutAuto
         bredde="350px"
         kolonner={[
           {
@@ -157,13 +155,12 @@ function PrivatAvtaleManuelleVedtakTabell({
           </Tabellrad>
         ))}
       </DokumentTabell>
-    </div>
+    </Avstand>
   );
 }
 function PrivatAvtaleTabell({ data }: { data: NotatPrivatAvtalePeriodeDto[] }) {
   return (
     <DokumentTabell
-      layoutAuto
       bredde="350px"
       kolonner={[
         {
@@ -175,14 +172,13 @@ function PrivatAvtaleTabell({ data }: { data: NotatPrivatAvtalePeriodeDto[] }) {
         { tittel: tekst("ord.beløp", "Beløp") },
       ]}
     >
-      {data.map((periode, index) => (
-        <Tabellrad key={index} index={index}>
-          <Tabellcelle>
-            {formatPeriode(periode.periode.fom, periode.periode.tom)}
-          </Tabellcelle>
-          <Tabellcelle>{formatterBeløp(periode.beløp)}</Tabellcelle>
-        </Tabellrad>
-      ))}
+      <ForHverPeriode perioder={data} periode={(periode) => periode.periode}>
+        {(periode) => (
+          <>
+            <Tabellcelle>{formatterBeløp(periode.beløp)}</Tabellcelle>
+          </>
+        )}
+      </ForHverPeriode>
     </DokumentTabell>
   );
 }
@@ -195,14 +191,13 @@ function PrivatAvtaleBeregnetTabell({
   const perioder = data;
   return (
     <div>
-      <h4 className={"mb-1 mt-4"}>
+      <h4 style={avstand({ over: "stor", under: "ekstraLiten" })}>
         {tekst(
           "notat.begrunnelse.bidrag.privatAvtale.beregnetPrivatAvtale.tittel",
           "Beregnet privat avtale",
         )}
       </h4>
       <DokumentTabell
-        layoutAuto
         bredde="350px"
         kolonner={[
           {
@@ -220,15 +215,19 @@ function PrivatAvtaleBeregnetTabell({
           { tittel: tekst("ord.beløp", "Beløp") },
         ]}
       >
-        {perioder.map((periode, index) => (
-          <Tabellrad key={index} index={index}>
-            <Tabellcelle>
-              {formatPeriode(periode.periode.fom, periode.periode.tom)}
-            </Tabellcelle>
-            <Tabellcelle>{formatterProsent(periode.indeksfaktor)}</Tabellcelle>
-            <Tabellcelle>{formatterBeløp(periode.beløp)}</Tabellcelle>
-          </Tabellrad>
-        ))}
+        <ForHverPeriode
+          perioder={perioder}
+          periode={(periode) => periode.periode}
+        >
+          {(periode) => (
+            <>
+              <Tabellcelle>
+                {formatterProsent(periode.indeksfaktor)}
+              </Tabellcelle>
+              <Tabellcelle>{formatterBeløp(periode.beløp)}</Tabellcelle>
+            </>
+          )}
+        </ForHverPeriode>
       </DokumentTabell>
     </div>
   );

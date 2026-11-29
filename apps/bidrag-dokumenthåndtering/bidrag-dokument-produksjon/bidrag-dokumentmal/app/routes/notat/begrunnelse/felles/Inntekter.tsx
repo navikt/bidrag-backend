@@ -7,9 +7,9 @@ import {
   NotatMalType,
   Rolletype,
 } from "~/types/Api";
-import { deductDays, formatPeriode, sortByAge } from "~/utils/date-utils";
+import { deductDays, formatPeriode } from "~/utils/date-utils";
 import KildeIcon from "~/components/KildeIcon";
-import { groupBy, hasValue } from "~/utils/array-utils";
+import { hasValue } from "~/utils/array-utils";
 import { formatterBeløp, formatterProsent } from "~/utils/visningsnavn";
 import NotatBegrunnelse from "~/components/NotatBegrunnelse";
 import { Fragment } from "react";
@@ -17,29 +17,35 @@ import {
   DokumentTabell,
   type Kolonne,
   Tabellcelle,
-  Tabelldetaljer,
   Tabellrad,
-} from "~/components/DokumentTabell";
+} from "~/components/tabell/DokumentTabell";
 import { getInntektTableHeaders } from "~/constants/tableHeaders";
 import { useNotatFelles } from "~/components/notat_felles/NotatContext";
 import { Seksjon } from "~/components/notat_felles/Seksjon";
-import { ForHverRolle, useRolle } from "~/components/notat_felles/RolleContext";
-import { finnInntekterFor } from "~/utils/notatUtvalg";
+import {
+  ForHverRolle,
+  ForHvertBarn,
+  useRolle,
+} from "~/components/notat_felles/ForHver";
+import {
+  finnInntekterFor,
+  grupperPerBarn,
+  sorterEtterPeriode,
+} from "~/utils/notatUtvalg";
 import Inntektsposter from "~/routes/notat/felles/Inntektsposter";
 import {
   BehandlingRolletype,
   beregnetInntekterColumnNames,
-  beregnetInntekterColumnNamesV2,
   beregnetInntekterColumnWidth,
   inntekterTablesViewRules,
   InntektTableType,
   isHarInntekter,
 } from "~/components/inntektTableHelpers";
 import InntektTableTitle from "~/components/inntekt/InntektTableTitle";
-import TableGjelderBarn from "~/components/TableGjelderBarn";
-import { useTheme } from "~/components/notat_felles/ThemeContext";
 import GjelderPerson from "~/components/GjelderPerson";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
+import { ForHverPeriode } from "~/components/tabell/ForHverPeriode";
 /** Hvilke roller som får vist inntektene sine, per notattype. */
 const rollerMedInntekter: Record<NotatMalType, Rolletype[]> = {
   [NotatMalType.FORSKUDD]: [Rolletype.BM],
@@ -53,10 +59,13 @@ export default function Inntekter() {
     <Seksjon
       tittel={tekst("notat.begrunnelse.felles.inntekter.tittel", "Inntekter")}
       vedlegg={"inntekter"}
-      lenketekst={tekst(
-        "ord.seVedleggForOffentligeRegistre",
-        "se vedlegg nr. {} for opplysninger fra offentlige registre",
-      )}
+      lenketekst={(nummer) =>
+        tekst(
+          "ord.seVedleggForOffentligeRegistre",
+          "se vedlegg nr. {{nummer}} for opplysninger fra offentlige registre",
+          { nummer },
+        )
+      }
     >
       <ForHverRolle typer={rollerMedInntekter[type]}>
         <InntekterForRolle />
@@ -172,42 +181,32 @@ function InntektTable({
           ].filter((d) => typeof d != "boolean") as Kolonne[]
         }
       >
-        {inntekter
-          .sort((a, b) =>
-            a.periode?.fom && b.periode?.fom
-              ? a.periode?.fom.localeCompare(b.periode?.fom)
-              : 1,
-          )
-          .map((d, i) => {
-            const periode = d.periode ?? d.opprinneligPeriode;
-            return (
-              <Fragment key={i}>
-                <Tabellrad index={i}>
-                  <Tabellcelle>
-                    {formatPeriode(periode!.fom, periode!.til)}
-                  </Tabellcelle>
-                  {inkluderBeskrivelse && (
-                    <Tabellcelle>
-                      {`${d.visningsnavn}${d.historisk ? tekst("notat.begrunnelse.felles.inntekter.historisk", " (historisk)") : ""}`}
-                    </Tabellcelle>
-                  )}
-                  <Tabellcelle>
-                    <KildeIcon kilde={d.kilde} />
-                  </Tabellcelle>
-                  <Tabellcelle>{formatterBeløp(d.beløp)}</Tabellcelle>
-                </Tabellrad>
-                {d.inntektsposter.length > 0 && (
-                  <Tabelldetaljer index={i}>
-                    <Inntektsposter
-                      data={d}
-                      periode={periode}
-                      withHorizontalLine={inntekter.length > i + 1}
-                    />
-                  </Tabelldetaljer>
-                )}
-              </Fragment>
-            );
-          })}
+        <ForHverPeriode
+          perioder={sorterEtterPeriode(inntekter, (d) => d.periode?.fom)}
+          periode={(d) => d.periode ?? d.opprinneligPeriode}
+          detaljer={(d) =>
+            d.inntektsposter.length > 0 && (
+              <Inntektsposter
+                data={d}
+                periode={d.periode ?? d.opprinneligPeriode}
+              />
+            )
+          }
+        >
+          {(d) => (
+            <>
+              {inkluderBeskrivelse && (
+                <Tabellcelle>
+                  {`${d.visningsnavn}${d.historisk ? tekst("notat.begrunnelse.felles.inntekter.historisk", " (historisk)") : ""}`}
+                </Tabellcelle>
+              )}
+              <Tabellcelle>
+                <KildeIcon kilde={d.kilde} />
+              </Tabellcelle>
+              <Tabellcelle>{formatterBeløp(d.beløp)}</Tabellcelle>
+            </>
+          )}
+        </ForHverPeriode>
       </DokumentTabell>
     </div>
   );
@@ -219,103 +218,81 @@ function InntektPerBarnTable({
   bareMedIBeregning = true,
 }: InntektTableProps) {
   const inntekter = data.filter((d) => !bareMedIBeregning || d.medIBeregning);
-  const { styling } = useTheme();
   const { type } = useNotatFelles();
   const erBidrag = type === NotatMalType.BIDRAG;
   if (inntekter.length == 0) return null;
-  const inntekterBarn = groupBy(data, (d) => d.gjelderBarn?.ident!);
   return (
-    <div className={"mt-medium"}>
+    <Avstand over="stor">
       <InntektTableTitle title={title} subtitle={subtitle} />
-      {inntekterBarn
-        .sort(([_, a], [d2, b]) =>
-          sortByAge(a[0].gjelderBarn, b[0].gjelderBarn),
-        )
-        .map(([key, value], i) => {
-          const gjelderBarn = value[0].gjelderBarn!;
+      <ForHvertBarn
+        liste={grupperPerBarn(data, (d) => d.gjelderBarn!)}
+        barn={(gruppe) => gruppe.barn}
+      >
+        {({ rader }, gjelderBarn, { erSiste }) => {
           const erBarnetillegg =
-            value[0].type == Inntektsrapportering.BARNETILLEGG;
-          const addMargin = inntekterBarn.length > i + 1;
+            rader[0].type == Inntektsrapportering.BARNETILLEGG;
           return (
             <div
-              key={gjelderBarn + key + i.toString()}
               className="table_container"
               style={{
-                marginBottom: addMargin ? "16px" : "0px",
+                marginBottom: erSiste ? "0px" : "16px",
               }}
             >
-              <TableGjelderBarn gjelderBarn={gjelderBarn} />
+              <GjelderPerson
+                rolle={gjelderBarn}
+                visFødselsdato
+                visSak={false}
+              />
               <DokumentTabell
                 bredde="580px"
                 kolonner={getInntektTableHeaders(
                   erBarnetillegg,
                   erBidrag,
                   true,
-                  styling,
                 )}
               >
-                {value
-                  .filter((d) => !bareMedIBeregning || d.medIBeregning)
-                  .map((d, index) => {
-                    const periode = d.periode ?? d.opprinneligPeriode;
-                    const visningsnavnInntektstype =
-                      d.inntektsposter.length > 0
-                        ? d.inntektsposter[0].visningsnavn
-                        : "";
-                    const periodColumn =
-                      styling == "V2" && erBarnetillegg
-                        ? formatPeriode(periode!.fom, periode!.til)
-                        : undefined;
-                    return (
-                      <Fragment key={index}>
-                        {periodColumn && (
-                          <Tabellrad index={1} periode>
-                            <Tabellcelle fullSpan>{periodColumn}</Tabellcelle>
-                          </Tabellrad>
-                        )}
-                        <Tabellrad index={index} harPeriode={!!periodColumn}>
-                          {(styling == "V1" || !erBarnetillegg) && (
+                <ForHverPeriode
+                  perioder={rader.filter(
+                    (d) => !bareMedIBeregning || d.medIBeregning,
+                  )}
+                  periode={(d) => d.periode ?? d.opprinneligPeriode}
+                  visPeriode={erBarnetillegg ? "linje" : "kolonne"}
+                >
+                  {(d) => (
+                    <>
+                      <Tabellcelle>
+                        <KildeIcon kilde={d.kilde} />
+                      </Tabellcelle>
+                      {erBarnetillegg ? (
+                        <>
+                          <Tabellcelle>
+                            {d.inntektsposter[0]?.visningsnavn ?? ""}
+                          </Tabellcelle>
+                          <Tabellcelle>
+                            {Number(d.beløpMånedDagsats)}
+                          </Tabellcelle>
+                          <Tabellcelle>{d.beløpstypeVisningsnavn}</Tabellcelle>
+                          {erBidrag && (
                             <Tabellcelle>
-                              {formatPeriode(periode!.fom, periode!.til)}
+                              {d.skattefaktor == null
+                                ? tekst("ord.ikkeRelevant", "Ikke relevant")
+                                : formatterProsent(d.skattefaktor)}
                             </Tabellcelle>
                           )}
-                          <Tabellcelle>
-                            <KildeIcon kilde={d.kilde} />
-                          </Tabellcelle>
-                          {erBarnetillegg ? (
-                            <>
-                              <Tabellcelle>
-                                {visningsnavnInntektstype}
-                              </Tabellcelle>
-                              <Tabellcelle>
-                                {Number(d.beløpMånedDagsats)}
-                              </Tabellcelle>
-                              <Tabellcelle>
-                                {d.beløpstypeVisningsnavn}
-                              </Tabellcelle>
-                              {erBidrag && (
-                                <Tabellcelle>
-                                  {d.skattefaktor == null
-                                    ? tekst("ord.ikkeRelevant", "Ikke relevant")
-                                    : formatterProsent(d.skattefaktor)}
-                                </Tabellcelle>
-                              )}
-                              <Tabellcelle>
-                                {formatterBeløp(d.beløp)}
-                              </Tabellcelle>
-                            </>
-                          ) : (
-                            <Tabellcelle>{formatterBeløp(d.beløp)}</Tabellcelle>
-                          )}
-                        </Tabellrad>
-                      </Fragment>
-                    );
-                  })}
+                          <Tabellcelle>{formatterBeløp(d.beløp)}</Tabellcelle>
+                        </>
+                      ) : (
+                        <Tabellcelle>{formatterBeløp(d.beløp)}</Tabellcelle>
+                      )}
+                    </>
+                  )}
+                </ForHverPeriode>
               </DokumentTabell>
             </div>
           );
-        })}
-    </div>
+        }}
+      </ForHvertBarn>
+    </Avstand>
   );
 }
 type BeregnetInntektTableProps = {
@@ -324,13 +301,10 @@ type BeregnetInntektTableProps = {
 };
 function BeregnetInntektTable({ data, rolle }: BeregnetInntektTableProps) {
   const { type, harFlereEnnEttSøknadsbarn } = useNotatFelles();
-  const { styling } = useTheme();
   const inntektTableRules =
     inntekterTablesViewRules[type][rolle.rolle as BehandlingRolletype];
   const columnNames =
-    styling == "V2"
-      ? beregnetInntekterColumnNamesV2[type][rolle.rolle as BehandlingRolletype]
-      : beregnetInntekterColumnNames[type][rolle.rolle as BehandlingRolletype];
+    beregnetInntekterColumnNames[type][rolle.rolle as BehandlingRolletype];
   const columnWidth =
     beregnetInntekterColumnWidth[type][rolle.rolle as BehandlingRolletype];
   function renderTable(
@@ -340,25 +314,12 @@ function BeregnetInntektTable({ data, rolle }: BeregnetInntektTableProps) {
     return (
       <>
         {harFlereEnnEttSøknadsbarn && gjelderBarn && (
-          <TableGjelderBarn gjelderBarn={gjelderBarn} />
+          <GjelderPerson rolle={gjelderBarn} visFødselsdato visSak={false} />
         )}
         <DokumentTabell
           bredde="580px"
           kolonner={
             [
-              styling == "V1" && {
-                tittel: tekst(
-                  "felles.tabell.felles.fraTilOgMed",
-                  "Fra og med - Til og med",
-                ),
-                bredde:
-                  columnWidth[
-                    tekst(
-                      "felles.tabell.felles.fraTilOgMed",
-                      "Fra og med - Til og med",
-                    )
-                  ],
-              },
               {
                 tittel: columnNames.SKATTEPLIKTIG,
                 bredde: columnWidth[columnNames.SKATTEPLIKTIG as string],
@@ -396,13 +357,10 @@ function BeregnetInntektTable({ data, rolle }: BeregnetInntektTableProps) {
             );
             return (
               <Fragment key={index}>
-                {styling == "V2" && (
-                  <Tabellrad index={1} periode>
-                    <Tabellcelle fullSpan>{periode}</Tabellcelle>
-                  </Tabellrad>
-                )}
-                <Tabellrad index={index} harPeriode={styling == "V2"}>
-                  {styling == "V1" && <Tabellcelle>{periode}</Tabellcelle>}
+                <Tabellrad index={1} periode>
+                  <Tabellcelle fullSpan>{periode}</Tabellcelle>
+                </Tabellrad>
+                <Tabellrad index={index} harPeriode>
                   <Tabellcelle>
                     {formatterBeløp(d.skattepliktigInntekt ?? 0)}
                   </Tabellcelle>
@@ -450,23 +408,21 @@ function BeregnetInntektTable({ data, rolle }: BeregnetInntektTableProps) {
     );
   }
   function renderForAllChildren() {
-    const inntekterBarn = groupBy(data, (d) => d.gjelderBarn?.ident!).sort(
-      ([_, a], [d2, b]) => sortByAge(a[0].gjelderBarn, b[0].gjelderBarn),
+    return (
+      <ForHvertBarn
+        liste={grupperPerBarn(data, (d) => d.gjelderBarn!)}
+        barn={(gruppe) => gruppe.barn}
+      >
+        {({ rader }, gjelderBarn, { erFørste }) => (
+          <div
+            className="table_container"
+            style={{ marginTop: erFørste ? "0px" : "16px" }}
+          >
+            {renderTable(rader[0].summertInntektListe, gjelderBarn)}
+          </div>
+        )}
+      </ForHvertBarn>
     );
-    return inntekterBarn.map(([key, value], i) => {
-      const gjelderBarn = value[0].gjelderBarn!;
-      const inntekter = value[0].summertInntektListe;
-      const addMargin = i != 0;
-      return (
-        <div
-          key={gjelderBarn + key + i.toString()}
-          className="table_container"
-          style={{ marginTop: addMargin ? "16px" : "0px" }}
-        >
-          {renderTable(inntekter, gjelderBarn)}
-        </div>
-      );
-    });
   }
   const harInntekter = data.every((d) => d.summertInntektListe.length > 0);
   if (!harInntekter) return;

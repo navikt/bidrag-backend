@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRoutesStub } from "react-router";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { RenderPDFVersion } from "~/components/notat_felles/NotatContext";
 import { NotatRequest } from "~/routes/common";
 import { VedtakNotatDto } from "~/types/Api";
 import NotatForskudd from "~/routes/notat/forskudd";
@@ -44,7 +43,6 @@ function renderRoute(Notat: () => React.ReactNode, data: VedtakNotatDto) {
   const actionData: NotatRequest = {
     data,
     renderForPdf: true,
-    renderPDFVersion: RenderPDFVersion.V2,
   };
   const Stub = createRoutesStub([
     { id: ROUTE_ID, path: "/", Component: Notat },

@@ -1,8 +1,22 @@
 import { Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router";
-import fs from "fs";
+import stilark from "~/style/stilark.json";
 
-const styles = fs.readFileSync("app/style/style.css").toString();
-const tailwindStyles = fs.readFileSync("app/style/tw_output.css").toString();
+// Stilarkene legges inn i HTML-en, fordi PDF-genereringen ikke henter filer over nettverket.
+// Rekkefølgen står i style/stilark.json, som også brukes av tests/test_pdf_layout.py.
+const stilarkInnhold = import.meta.glob<string>("./style/*.css", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+const styles = stilark
+  .map((fil) => {
+    const innhold = stilarkInnhold[`./style/${fil}`];
+    if (innhold === undefined) {
+      throw new Error(`Fant ikke stilarket style/${fil}`);
+    }
+    return innhold;
+  })
+  .join("\n");
 
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
@@ -14,11 +28,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <style
           dangerouslySetInnerHTML={{
             __html: styles,
-          }}
-        />
-        <style
-          dangerouslySetInnerHTML={{
-            __html: tailwindStyles,
           }}
         />
       </head>

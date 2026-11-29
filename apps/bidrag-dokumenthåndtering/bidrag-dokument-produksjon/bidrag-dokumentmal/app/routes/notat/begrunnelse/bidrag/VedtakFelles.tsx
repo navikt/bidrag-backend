@@ -1,19 +1,18 @@
-import { groupBy } from "~/utils/array-utils";
-import { sortByAge } from "~/utils/date-utils";
+import { grupperPerBarn } from "~/utils/notatUtvalg";
 import { DokumentmalResultatBidragsberegningBarnDto } from "~/types/Api";
-import { Tabellcelle, Tabellrad } from "~/components/DokumentTabell";
-import { FeltTabell, Feltrad, Feltrader } from "~/components/FeltTabell";
-import TableGjelderBarn from "~/components/TableGjelderBarn";
+import { Tabellcelle, Tabellrad } from "~/components/tabell/DokumentTabell";
+import { FeltTabell, Feltrad, Feltrader } from "~/components/tabell/FeltTabell";
+import GjelderPerson from "~/components/GjelderPerson";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
 
 export type Resultat = DokumentmalResultatBidragsberegningBarnDto;
 
-/** Ett resultat per barn, sortert etter alder når `sorter` er satt. */
-export function resultatPerBarn(data: Resultat[], sorter = false): Resultat[] {
-  const perBarn = groupBy(data, (resultat) => resultat.barn?.ident!).map(
-    ([, resultater]) => resultater[0],
+/** Ett resultat per barn. Vis dem med `ForHvertBarn`, som sorterer etter alder. */
+export function resultatPerBarn(data: Resultat[]): Resultat[] {
+  return grupperPerBarn(data, (resultat) => resultat.barn).map(
+    (gruppe) => gruppe.rader[0],
   );
-  return sorter ? perBarn.sort((a, b) => sortByAge(a.barn, b.barn)) : perBarn;
 }
 
 export function BarnOgIndeksår({
@@ -26,9 +25,9 @@ export function BarnOgIndeksår({
   const gjelderBarn = resultat.barn;
   return (
     <>
-      <TableGjelderBarn gjelderBarn={gjelderBarn} />
+      <GjelderPerson rolle={gjelderBarn} visFødselsdato visSak={false} />
       {resultat.indeksår && (
-        <div className="mb-1 mt-2">
+        <Avstand over="liten" under="ekstraLiten">
           <FeltTabell>
             <Feltrader
               rows={[
@@ -44,10 +43,10 @@ export function BarnOgIndeksår({
               ]}
             />
           </FeltTabell>
-        </div>
+        </Avstand>
       )}
       {gjelderBarn.innbetaltBeløp && (
-        <div className="mt-2 mb-2">
+        <Avstand over="liten" under="liten">
           <FeltTabell>
             <Feltrad
               label={tekst(
@@ -59,7 +58,7 @@ export function BarnOgIndeksår({
               {gjelderBarn.innbetaltBeløp}
             </Feltrad>
           </FeltTabell>
-        </div>
+        </Avstand>
       )}
     </>
   );
@@ -67,14 +66,8 @@ export function BarnOgIndeksår({
 
 export function ForklaringRad({ index }: { index: number }) {
   return (
-    <Tabellrad
-      index={index}
-      skipBorderBottom
-      zebraStripe={false}
-      skipPadding
-      className="pt-2"
-    >
-      <Tabellcelle fullSpan>
+    <Tabellrad index={index} skipBorderBottom zebraStripe={false} skipPadding>
+      <Tabellcelle fullSpan polstringOver="liten">
         {tekst(
           "notat.begrunnelse.bidrag.vedtak.tabellBeregning.forklaringForkortelser",
           "U = Underholdskostnad, BP = Bidragspliktig, BM = Bidragsmottaker",

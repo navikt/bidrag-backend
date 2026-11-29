@@ -1,8 +1,9 @@
 import { rolleTilVisningsnavnV2, sammenlignRoller } from "~/utils/visningsnavn";
 import { DokumentmalPersonDto, Rolletype } from "~/types/Api";
-import { dateToDDMMYYYY, sortByAge } from "~/utils/date-utils";
+import { dateToDDMMYYYY } from "~/utils/date-utils";
+import { sorterEtterAlder } from "~/utils/notatUtvalg";
 import NavLogo from "~/components/NavLogo";
-import { FeltTabell, Feltrad, Feltrader } from "~/components/FeltTabell";
+import { FeltTabell, Feltrad, Feltrader } from "~/components/tabell/FeltTabell";
 import {
   TypeInnhold,
   useDokumentFelles,
@@ -31,7 +32,7 @@ export default function Soknaddetaljer({
     return rolle.navn + " / " + dateToDDMMYYYY(rolle.fødselsdato);
   }
   return (
-    <div className={"soknad_detaljer mb-[30px]"}>
+    <div className={"soknad_detaljer"}>
       <div>
         {typeInnhold == TypeInnhold.NOTAT && <NavLogo />}
         <div>
@@ -44,8 +45,9 @@ export default function Soknaddetaljer({
                   ? saksnummer
                   : tekst(
                       "ord.saksnummerMedHenvisning",
-                      "{} (Oppgi saksnummeret ved henvendelse til oss.)",
-                    ).replace("{}", `${saksnummer}`)}
+                      "{{saksnummer}} (Oppgi saksnummeret ved henvendelse til oss.)",
+                      { saksnummer },
+                    )}
               </Feltrad>
             )}
             <Feltrader
@@ -71,17 +73,19 @@ export default function Soknaddetaljer({
                   ),
                   value: (
                     <div style={{ display: "inline-table" }}>
-                      {rollerBarn.sort(sortByAge).map((rolle) => (
-                        <span
-                          key={rolle.ident}
-                          style={{
-                            width: "100%",
-                            display: "block",
-                          }}
-                        >
-                          {`${tilNavnOgFødselsdato(rolle)}${gjelderFlereSaker && rolle.rolle != Rolletype.BP ? ` / ${rolle.saksnummer}` : ""}`}
-                        </span>
-                      ))}
+                      {sorterEtterAlder(rollerBarn, (barn) => barn).map(
+                        (rolle) => (
+                          <span
+                            key={rolle.ident}
+                            style={{
+                              width: "100%",
+                              display: "block",
+                            }}
+                          >
+                            {`${tilNavnOgFødselsdato(rolle)}${gjelderFlereSaker && rolle.rolle != Rolletype.BP ? ` / ${rolle.saksnummer}` : ""}`}
+                          </span>
+                        ),
+                      )}
                     </div>
                   ),
                 },

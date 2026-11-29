@@ -1,12 +1,14 @@
 import { dateToDDMMYYYY, deductDays } from "~/utils/date-utils";
 import { useNotatFelles } from "~/components/notat_felles/NotatContext";
-import { FeltTabell, Feltrad } from "~/components/FeltTabell";
+import { FeltTabell, Feltrad } from "~/components/tabell/FeltTabell";
 import {
   BeregnTil,
   NotatMalType,
   NotatVirkningstidspunktBarnDto,
 } from "~/types/Api";
 import { tekst } from "~/utils/tekst";
+import { avstand } from "~/components/layout/mellomrom";
+import { Rad } from "~/components/layout/Rad";
 export default function Beregningsperiode({
   virkningstidspunkt,
 }: {
@@ -39,9 +41,12 @@ export default function Beregningsperiode({
     }
   }
   return (
-    <div className={"virkningstidspunkt pt-1"}>
+    <div
+      className="virkningstidspunkt"
+      style={avstand({ polstringOver: "ekstraLiten" })}
+    >
       <div>
-        <div className={"flex flex-row justify-between w-[500px]"}>
+        <Rad justering="mellomrom" bredde="500px">
           <div>
             <FeltTabell labelColWidth={"140px"}>
               <Feltrad
@@ -60,7 +65,7 @@ export default function Beregningsperiode({
               >{`${dateToDDMMYYYY(virkningstidspunkt.virkningstidspunkt as string)} - ${dateToDDMMYYYY(deductDays(virkningstidspunkt.beregnTilDato as string, 1))}`}</Feltrad>
             </FeltTabell>
           </div>
-        </div>
+        </Rad>
       </div>
     </div>
   );

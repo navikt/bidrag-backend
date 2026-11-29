@@ -1,6 +1,3 @@
-/* eslint-disable prettier/prettier */
-import "../../style/style.css";
-
 import { parseRequestAction } from "~/routes/common";
 import { ActionFunctionArgs, useActionData } from "react-router";
 import HeaderFooter from "~/features/bidragskalkulator/HeaderFooterKalkulator";
@@ -13,7 +10,7 @@ import { hentTekst, språkkodeTilSpråkType } from "~/utils/oversettelser";
 import PrivatAvtaleInnhold from "~/features/bidragskalkulator/PrivatAvtaleInnhold";
 
 // Mock data for development
-// eslint-disable-next-line unused-imports/no-unused-vars, @typescript-eslint/no-unused-vars
+// eslint-disable-next-line unused-imports/no-unused-vars
 const mockUnder18Request: GenererPrivatAvtalePdfRequest = {
   privatAvtalePdf: {
     språk: "NB",

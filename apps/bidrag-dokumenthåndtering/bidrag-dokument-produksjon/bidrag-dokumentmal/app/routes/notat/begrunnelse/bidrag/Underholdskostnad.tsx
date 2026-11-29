@@ -1,16 +1,14 @@
-import { Fragment } from "react";
 import { useNotatFelles } from "~/components/notat_felles/NotatContext";
 import { Seksjon, Underseksjon } from "~/components/notat_felles/Seksjon";
 import { delUnderholdskostnader } from "~/utils/notatUtvalg";
 import NotatBegrunnelse from "~/components/NotatBegrunnelse";
 import { NotatUnderholdBarnDto } from "~/types/Api";
-import { FeltTabell, Feltrad } from "~/components/FeltTabell";
+import { FeltTabell, Feltrad } from "~/components/tabell/FeltTabell";
 import {
   DokumentTabell,
   Tabellcelle,
-  Tabellrad,
-} from "~/components/DokumentTabell";
-import { formatPeriode, dateToDDMMYYYY } from "~/utils/date-utils";
+} from "~/components/tabell/DokumentTabell";
+import { dateToDDMMYYYY } from "~/utils/date-utils";
 import {
   formatterBeløpForBeregning,
   rolleTilVisningsnavnV2,
@@ -18,6 +16,9 @@ import {
 } from "~/utils/visningsnavn";
 import KildeIcon from "~/components/KildeIcon";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
+import { ForHverPeriode } from "~/components/tabell/ForHverPeriode";
+import { ForHvertBarn } from "~/components/notat_felles/ForHver";
 export default function Underholdskostnad() {
   const { data, erAvslag } = useNotatFelles();
   if (erAvslag || data.underholdskostnader == null) return null;
@@ -31,17 +32,17 @@ export default function Underholdskostnad() {
         "Underholdskostnad",
       )}
       vedlegg={"underholdskostnader"}
-      lenketekst={tekst(
-        "notat.begrunnelse.bidrag.underholdskostnad.lenkeTilVedlegg",
-        "se vedlegg nr. {} for underholdskostnad",
-      )}
+      lenketekst={(nummer) =>
+        tekst(
+          "notat.begrunnelse.bidrag.underholdskostnad.lenkeTilVedlegg",
+          "se vedlegg nr. {{nummer}} for underholdskostnad",
+          { nummer },
+        )
+      }
     >
-      {søknadsbarn.map((barn, i) => (
-        <UnderholdskostnaderSøknadsbarn
-          data={barn}
-          key={i + barn.gjelderBarn.ident!}
-        />
-      ))}
+      <ForHvertBarn liste={søknadsbarn} barn={(barn) => barn.gjelderBarn}>
+        {(barn) => <UnderholdskostnaderSøknadsbarn data={barn} />}
+      </ForHvertBarn>
       <UnderholdskostnaderAndreBarn data={andreBarn} />
     </Seksjon>
   );
@@ -53,25 +54,27 @@ function UnderholdskostnaderAndreBarn({
 }) {
   if (data.length == 0) return null;
   return (
-    <div className={"mb-4"}>
-      {data.map((barn) => (
-        <>
-          <div className={"pt-2 pb-0 mb-2 mt-2"}>
-            <FeltTabell>
-              <Feltrad
-                label={tekst(
-                  "notat.begrunnelse.bidrag.underholdskostnad.andreBarnTilBidragsmottaker",
-                  "Andre barn til bidragsmottaker",
-                )}
-                labelBold
-              >{`${barn.gjelderBarn.navn} / ${dateToDDMMYYYY(barn.gjelderBarn.fødselsdato)}`}</Feltrad>
-            </FeltTabell>
-          </div>
-          <FaktiskeTilsynsutgifterTabell data={barn} />
-        </>
-      ))}
+    <Avstand under="stor">
+      <ForHvertBarn liste={data} barn={(barn) => barn.gjelderBarn}>
+        {(barn) => (
+          <>
+            <Avstand over="liten" under="liten" polstringOver="liten">
+              <FeltTabell>
+                <Feltrad
+                  label={tekst(
+                    "notat.begrunnelse.bidrag.underholdskostnad.andreBarnTilBidragsmottaker",
+                    "Andre barn til bidragsmottaker",
+                  )}
+                  labelBold
+                >{`${barn.gjelderBarn.navn} / ${dateToDDMMYYYY(barn.gjelderBarn.fødselsdato)}`}</Feltrad>
+              </FeltTabell>
+            </Avstand>
+            <FaktiskeTilsynsutgifterTabell data={barn} />
+          </>
+        )}
+      </ForHvertBarn>
       <NotatBegrunnelse data={data[0].begrunnelse} />
-    </div>
+    </Avstand>
   );
 }
 function UnderholdskostnaderSøknadsbarn({
@@ -81,13 +84,13 @@ function UnderholdskostnaderSøknadsbarn({
 }) {
   return (
     <>
-      <div className={"mb-2 mt-2"}>
+      <Avstand over="liten" under="liten">
         <FeltTabell>
           <Feltrad label={rolleTilVisningsnavnV2(data.gjelderBarn)} labelBold>
             {data.gjelderBarn.navn}
           </Feltrad>
         </FeltTabell>
-      </div>
+      </Avstand>
       <div>
         <FeltTabell>
           <Feltrad
@@ -125,7 +128,6 @@ function TilleggstønadTabell({ data }: { data: NotatUnderholdBarnDto }) {
       )}
     >
       <DokumentTabell
-        layoutAuto
         bredde="320px"
         kolonner={[
           {
@@ -149,25 +151,24 @@ function TilleggstønadTabell({ data }: { data: NotatUnderholdBarnDto }) {
           },
         ]}
       >
-        {data.tilleggsstønad.map((tilleggsstønad, index) => (
-          <Tabellrad key={index} index={index}>
-            <Tabellcelle>
-              {formatPeriode(
-                tilleggsstønad.periode.fom,
-                tilleggsstønad.periode.tom,
-              )}
-            </Tabellcelle>
-            <Tabellcelle>
-              {formatterBeløpForBeregning(tilleggsstønad.beløp)}
-            </Tabellcelle>
-            <Tabellcelle>
-              {beløpstypeVisningsnavn(tilleggsstønad.beløpstype)}
-            </Tabellcelle>
-            <Tabellcelle>
-              {formatterBeløpForBeregning(tilleggsstønad.total)}
-            </Tabellcelle>
-          </Tabellrad>
-        ))}
+        <ForHverPeriode
+          perioder={data.tilleggsstønad}
+          periode={(tilleggsstønad) => tilleggsstønad.periode}
+        >
+          {(tilleggsstønad) => (
+            <>
+              <Tabellcelle>
+                {formatterBeløpForBeregning(tilleggsstønad.beløp)}
+              </Tabellcelle>
+              <Tabellcelle>
+                {beløpstypeVisningsnavn(tilleggsstønad.beløpstype)}
+              </Tabellcelle>
+              <Tabellcelle>
+                {formatterBeløpForBeregning(tilleggsstønad.total)}
+              </Tabellcelle>
+            </>
+          )}
+        </ForHverPeriode>
       </DokumentTabell>
     </Underseksjon>
   );
@@ -182,7 +183,6 @@ function ForpleiningTabell({ data }: { data: NotatUnderholdBarnDto }) {
       )}
     >
       <DokumentTabell
-        layoutAuto
         bredde="320px"
         kolonner={[
           {
@@ -194,16 +194,18 @@ function ForpleiningTabell({ data }: { data: NotatUnderholdBarnDto }) {
           { tittel: tekst("ord.beløp", "Beløp") },
         ]}
       >
-        {data.forpleining.map((forpleining, index) => (
-          <Tabellrad key={index} index={index}>
-            <Tabellcelle>
-              {formatPeriode(forpleining.periode.fom, forpleining.periode.tom)}
-            </Tabellcelle>
-            <Tabellcelle>
-              {formatterBeløpForBeregning(forpleining.beløp)}
-            </Tabellcelle>
-          </Tabellrad>
-        ))}
+        <ForHverPeriode
+          perioder={data.forpleining}
+          periode={(forpleining) => forpleining.periode}
+        >
+          {(forpleining) => (
+            <>
+              <Tabellcelle>
+                {formatterBeløpForBeregning(forpleining.beløp)}
+              </Tabellcelle>
+            </>
+          )}
+        </ForHverPeriode>
       </DokumentTabell>
     </Underseksjon>
   );
@@ -252,14 +254,13 @@ function FaktiskeTilsynsutgifterTabell({
           },
         ]}
       >
-        {data.faktiskTilsynsutgift.map((utgift, index) => (
-          <Fragment key={index}>
-            <Tabellrad index={1} periode>
-              <Tabellcelle fullSpan>
-                {formatPeriode(utgift.periode.fom, utgift.periode.tom)}
-              </Tabellcelle>
-            </Tabellrad>
-            <Tabellrad index={index} harPeriode>
+        <ForHverPeriode
+          perioder={data.faktiskTilsynsutgift}
+          periode={(utgift) => utgift.periode}
+          visPeriode="linje"
+        >
+          {(utgift) => (
+            <>
               <Tabellcelle>
                 {formatterBeløpForBeregning(utgift.utgift)}
               </Tabellcelle>
@@ -270,9 +271,9 @@ function FaktiskeTilsynsutgifterTabell({
                 {formatterBeløpForBeregning(utgift.total)}
               </Tabellcelle>
               <Tabellcelle>{utgift.kommentar}</Tabellcelle>
-            </Tabellrad>
-          </Fragment>
-        ))}
+            </>
+          )}
+        </ForHverPeriode>
       </DokumentTabell>
     </Underseksjon>
   );
@@ -287,7 +288,6 @@ function StønadTilBarnetilsynTabell({ data }: { data: NotatUnderholdBarnDto }) 
       )}
     >
       <DokumentTabell
-        layoutAuto
         bredde="400px"
         kolonner={[
           {
@@ -311,18 +311,20 @@ function StønadTilBarnetilsynTabell({ data }: { data: NotatUnderholdBarnDto }) 
           { tittel: tekst("felles.tabell.felles.kilde", "Kilde") },
         ]}
       >
-        {data.stønadTilBarnetilsyn.map((stønad, index) => (
-          <Tabellrad key={index} index={index}>
-            <Tabellcelle>
-              {formatPeriode(stønad.periode.fom, stønad.periode.tom)}
-            </Tabellcelle>
-            <Tabellcelle>{stønad.skoleaderVisningsnavn}</Tabellcelle>
-            <Tabellcelle>{stønad.tilsynstypeVisningsnavn}</Tabellcelle>
-            <Tabellcelle>
-              <KildeIcon kilde={stønad.kilde} />
-            </Tabellcelle>
-          </Tabellrad>
-        ))}
+        <ForHverPeriode
+          perioder={data.stønadTilBarnetilsyn}
+          periode={(stønad) => stønad.periode}
+        >
+          {(stønad) => (
+            <>
+              <Tabellcelle>{stønad.skoleaderVisningsnavn}</Tabellcelle>
+              <Tabellcelle>{stønad.tilsynstypeVisningsnavn}</Tabellcelle>
+              <Tabellcelle>
+                <KildeIcon kilde={stønad.kilde} />
+              </Tabellcelle>
+            </>
+          )}
+        </ForHverPeriode>
       </DokumentTabell>
     </Underseksjon>
   );
@@ -388,14 +390,13 @@ function UnderholdskostnaderTabell({ data }: { data: NotatUnderholdBarnDto }) {
           },
         ]}
       >
-        {data.underholdskostnad.map((kostnad, index) => (
-          <Fragment key={index}>
-            <Tabellrad index={1} periode>
-              <Tabellcelle fullSpan>
-                {formatPeriode(kostnad.periode.fom, kostnad.periode.tom)}
-              </Tabellcelle>
-            </Tabellrad>
-            <Tabellrad index={index} harPeriode>
+        <ForHverPeriode
+          perioder={data.underholdskostnad}
+          periode={(kostnad) => kostnad.periode}
+          visPeriode="linje"
+        >
+          {(kostnad) => (
+            <>
               <Tabellcelle>
                 {formatterBeløpForBeregning(kostnad.forbruk)}
               </Tabellcelle>
@@ -417,9 +418,9 @@ function UnderholdskostnaderTabell({ data }: { data: NotatUnderholdBarnDto }) {
               <Tabellcelle>
                 {formatterBeløpForBeregning(kostnad.total)}
               </Tabellcelle>
-            </Tabellrad>
-          </Fragment>
-        ))}
+            </>
+          )}
+        </ForHverPeriode>
       </DokumentTabell>
     </Underseksjon>
   );

@@ -107,11 +107,28 @@ app/
 │       ├── forskudd/route.tsx        /notat/opplysninger/forskudd, viser rekkefølgen på vedleggene
 │       ├── særbidrag/                route.tsx og beregningsdetaljer for særbidrag
 │       └── bidrag/                   route.tsx, vedleggene for bidrag og beregningsdetaljer/
-├── components/                       felles byggeklosser (tabeller, NotatContext, topptekst) brukt av notater og vedtak
+├── components/
+│   ├── layout/                       Avstand, Rad, Stabel og DokumentStabel, med avstandene i mellomrom.ts
+│   ├── tabell/                       DokumentTabell, KolonneTabell, FeltTabell og Beregningstabell
+│   ├── notat_felles/                 NotatContext, Seksjon, VedleggSeksjon, topp- og bunntekst
+│   └── …                             andre felles deler, f.eks. GjelderPerson
+├── eksempel/                         EksempelSeksjon.tsx: en ferdig del å kopiere, se «Legg til en ny del»
+├── style/                            stilarkene, se «Stil og utseende»
 └── utils/
     ├── tekst.ts                      oversetting med norsk standardtekst inline i malen
     └── visning.ts                    hvordan beløp, prosent, datoer og perioder vises
 ```
+
+### Finn en del av notatet
+
+Du trenger ikke kunne React for å finne fram. Slik finner du en del du ser i PDF-en:
+
+1. Åpne `routes/notat/begrunnelse/<notat>/route.tsx` (det saksbehandleren har skrevet) eller
+   `routes/notat/opplysninger/<notat>/route.tsx` (vedleggene). Delene står i samme rekkefølge som i PDF-en, f.eks.
+   `<Virkningstidspunkt />`, `<Inntekter />` og `<Samvær />`.
+2. Hver del har en egen fil med samme navn. En hoveddel starter med `<Seksjon tittel=…>`, og et vedlegg med
+   `<VedleggSeksjon tittel=…>`. Tittelen er den samme som overskriften i PDF-en.
+3. Tekstene står i `tekst("nøkkel", "Norsk tekst")`. Søk etter teksten slik den står i PDF-en.
 
 Vil du se hvordan et notat er bygd opp, starter du i `routes/notat/<notat>.tsx`. Derfra følger du
 `begrunnelse/<notat>/route.tsx` og `opplysninger/<notat>/route.tsx`. Hver av dem lister delene i samme rekkefølge
@@ -161,24 +178,102 @@ ordnede nummerlisten til `NotatSide`. Hold rekkefølgen i JSX og nummerlisten i 
 eller flyttes. `useVedleggNummer` henter nummeret fra listen. Begrunnelsen bruker samme liste for henvisninger, også
 når delene rendres hver for seg.
 
-**Tabeller og felter.** Bruk [`FeltTabell`](app/components/FeltTabell.tsx) med `Feltrad` for faste ledetekster og
-verdier. Bruk `Feltrader` når radene bygges fra data. De justerte radvariantene bevarer kolonnebreddene og
-resultatkolonnen i tabellene som bruker den utformingen. Sett tittel, bredde og CSS-klasser rundt tabellen.
+**Seksjoner.** En hoveddel i begrunnelsen er en [`Seksjon`](app/components/notat_felles/Seksjon.tsx) med tittel og
+eventuelt lenke til vedlegget. `nySide` starter seksjonen på en ny side. Et vedlegg er en `VedleggSeksjon`. Den gir
+overskriften vedleggsnummeret og ankeret lenkene peker til, og starter det første vedlegget på en ny side:
 
-[`DokumentTabell`](app/components/DokumentTabell.tsx) lar deg skrive rader og celler direkte i JSX.
-Bruk `Tabellrad` og `Tabellcelle`, og `Tabelldetaljer` når en rad har opplysninger under seg.
-Gi både raden og detaljene samme radindeks, slik at stripingen stemmer.
+```tsx
+<Seksjon
+  tittel={tekst("notat.begrunnelse.bidrag.samvær.tittel", "Samvær")}
+  vedlegg="samvær"
+  lenketekst={(nummer) =>
+    tekst("ord.seVedleggForBeregningsdetaljer", "se vedlegg nr. {{nummer}} for beregningsdetaljer", { nummer })
+  }
+>
+  …
+</Seksjon>
 
-[`CalculationTable`](app/components/CalculationTable.tsx) brukes til beregningstabeller med beskrivelse, valgfri
-beregning og resultat. Bruk `summary` for en avsluttende summeringsrad. Samme komponent brukes i notater og vedtak.
+<VedleggSeksjon
+  vedlegg="samvær"
+  tittel={(nummer) => tekst("notat.opplysninger.bidrag.samvær.tittel", "Vedlegg nr. {{nummer}}: Samvær", { nummer })}
+>
+  …
+</VedleggSeksjon>
+```
 
-**Deler under hverandre.** Bruk [`DokumentStabel`](app/components/DokumentStabel.tsx) med `gap={1}` til `gap={4}`
-for mellomrom på 4 til 16 piksler. På skjerm bruker den flex. Ved utskrift bruker den blokkflyt, slik at WeasyPrint
-slipper gjentatte flex-beregninger av lange tabeller. Barnas egne marger kommer i tillegg til mellomrommet.
+**Gjenta for hver rolle, hvert barn eller hver sak.** Når en hel del gjentas, bruker du komponentene i
+[`ForHver.tsx`](app/components/notat_felles/ForHver.tsx). Da leses malen som «for hvert barn: …», og rekkefølgen er
+lik i alle notatene:
+
+| Komponent      | Gjentar                                                                          | Rekkefølge                       |
+| -------------- | -------------------------------------------------------------------------------- | -------------------------------- |
+| `ForHverRolle` | Innholdet for hver rolle. Hent rollen med `useRolle()`.                          | Som i `typer`, barna eldst først |
+| `ForHvertBarn` | Innholdet for hvert element, med barnet og plasseringen (`erFørste`, `erSiste`). | Eldst først                      |
+| `ForHverSak`   | Saksnummer og innhold for hver sak.                                              | Som sakene først står i lista    |
+
+```tsx
+<ForHvertBarn liste={samvær.barn} barn={(samvær) => samvær.gjelderBarn}>
+  {(samvær) => <SamværForBarn samvær={samvær} />}
+</ForHvertBarn>
+```
+
+Har et barn flere rader, samler du dem først med `grupperPerBarn(liste, (rad) => rad.gjelderBarn)`. Gi
+`ForHvertBarn` `mellomrom` når barna skal ha fast luft mellom seg. Alle deler per barn vises eldst først.
+
+**Gjenta for hver periode.** Rader med en periode skriver du med
+[`ForHverPeriode`](app/components/tabell/ForHverPeriode.tsx) inne i en `DokumentTabell`. Den setter perioden først
+(`visPeriode="kolonne"`) eller på en egen grå linje over raden (`visPeriode="linje"`), og legger `detaljer` under
+raden:
+
+```tsx
+<ForHverPeriode
+  perioder={inntekter}
+  periode={(inntekt) => inntekt.periode}
+  detaljer={(inntekt) =>
+    inntekt.inntektsposter.length > 0 && <Inntektsposter data={inntekt} />
+  }
+>
+  {(inntekt) => <Tabellcelle>{formatterBeløp(inntekt.beløp)}</Tabellcelle>}
+</ForHverPeriode>
+```
+
+Den tåler at slutten heter `til` eller `tom`. Bruk `tilErEksklusiv` når slutten er første dag etter perioden. Andre
+rader i en tabell gjentar du med vanlig `.map`. Bruk `sorterEtterAlder` eller `sorterEtterPeriode` når rekkefølgen
+skal styres. Hjelpefunksjonene ligger i
+[`utils/notatUtvalg.ts`](app/utils/notatUtvalg.ts) og endrer ikke dataene de får.
+
+`GjelderPerson` viser rollen og navnet til personen en del gjelder, f.eks. «Søknadsbarn: Ola Nordmann / 01.01.2015».
+
+**Avstand og oppsett.** Bruk komponentene i [`components/layout`](app/components/layout) i stedet for CSS-klasser.
+Avstandene har navn i [`mellomrom.ts`](app/components/layout/mellomrom.ts): `ekstraLiten` (4px), `liten` (8px),
+`medium` (12px), `stor` (16px) og `ekstraStor` (20px).
+
+- `<Avstand over="liten" under="stor">` gir luft over og under innholdet. `polstringOver`/`polstringUnder` gir luft
+  innenfor, som ikke slås sammen med margene til innholdet.
+- `<Rad justering="mellomrom" bredde="500px">` legger elementene ved siden av hverandre.
+- `<Stabel mellomrom="liten">` legger elementene under hverandre.
+- `style={avstand({ over: "liten" })}` gir samme avstander på et element som ikke kan pakkes inn, f.eks. en overskrift.
+
+**Deler under hverandre i PDF-en.** Bruk [`DokumentStabel`](app/components/layout/DokumentStabel.tsx) med
+`mellomrom="ekstraLiten"` til `mellomrom="stor"`. På skjerm bruker den flex. Ved utskrift bruker den blokkflyt, slik at
+WeasyPrint slipper gjentatte flex-beregninger av lange tabeller. Barnas egne marger kommer i tillegg til mellomrommet.
 Legg delene direkte i stabelen. Hvis en underkomponent returnerer flere deler i et fragment, legger du stabelen
 inne i underkomponenten, rundt disse delene.
 
-[`KolonneTabell`](app/components/KolonneTabell.tsx) og [`Feltliste`](app/components/Feltliste.tsx)
+**Tabeller.** Alle tabellene ligger i [`components/tabell`](app/components/tabell):
+
+| Komponent          | Bruk                                                                              |
+| ------------------ | --------------------------------------------------------------------------------- |
+| `KolonneTabell`    | Tabell laget fra et oppsett med kolonner. Førstevalget for nye tabeller.          |
+| `DokumentTabell`   | Rader og celler skrevet i JSX (`Tabellrad`, `Tabellcelle`, `Tabelldetaljer`).     |
+| `FeltTabell`       | Ledetekst og verdi (`Feltrad`, `Feltrader`), og `Feltliste` laget fra et oppsett. |
+| `Beregningstabell` | Beskrivelse, regnestykke og beløp, med valgfri sumlinje (`sum`).                  |
+| `ForHverPeriode`   | Én rad per periode i en `DokumentTabell`, se «Gjenta for hver periode».           |
+
+Gi både raden og detaljene samme radindeks i `DokumentTabell`, slik at stripingen stemmer. `Beregningstabell` holder
+tittel og tabell på samme side. Slå av med `holdSamlet={false}` når tabellen står inne i en annen tabell.
+
+[`KolonneTabell`](app/components/tabell/KolonneTabell.tsx) og [`Feltliste`](app/components/tabell/FeltTabell.tsx)
 lager tabeller og lister ut fra et oppsett:
 
 ```tsx
@@ -206,10 +301,82 @@ const kolonner: Tabelloppsett = {
 
 **Tekster i koden.** Faste tekster står inline i malen gjennom
 `tekst("notat.begrunnelse.bidrag.samvær.tittel", "Samvær")`. Norsk bokmål er standardteksten. `i18next` bruker
-nøkkelen når en katalog senere legges til.
+nøkkelen når en katalog senere legges til. Verdier settes inn med `{{navn}}`, ikke med `.replace`, slik at en
+oversettelse kan plassere verdien der språket krever det.
+
+## Stil og utseende
+
+Stilen står i vanlige CSS-filer i [`app/style`](app/style). Malene bruker ikke Tailwind.
+
+| Fil                     | Innhold                                                         |
+| ----------------------- | --------------------------------------------------------------- |
+| `base.css`              | Skrift, farger, overskrifter og avsnitt                         |
+| `side.css`              | Sidestørrelse og marger i PDF-en, topp- og bunntekst, sideskift |
+| `seksjon.css`           | Notattittel, søknadsdetaljer, seksjonsoverskrifter og kolonner  |
+| `tabell.css`            | Tabeller: luft, streker, striper og overskriftsrad              |
+| `layout.css`            | `Rad`, `Stabel` og `DokumentStabel`                             |
+| `bidragskalkulator.css` | Privat avtale fra bidragskalkulatoren                           |
+
+[`stilark.json`](app/style/stilark.json) bestemmer rekkefølgen. [`root.tsx`](app/root.tsx) legger stilarkene inn i
+HTML-en, fordi PDF-genereringen ikke henter filer over nettverket. `tests/test_pdf_layout.py` bruker samme liste.
+Ny CSS-fil må legges til i `stilark.json`.
+
+## Legg til en ny del
+
+[`app/eksempel/EksempelSeksjon.tsx`](app/eksempel/EksempelSeksjon.tsx) er en ferdig del med tabelloppsett, seksjon og
+gjentakelse per barn. Den typesjekkes og testes, så den virker alltid. Kopier den og bytt ut innholdet.
+
+### En ny seksjon i begrunnelsen
+
+1. Lag en fil i `routes/notat/begrunnelse/felles/` (finnes i flere notater) eller `routes/notat/begrunnelse/<notat>/`.
+2. Returner `null` øverst når delen ikke skal vises, f.eks. ved avslag.
+3. Pakk innholdet i `<Seksjon tittel=…>`. Legg til `vedlegg` og `lenketekst` hvis seksjonen har et vedlegg.
+4. Legg komponenten inn i `Begrunnelse<Notat>` i `routes/notat/begrunnelse/<notat>/route.tsx`, der den skal stå i
+   notatet.
+
+### Et nytt vedlegg
+
+1. Legg navnet til i typen `Vedlegg` i [`NotatContext.tsx`](app/components/notat_felles/NotatContext.tsx).
+   TypeScript sier fra om ankeret som mangler i `ankerForVedlegg` i
+   [`Seksjon.tsx`](app/components/notat_felles/Seksjon.tsx), og du legger det til i
+   [`utils/elementIds.ts`](app/utils/elementIds.ts).
+2. Lag vedlegget i `routes/notat/opplysninger/felles/` eller `routes/notat/opplysninger/<notat>/` med
+   `<VedleggSeksjon vedlegg=… tittel={(nummer) => tekst(…, "Vedlegg nr. {{nummer}}: …", { nummer })}>`.
+3. Legg vedlegget til i `vedlegg<Notat>()` og i `Opplysninger<Notat>` i
+   `routes/notat/opplysninger/<notat>/route.tsx`, i samme rekkefølge. Rekkefølgen gir vedleggsnummeret.
+
+### En ny tabell
+
+Lag et `Tabelloppsett` øverst i filen og vis det med `KolonneTabell`. Velg `format` fra `utils/visning.ts`, og bruk
+`celler` når verdien må lages, f.eks. et ikon eller en periode med andre feltnavn. Trenger du rader som ikke følger
+samme mønster, bruker du `DokumentTabell` med `ForHverPeriode` for radene. Pass på at hver rad har like mange celler
+som overskrifter, i samme rekkefølge. Ledetekst og verdi viser du med `FeltTabell`, og regnestykker med
+`Beregningstabell`.
+
+### En ny felles byggekloss
+
+Lag en ny komponent bare når det samme gjentas minst to steder. Legg den der den hører hjemme:
+
+| Mappe                     | Innhold                                                                       |
+| ------------------------- | ----------------------------------------------------------------------------- |
+| `components/layout`       | Oppsett og avstand uten fagbegreper                                           |
+| `components/tabell`       | Tabeller                                                                      |
+| `components/notat_felles` | Deler som kjenner notatet, f.eks. seksjoner og gjentakelse per barn eller sak |
+| `components/`             | Andre fagdeler som brukes flere steder, f.eks. `GjelderPerson`                |
+| `utils/`                  | Funksjoner uten React, f.eks. sortering, utvalg og formatering                |
+
+Gi komponenten norsk navn og en kort kommentar om hva den viser. Skriv en test som viser HTML-en den lager, og ta
+med kanttilfellene (tom liste, manglende verdier, flere barn).
+
+### Sjekkliste før du er ferdig
+
+- `npm test`, `npm run typecheck` og `npx eslint app`.
+- Endrer du utseendet eller stilen, rendrer du eksemplene i `../data/notat` til PDF før og etter og sammenligner sidene.
+- Oppdater denne README-en hvis du har lagt til en byggekloss.
 
 ## Regler for endringer
 
+- Bruk komponentene i `components/layout` og `components/tabell` for oppsett, ikke nye CSS-klasser per element.
 - Bruk `tekst(nøkkel, norskTekst)` for brukerrettet tekst. Behold nøkkelen stabil og ikke endre norsk tekst med mindre
   dokumentinnholdet skal endres.
 - Formatering av tall og datoer gjøres i malen med `utils/visning.ts`, ikke i backend.
@@ -246,7 +413,6 @@ Kjør fra denne mappen:
 
 ```sh
 npm test
-npm run tailwind_build
 docker build -f ../bidrag-pdfgen/DockerfileWeasyprint \
   -t bidrag-pdfgen:layout-test ../bidrag-pdfgen
 docker run --rm --entrypoint python -v "$PWD:/dokumentmal:ro" \

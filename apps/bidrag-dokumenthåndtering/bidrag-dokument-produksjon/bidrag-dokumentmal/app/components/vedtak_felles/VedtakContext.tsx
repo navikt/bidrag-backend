@@ -1,7 +1,6 @@
 import { createContext, PropsWithChildren, useContext } from "react";
 import { DokumentBestilling } from "~/types/Api";
 import { konverterRolletype } from "~/utils/converter-utils";
-import { ThemeProvider, Styling } from "~/components/notat_felles/ThemeContext";
 import { DokumentFellesProvider } from "~/components/vedtak_felles/FellesContext";
 
 interface IVedtakContext {
@@ -12,12 +11,10 @@ export function useVedtakFelles(): IVedtakContext {
   return useContext(VedtakContext) as IVedtakContext;
 }
 export type VedtakDataProps = {
-  styling: Styling;
   data: DokumentBestilling;
 };
 
 export function VedtakProvider({
-  styling,
   children,
   data,
 }: PropsWithChildren<VedtakDataProps>) {
@@ -29,16 +26,14 @@ export function VedtakProvider({
     })),
   };
   return (
-    <ThemeProvider styling={styling}>
-      <DokumentFellesProvider styling={styling} dokumentbestilling={data}>
-        <VedtakContext.Provider
-          value={{
-            data: dataCorrected,
-          }}
-        >
-          {children}
-        </VedtakContext.Provider>
-      </DokumentFellesProvider>
-    </ThemeProvider>
+    <DokumentFellesProvider dokumentbestilling={data}>
+      <VedtakContext.Provider
+        value={{
+          data: dataCorrected,
+        }}
+      >
+        {children}
+      </VedtakContext.Provider>
+    </DokumentFellesProvider>
   );
 }

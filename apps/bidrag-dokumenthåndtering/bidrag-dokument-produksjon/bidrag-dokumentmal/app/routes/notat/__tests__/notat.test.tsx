@@ -5,7 +5,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   NotatProvider,
   RenderMode,
-  RenderPDFVersion,
   Vedlegg,
 } from "~/components/notat_felles/NotatContext";
 import { VedtakNotatDto, Vedtakstype } from "~/types/Api";
@@ -38,13 +37,7 @@ function renderNotat(
   innhold: React.ReactNode,
 ): string {
   return renderToStaticMarkup(
-    <NotatProvider
-      data={data}
-      styling={"V2"}
-      renderMode={RenderMode.PDF}
-      renderPDFVersion={RenderPDFVersion.V2}
-      vedlegg={vedlegg}
-    >
+    <NotatProvider data={data} renderMode={RenderMode.PDF} vedlegg={vedlegg}>
       {innhold}
     </NotatProvider>,
   );

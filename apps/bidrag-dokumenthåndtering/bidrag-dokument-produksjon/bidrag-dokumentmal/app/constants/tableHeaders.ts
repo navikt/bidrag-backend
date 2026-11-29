@@ -1,14 +1,12 @@
-import type { Kolonne } from "~/components/DokumentTabell";
-import { Styling } from "~/components/notat_felles/ThemeContext";
+import type { Kolonne } from "~/components/tabell/DokumentTabell";
 import { tekst } from "~/utils/tekst";
 export const getInntektTableHeaders = (
   erBarnetillegg: boolean = false,
   erBidrag: boolean = false,
   inkluderKilde: boolean = true,
-  styling: Styling,
 ) =>
   [
-    !erBarnetillegg || styling == "V1"
+    !erBarnetillegg
       ? {
           tittel: tekst(
             "felles.tabell.felles.fraTilOgMed",

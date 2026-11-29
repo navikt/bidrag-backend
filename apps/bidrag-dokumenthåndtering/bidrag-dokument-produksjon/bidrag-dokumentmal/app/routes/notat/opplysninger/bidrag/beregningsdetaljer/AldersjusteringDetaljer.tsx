@@ -6,9 +6,10 @@ import {
   FeltTabell,
   JustertFeltrad,
   JusterteFeltrader,
-} from "~/components/FeltTabell";
+} from "~/components/tabell/FeltTabell";
 import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/VedleggBeregningsDetaljer";
 import { tekst } from "~/utils/tekst";
+import { Rad } from "~/components/layout/Rad";
 export const AldersjusteringDetaljer = () => {
   const {
     samværsfradrag,
@@ -27,7 +28,7 @@ export const AldersjusteringDetaljer = () => {
         )}
       </h4>
       <div>
-        <div className={"flex flex-row gap-5 mb-4"}>
+        <Rad mellomrom="ekstraStor" under="stor">
           <div>
             {tekst(
               "notat.opplysninger.bidrag.beregningsdetaljer.aldersjustering.underholdskostnad.tittel",
@@ -100,7 +101,7 @@ export const AldersjusteringDetaljer = () => {
               >{`${formatterBeløpForBeregning(samværsfradrag?.samværsfradrag, true)}`}</JustertFeltrad>
             </FeltTabell>
           </div>
-        </div>
+        </Rad>
         <div>
           <FeltTabell>
             <JusterteFeltrader
@@ -140,7 +141,7 @@ export const AldersjusteringDetaljer = () => {
       </div>
 
       {bpsAndel.endeligAndelFaktor !== bpsAndel.beregnetAndelFaktor && (
-        <div className="text-red-500" style={{ width: "200px" }}>
+        <div className="advarsel" style={{ width: "200px" }}>
           {tekst(
             "notat.opplysninger.bidrag.beregningsdetaljer.aldersjustering.andelBegrensetTil",
             "Andel begrenset til ",

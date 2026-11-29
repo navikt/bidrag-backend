@@ -1,6 +1,6 @@
 import { formatterBeløpForBeregning } from "~/utils/visningsnavn";
 import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/VedleggBeregningsDetaljer";
-import { FeltTabell, JusterteFeltrader } from "~/components/FeltTabell";
+import { FeltTabell, JusterteFeltrader } from "~/components/tabell/FeltTabell";
 import { tekst } from "~/utils/tekst";
 export const BarnetErSelvforsørget = () => {
   const { inntekter, forskuddssats } = useBeregningDetaljer();

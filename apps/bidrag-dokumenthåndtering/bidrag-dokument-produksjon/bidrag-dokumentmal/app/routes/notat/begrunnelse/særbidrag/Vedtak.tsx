@@ -5,12 +5,17 @@ import {
 import { useNotatFelles } from "~/components/notat_felles/NotatContext";
 import { LenkeTilVedlegg } from "~/components/notat_felles/Seksjon";
 import { erResutlatMedBeregning } from "~/routes/notat/felles/SærbidragHelpers";
-import { KolonneTabell, Tabelloppsett } from "~/components/KolonneTabell";
-import { Feltliste, Feltlisteoppsett } from "~/components/Feltliste";
-import type { RowContent } from "~/components/DokumentTabell";
-import { Tabellcelle, Tabellrad } from "~/components/DokumentTabell";
+import {
+  KolonneTabell,
+  Tabelloppsett,
+} from "~/components/tabell/KolonneTabell";
+import { Feltliste, Feltlisteoppsett } from "~/components/tabell/FeltTabell";
+import type { RowContent } from "~/components/tabell/DokumentTabell";
+import { Tabellcelle, Tabellrad } from "~/components/tabell/DokumentTabell";
 import { formater } from "~/utils/visning";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
+import { avstand } from "~/components/layout/mellomrom";
 const avslagMedUtgifter: Feltlisteoppsett = {
   ledetekstBredde: "90px",
   felter: [
@@ -215,17 +220,23 @@ export default function Vedtak() {
           display: "inline-block",
         }}
       >
-        <div className={"elements_inline section-title mb-2"}>
+        <div
+          className="elements_inline section-title"
+          style={avstand({ under: "liten" })}
+        >
           <h2>
             {tekst("notat.begrunnelse.særbidrag.vedtak.tittel", "Vedtak")}
           </h2>
           {erResutlatMedBeregning(resultat) && (
             <LenkeTilVedlegg
               vedlegg="beregningsdetaljer"
-              lenketekst={tekst(
-                "ord.seVedleggForBeregningsdetaljer",
-                "se vedlegg nr. {} for beregningsdetaljer",
-              )}
+              lenketekst={(nummer) =>
+                tekst(
+                  "ord.seVedleggForBeregningsdetaljer",
+                  "se vedlegg nr. {{nummer}} for beregningsdetaljer",
+                  { nummer },
+                )
+              }
             />
           )}
         </div>
@@ -287,8 +298,9 @@ function VedtakResultat({
         {resultat.erBeregningAvslag
           ? tekst(
               "notat.begrunnelse.særbidrag.vedtak.avslagMedÅrsak",
-              "Avslag: {}",
-            ).replace("{}", resultat.resultatVisningsnavn)
+              "Avslag: {{verdi}}",
+              { verdi: resultat.resultatVisningsnavn },
+            )
           : tekst(
               "notat.begrunnelse.særbidrag.vedtak.innvilget",
               "Særbidrag innvilget",
@@ -315,7 +327,10 @@ function VedtakResultat({
             }}
           />
         </div>
-        <div className="two_column_view_v2 mt-medium" style={{ width: "100%" }}>
+        <div
+          className="two_column_view_v2"
+          style={{ ...avstand({ over: "stor" }), width: "100%" }}
+        >
           <Feltliste
             oppsett={beregning(medInnkreving)}
             kilde={resultat}
@@ -334,7 +349,7 @@ function UtgiftsposterTabell() {
   const { data } = useNotatFelles();
   const beregning = data.utgift?.beregning;
   return (
-    <div className={"mt-4"}>
+    <Avstand over="stor">
       <h4>
         {tekst(
           "notat.begrunnelse.særbidrag.vedtak.utgifter.tittel",
@@ -342,7 +357,6 @@ function UtgiftsposterTabell() {
         )}
       </h4>
       <KolonneTabell
-        layoutAuto
         oppsett={utgifter}
         rader={data.utgift?.utgifter ?? []}
         ekstraRader={
@@ -359,6 +373,6 @@ function UtgiftsposterTabell() {
           </Tabellrad>
         }
       />
-    </div>
+    </Avstand>
   );
 }

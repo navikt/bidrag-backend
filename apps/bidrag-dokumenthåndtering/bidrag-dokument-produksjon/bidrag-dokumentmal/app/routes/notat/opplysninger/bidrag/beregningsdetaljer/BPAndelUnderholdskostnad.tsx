@@ -2,7 +2,7 @@ import {
   formatterBeløpForBeregning,
   formatterProsent,
 } from "~/utils/visningsnavn";
-import { FeltTabell, JusterteFeltrader } from "~/components/FeltTabell";
+import { FeltTabell, JusterteFeltrader } from "~/components/tabell/FeltTabell";
 import BPsAndelInntekterTable from "~/components/vedtak/BPsAndelInntekterTable";
 import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/VedleggBeregningsDetaljer";
 import { Resultatkode } from "~/types/Api";
@@ -74,7 +74,7 @@ export const BPAndelUnderholdskostnad = () => {
         </div>
       </div>
       {bpsAndel.endeligAndelFaktor !== bpsAndel.beregnetAndelFaktor && (
-        <div className="text-red-500" style={{ width: "200px" }}>
+        <div className="advarsel" style={{ width: "200px" }}>
           {tekst(
             "notat.opplysninger.bidrag.beregningsdetaljer.bpAndelUnderholdskostnad.andelBegrensetTil",
             "Andel begrenset til ",

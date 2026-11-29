@@ -11,23 +11,25 @@ import {
 } from "~/routes/notat/begrunnelse/bidrag/VedtakFelles";
 import { VedtakEndeligTable } from "~/routes/notat/begrunnelse/bidrag/VedtakEndeligTable";
 import { useNotatFelles } from "~/components/notat_felles/NotatContext";
-import { LenkeTilVedlegg } from "~/components/notat_felles/Seksjon";
+import { Seksjon } from "~/components/notat_felles/Seksjon";
 import {
   DokumentTabell,
   Tabellcelle,
   Tabellrad,
-} from "~/components/DokumentTabell";
-import TableGjelderBarn from "~/components/TableGjelderBarn";
-import { FeltTabell, Feltrad } from "~/components/FeltTabell";
+} from "~/components/tabell/DokumentTabell";
+import GjelderPerson from "~/components/GjelderPerson";
+import { FeltTabell, Feltrad } from "~/components/tabell/FeltTabell";
 import {
   KolonneTabell,
   kolonneceller,
   kolonneoverskrifter,
   periodelinje,
   Tabelloppsett,
-} from "~/components/KolonneTabell";
+} from "~/components/tabell/KolonneTabell";
 import { formater } from "~/utils/visning";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
+import { ForHvertBarn } from "~/components/notat_felles/ForHver";
 const tabellInnkreving: Tabelloppsett = {
   kolonner: [
     {
@@ -139,38 +141,39 @@ export default function Vedtak() {
   }
   return (
     <>
-      <div className={"elements_inline section-title break-before-page"}>
-        <h2 className={"section-title"}>
-          {data.erOrkestrertVedtak
+      <Seksjon
+        nySide
+        tittel={
+          data.erOrkestrertVedtak
             ? tekst(
                 "notat.begrunnelse.bidrag.vedtak.tittelKlagevedtak",
                 "Klagevedtak",
               )
-            : tekst("notat.begrunnelse.bidrag.vedtak.tittel", "Vedtak")}
-        </h2>
-        {!erAvslag && !erInnkrevingsgrunnlag && (
-          <LenkeTilVedlegg
-            vedlegg="beregningsdetaljer"
-            lenketekst={tekst(
-              "ord.seVedleggForBeregningsdetaljer",
-              "se vedlegg nr. {} for beregningsdetaljer",
-            )}
-          />
-        )}
-      </div>
-      {renderTabell()}
+            : tekst("notat.begrunnelse.bidrag.vedtak.tittel", "Vedtak")
+        }
+        vedlegg={
+          !erAvslag && !erInnkrevingsgrunnlag ? "beregningsdetaljer" : undefined
+        }
+        lenketekst={(nummer) =>
+          tekst(
+            "ord.seVedleggForBeregningsdetaljer",
+            "se vedlegg nr. {{nummer}} for beregningsdetaljer",
+            { nummer },
+          )
+        }
+      >
+        {renderTabell()}
+      </Seksjon>
       {data.erOrkestrertVedtak && (
-        <>
-          <div className={"elements_inline section-title break-before-page"}>
-            <h2 className={"section-title"}>
-              {tekst(
-                "notat.begrunnelse.bidrag.vedtak.tittelEndeligVedtak",
-                "Endelig vedtak",
-              )}
-            </h2>
-          </div>
+        <Seksjon
+          nySide
+          tittel={tekst(
+            "notat.begrunnelse.bidrag.vedtak.tittelEndeligVedtak",
+            "Endelig vedtak",
+          )}
+        >
           <VedtakEndeligTable data={resultat} />
-        </>
+        </Seksjon>
       )}
       <OverstyrFatteVedtakRevurderingsbarnInformasjon />
     </>
@@ -186,12 +189,14 @@ function useAvslagstekst() {
 function VedtakInnkreving({ resultat }: { resultat: Resultat[] }) {
   return (
     <div style={{ paddingTop: "0px" }}>
-      {resultatPerBarn(resultat).map((r) => (
-        <div key={r.barn.ident} className="table_container">
-          <TableGjelderBarn gjelderBarn={r.barn} />
-          <KolonneTabell oppsett={tabellInnkreving} rader={r.perioder} />
-        </div>
-      ))}
+      <ForHvertBarn liste={resultatPerBarn(resultat)} barn={(r) => r.barn}>
+        {(r) => (
+          <div className="table_container">
+            <GjelderPerson rolle={r.barn} visFødselsdato visSak={false} />
+            <KolonneTabell oppsett={tabellInnkreving} rader={r.perioder} />
+          </div>
+        )}
+      </ForHvertBarn>
     </div>
   );
 }
@@ -199,14 +204,16 @@ function VedtakAvslag({ resultat }: { resultat: Resultat[] }) {
   const avslagstekst = useAvslagstekst();
   return (
     <div style={{ paddingTop: "0px" }}>
-      {resultatPerBarn(resultat).map((r) => (
-        <div key={r.barn.ident} className="table_container">
-          <TableGjelderBarn gjelderBarn={r.barn} />
-          <ResultatEllerTabell resultat={r}>
-            <TabellAvslag resultat={r} avslagstekst={avslagstekst(r)} />
-          </ResultatEllerTabell>
-        </div>
-      ))}
+      <ForHvertBarn liste={resultatPerBarn(resultat)} barn={(r) => r.barn}>
+        {(r) => (
+          <div className="table_container">
+            <GjelderPerson rolle={r.barn} visFødselsdato visSak={false} />
+            <ResultatEllerTabell resultat={r}>
+              <TabellAvslag resultat={r} avslagstekst={avslagstekst(r)} />
+            </ResultatEllerTabell>
+          </div>
+        )}
+      </ForHvertBarn>
     </div>
   );
 }
@@ -277,7 +284,7 @@ function OverstyrFatteVedtakRevurderingsbarnInformasjon() {
           )}
 
       {!!vedtak.manueltOverstyrtFatteVedtakRevurderingsbarnBegrunnelse && (
-        <div className={"mt-2"}>
+        <Avstand over="liten">
           {vedtak.skalFatteVedtakForRevurderingsbarn
             ? tekst(
                 "notat.begrunnelse.bidrag.revurderingsbarn.overstyrtTilIkkeFatteVedtak",
@@ -296,7 +303,7 @@ function OverstyrFatteVedtakRevurderingsbarnInformasjon() {
             </h5>
             {`${vedtak.manueltOverstyrtFatteVedtakRevurderingsbarnBegrunnelse}`}
           </div>
-        </div>
+        </Avstand>
       )}
     </div>
   );
@@ -305,7 +312,7 @@ function OverstyrFatteVedtakRevurderingsbarnInformasjon() {
 function ToVerdier({
   venstre,
   høyre,
-  venstreBredde = "w-[25px]",
+  venstreBredde = "25px",
 }: {
   venstre: ReactNode;
   høyre: ReactNode;
@@ -315,10 +322,10 @@ function ToVerdier({
     <table>
       <tbody>
         <tr>
-          <td className={venstreBredde} align="right">
+          <td style={{ width: venstreBredde }} align="right">
             {venstre}
           </td>
-          <td className="w-[5px]">/</td>
+          <td style={{ width: "5px" }}>/</td>
           <td>{høyre}</td>
         </tr>
       </tbody>
@@ -356,7 +363,7 @@ const beregningsceller = {
       <ToVerdier
         venstre={formater(evne?.bidragsevne, "beløpAvrundet")}
         høyre={formater(evne?.sumInntekt25Prosent, "beløpAvrundet")}
-        venstreBredde="w-[35px]"
+        venstreBredde="35px"
       />
     );
   },
@@ -401,7 +408,7 @@ function Beregningsrader({
             </Tabellrad>
             <Tabellrad index={radIndex + 1} zebraStripe={false} skipPadding>
               <Tabellcelle colSpan={8}>
-                <div className={"pl-0 ml-0"}>
+                <Avstand>
                   <FeltTabell>
                     <Feltrad
                       label={tekst("ord.resultat", "Resultat")}
@@ -410,7 +417,7 @@ function Beregningsrader({
                       {periode.resultatkodeVisningsnavn}
                     </Feltrad>
                   </FeltTabell>
-                </div>
+                </Avstand>
               </Tabellcelle>
             </Tabellrad>
           </Fragment>
@@ -425,26 +432,28 @@ function VedtakBeregning({ resultat }: { resultat: Resultat[] }) {
   const avslagstekst = useAvslagstekst();
   return (
     <>
-      {resultatPerBarn(resultat, true).map((r) => (
-        <Fragment key={r.barn.ident}>
-          <BarnOgIndeksår
-            resultat={r}
-            visIndeksår={!r.erAvvistRevurdering && !r.erAvvisning}
-          />
-          <ResultatEllerTabell resultat={r}>
-            {erDirekteAvslagForBarn(r.barn.ident!) ? (
-              <TabellAvslag resultat={r} avslagstekst={avslagstekst(r)} />
-            ) : (
-              <DokumentTabell kolonner={kolonneoverskrifter(tabellBeregning)}>
-                <Beregningsrader
-                  perioder={r.perioder}
-                  avslagstekst={avslagstekst(r)}
-                />
-              </DokumentTabell>
-            )}
-          </ResultatEllerTabell>
-        </Fragment>
-      ))}
+      <ForHvertBarn liste={resultatPerBarn(resultat)} barn={(r) => r.barn}>
+        {(r) => (
+          <>
+            <BarnOgIndeksår
+              resultat={r}
+              visIndeksår={!r.erAvvistRevurdering && !r.erAvvisning}
+            />
+            <ResultatEllerTabell resultat={r}>
+              {erDirekteAvslagForBarn(r.barn.ident!) ? (
+                <TabellAvslag resultat={r} avslagstekst={avslagstekst(r)} />
+              ) : (
+                <DokumentTabell kolonner={kolonneoverskrifter(tabellBeregning)}>
+                  <Beregningsrader
+                    perioder={r.perioder}
+                    avslagstekst={avslagstekst(r)}
+                  />
+                </DokumentTabell>
+              )}
+            </ResultatEllerTabell>
+          </>
+        )}
+      </ForHvertBarn>
     </>
   );
 }

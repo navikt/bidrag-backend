@@ -2,20 +2,21 @@ import NavLogo from "~/components/NavLogo";
 import { useVedtakFelles } from "~/components/vedtak_felles/VedtakContext";
 import { Adresse, EnhetKontaktInfo } from "~/types/Api";
 import { tekst } from "~/utils/tekst";
+import { Rad, Stabel } from "~/components/layout/Rad";
 export default function BrevAdresseKontaktinfo() {
   const { data } = useVedtakFelles();
   const mottaker = data.mottaker;
   return (
-    <div className={"soknad_detaljer"}>
+    <div className={"mottakeradresse"}>
       <div>
         <NavLogo />
-        <div className={"flex flex-row justify-between"}>
+        <Rad justering="mellomrom">
           <div>
             <span>{mottaker?.navn}</span>
             {renderAdresse(mottaker?.adresse)}
           </div>
           {renderKontaktinfo(data?.kontaktInfo)}
-        </div>
+        </Rad>
       </div>
     </div>
   );
@@ -23,10 +24,10 @@ export default function BrevAdresseKontaktinfo() {
 function renderKontaktinfo(kontaktInfo?: EnhetKontaktInfo) {
   if (!kontaktInfo) return null;
   return (
-    <div className={"flex flex-col"}>
+    <Stabel>
       {kontaktInfo?.navn && <span>{kontaktInfo?.navn}</span>}
       {renderAdresse(kontaktInfo.postadresse)}
-    </div>
+    </Stabel>
   );
 }
 function renderAdresse(adresse?: Adresse) {
@@ -39,13 +40,14 @@ function renderAdresse(adresse?: Adresse) {
   const adresseInneholdPoststed =
     adresseFull && adresse?.poststed && adresseFull.includes(adresse?.poststed);
   return (
-    <div className={"flex flex-col"}>
+    <Stabel>
       <span>
         {adresse?.bruksenhetsnummer
           ? tekst(
               "vedtak.forside.adresse.bolignummer",
-              "Bolignummer {}",
-            ).replace("{}", adresse.bruksenhetsnummer)
+              "Bolignummer {{verdi}}",
+              { verdi: adresse.bruksenhetsnummer },
+            )
           : ""}
       </span>
       {adresse?.adresselinje1 && <span>{adresse?.adresselinje1}</span>}
@@ -55,6 +57,6 @@ function renderAdresse(adresse?: Adresse) {
       {adresse?.postnummer && !adresseInneholdPoststed && (
         <span>{adresse?.postnummer + " " + adresse?.poststed}</span>
       )}
-    </div>
+    </Stabel>
   );
 }

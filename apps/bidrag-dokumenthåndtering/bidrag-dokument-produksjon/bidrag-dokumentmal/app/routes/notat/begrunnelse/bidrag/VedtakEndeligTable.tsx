@@ -8,7 +8,7 @@ import {
   type Kolonne,
   Tabellcelle,
   Tabellrad,
-} from "~/components/DokumentTabell";
+} from "~/components/tabell/DokumentTabell";
 import {
   BarnOgIndeksår,
   ForklaringRad,
@@ -17,6 +17,7 @@ import {
 } from "~/routes/notat/begrunnelse/bidrag/VedtakFelles";
 import { formater } from "~/utils/visning";
 import { tekst } from "~/utils/tekst";
+import { ForHvertBarn } from "~/components/notat_felles/ForHver";
 
 // Brevet har en tom siste kolonne der notatet viser resultat.
 const TOM_KOLONNE = { name: "", content: "" };
@@ -65,61 +66,67 @@ export function VedtakEndeligTable({ data }: { data: Resultat[] }) {
   const visningForSaksbehandler = typeInnhold === TypeInnhold.NOTAT;
   return (
     <>
-      {resultatPerBarn(data, true).map((resultat) => {
-        const perioder = resultat.orkestrertVedtak?.perioder ?? [];
-        const vurderUgyldighet = perioder.some(
-          (periode) => periode.klageOmgjøringDetaljer?.kanOpprette35c === true,
-        );
-        return (
-          <Fragment key={resultat.barn.ident}>
-            <BarnOgIndeksår resultat={resultat} visIndeksår />
-            <DokumentTabell
-              kolonner={overskrifterEndelig(
-                vurderUgyldighet,
-                visningForSaksbehandler,
-              )}
-            >
-              {perioder.map((periode, index) => (
-                <Tabellrad key={index} index={index} skipBorderBottom>
-                  {vurderUgyldighet && (
+      <ForHvertBarn
+        liste={resultatPerBarn(data)}
+        barn={(resultat) => resultat.barn}
+      >
+        {(resultat) => {
+          const perioder = resultat.orkestrertVedtak?.perioder ?? [];
+          const vurderUgyldighet = perioder.some(
+            (periode) =>
+              periode.klageOmgjøringDetaljer?.kanOpprette35c === true,
+          );
+          return (
+            <Fragment>
+              <BarnOgIndeksår resultat={resultat} visIndeksår />
+              <DokumentTabell
+                kolonner={overskrifterEndelig(
+                  vurderUgyldighet,
+                  visningForSaksbehandler,
+                )}
+              >
+                {perioder.map((periode, index) => (
+                  <Tabellrad key={index} index={index} skipBorderBottom>
+                    {vurderUgyldighet && (
+                      <Tabellcelle>
+                        {periode.klageOmgjøringDetaljer?.kanOpprette35c
+                          ? periode.klageOmgjøringDetaljer?.skalOpprette35c
+                            ? tekst("ord.ja", "Ja")
+                            : tekst("ord.nei", "Nei")
+                          : ""}
+                      </Tabellcelle>
+                    )}
                     <Tabellcelle>
-                      {periode.klageOmgjøringDetaljer?.kanOpprette35c
-                        ? periode.klageOmgjøringDetaljer?.skalOpprette35c
-                          ? tekst("ord.ja", "Ja")
-                          : tekst("ord.nei", "Nei")
-                        : ""}
+                      {formater(periode.periode, "periode")}
                     </Tabellcelle>
-                  )}
-                  <Tabellcelle>
-                    {formater(periode.periode, "periode")}
-                  </Tabellcelle>
-                  <Tabellcelle>
-                    {periode.delvedtakstypeVisningsnavn}
-                  </Tabellcelle>
-                  <Tabellcelle>
-                    {periode.erOpphør
-                      ? visningForSaksbehandler
-                        ? tekst(
-                            "notat.begrunnelse.bidrag.vedtak.tabellEndelig.opphørForSaksbehandler",
-                            "-",
-                          )
-                        : tekst("ord.opphør", "Opphør")
-                      : formater(periode.faktiskBidrag, "beløpAvrundet")}
-                  </Tabellcelle>
-                  <Tabellcelle>
-                    {visningForSaksbehandler
-                      ? periode.resultatkodeVisningsnavn
-                      : TOM_KOLONNE.content}
-                  </Tabellcelle>
-                </Tabellrad>
-              ))}
-              {visningForSaksbehandler && (
-                <ForklaringRad index={perioder.length} />
-              )}
-            </DokumentTabell>
-          </Fragment>
-        );
-      })}
+                    <Tabellcelle>
+                      {periode.delvedtakstypeVisningsnavn}
+                    </Tabellcelle>
+                    <Tabellcelle>
+                      {periode.erOpphør
+                        ? visningForSaksbehandler
+                          ? tekst(
+                              "notat.begrunnelse.bidrag.vedtak.tabellEndelig.opphørForSaksbehandler",
+                              "-",
+                            )
+                          : tekst("ord.opphør", "Opphør")
+                        : formater(periode.faktiskBidrag, "beløpAvrundet")}
+                    </Tabellcelle>
+                    <Tabellcelle>
+                      {visningForSaksbehandler
+                        ? periode.resultatkodeVisningsnavn
+                        : TOM_KOLONNE.content}
+                    </Tabellcelle>
+                  </Tabellrad>
+                ))}
+                {visningForSaksbehandler && (
+                  <ForklaringRad index={perioder.length} />
+                )}
+              </DokumentTabell>
+            </Fragment>
+          );
+        }}
+      </ForHvertBarn>
     </>
   );
 }

@@ -7,13 +7,8 @@ import {
   Vedtakstype,
 } from "~/types/Api";
 import { erRolle, konverterRolletype } from "~/utils/converter-utils";
-import { Styling, ThemeProvider } from "~/components/notat_felles/ThemeContext";
 import { DokumentFellesProvider } from "~/components/vedtak_felles/FellesContext";
 
-export enum RenderPDFVersion {
-  V1 = "V1",
-  V2 = "V2",
-}
 /** Vedleggene i notatet. Nummeret til et vedlegg er plassen det har i listen som gis til `NotatProvider`. */
 export type Vedlegg =
   | "underholdskostnader"
@@ -47,7 +42,6 @@ interface INotatContext {
   data: VedtakNotatDto;
   type: NotatMalType;
   renderMode: RenderMode;
-  renderPDFVersion: RenderPDFVersion;
   vedlegg: Vedlegg[];
   del: NotatDel;
   visLenkerTilVedlegg: boolean;
@@ -60,20 +54,16 @@ export function useVedleggNummer(vedlegg: Vedlegg): number {
   return useNotatFelles().vedlegg.indexOf(vedlegg) + 1;
 }
 export type NotatDataProps = {
-  styling: Styling;
   data: VedtakNotatDto;
   renderMode: RenderMode;
-  renderPDFVersion: RenderPDFVersion;
   vedlegg?: Vedlegg[];
   del?: NotatDel;
 };
 
 export function NotatProvider({
-  styling,
   children,
   data,
   renderMode,
-  renderPDFVersion,
   vedlegg = [],
   del = "komplett",
 }: PropsWithChildren<NotatDataProps>) {
@@ -92,39 +82,33 @@ export function NotatProvider({
     );
   }
   return (
-    <ThemeProvider styling={styling}>
-      <DokumentFellesProvider styling={styling} notat={data}>
-        <NotatContext.Provider
-          value={{
-            renderMode,
-            erDirekteAvslagForBarn,
-            renderPDFVersion,
-            vedlegg,
-            del,
-            visLenkerTilVedlegg: del === "komplett",
-            data: dataCorrected,
-            type: dataCorrected.type,
-            gjelderFlereSaker:
-              new Set(dataCorrected.roller.map((b) => b.saksnummer)).size > 1,
-            erInnkrevingsgrunnlag:
-              dataCorrected.behandling.vedtakstype === Vedtakstype.INNKREVING,
-            bidragsmottaker: dataCorrected.roller.find(erRolle(Rolletype.BM))!,
-            bidragsmottakere: dataCorrected.roller.filter(
-              erRolle(Rolletype.BM),
-            )!,
-            bidragspliktig: dataCorrected.roller.find(erRolle(Rolletype.BP)),
-            søknadsbarn: dataCorrected.roller.filter(erRolle(Rolletype.BA)),
-            harFlereEnnEttSøknadsbarn:
-              dataCorrected.roller.filter(erRolle(Rolletype.BA)).length > 1,
-            erAvslag: dataCorrected.virkningstidspunkt.erAvslagForAlle,
-            erAvvisning: dataCorrected.behandling.erAvvisning,
-            erOpphør:
-              dataCorrected.behandling.vedtakstype == Vedtakstype.OPPHOR,
-          }}
-        >
-          {children}
-        </NotatContext.Provider>
-      </DokumentFellesProvider>
-    </ThemeProvider>
+    <DokumentFellesProvider notat={data}>
+      <NotatContext.Provider
+        value={{
+          renderMode,
+          erDirekteAvslagForBarn,
+          vedlegg,
+          del,
+          visLenkerTilVedlegg: del === "komplett",
+          data: dataCorrected,
+          type: dataCorrected.type,
+          gjelderFlereSaker:
+            new Set(dataCorrected.roller.map((b) => b.saksnummer)).size > 1,
+          erInnkrevingsgrunnlag:
+            dataCorrected.behandling.vedtakstype === Vedtakstype.INNKREVING,
+          bidragsmottaker: dataCorrected.roller.find(erRolle(Rolletype.BM))!,
+          bidragsmottakere: dataCorrected.roller.filter(erRolle(Rolletype.BM))!,
+          bidragspliktig: dataCorrected.roller.find(erRolle(Rolletype.BP)),
+          søknadsbarn: dataCorrected.roller.filter(erRolle(Rolletype.BA)),
+          harFlereEnnEttSøknadsbarn:
+            dataCorrected.roller.filter(erRolle(Rolletype.BA)).length > 1,
+          erAvslag: dataCorrected.virkningstidspunkt.erAvslagForAlle,
+          erAvvisning: dataCorrected.behandling.erAvvisning,
+          erOpphør: dataCorrected.behandling.vedtakstype == Vedtakstype.OPPHOR,
+        }}
+      >
+        {children}
+      </NotatContext.Provider>
+    </DokumentFellesProvider>
   );
 }

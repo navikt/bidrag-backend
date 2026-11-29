@@ -1,4 +1,4 @@
-import type { RowContent } from "~/components/DokumentTabell";
+import type { RowContent } from "~/components/tabell/DokumentTabell";
 import { dateToDDMMYYYY, deductDays, formatPeriode } from "~/utils/date-utils";
 import {
   formatterBeløp,

@@ -80,8 +80,6 @@ export const beregnetInntekterColumnWidth: {
   },
   [NotatMalType.SAeRBIDRAG]: {
     [Rolletype.BM]: {
-      [tekst("felles.tabell.felles.fraTilOgMed", "Fra og med - Til og med")]:
-        "130px",
       [tekst(
         "felles.tabell.beregnet.skattepliktigInntektSplittet",
         "Skattepliktige- inntekter",
@@ -96,8 +94,6 @@ export const beregnetInntekterColumnWidth: {
       [tekst("ord.totalt", "Totalt")]: "60px",
     },
     [Rolletype.BP]: {
-      [tekst("felles.tabell.felles.fraTilOgMed", "Fra og med - Til og med")]:
-        "120px",
       [tekst(
         "felles.tabell.beregnet.skattepliktigInntekt",
         "Skattepliktige inntekter",
@@ -106,8 +102,6 @@ export const beregnetInntekterColumnWidth: {
       [tekst("ord.totalt", "Totalt")]: "150px",
     },
     [Rolletype.BA]: {
-      [tekst("felles.tabell.felles.fraTilOgMed", "Fra og med - Til og med")]:
-        "152px",
       [tekst(
         "felles.tabell.beregnet.skattepliktigInntekt",
         "Skattepliktige inntekter",
@@ -117,8 +111,6 @@ export const beregnetInntekterColumnWidth: {
   },
   [NotatMalType.FORSKUDD]: {
     [Rolletype.BM]: {
-      [tekst("felles.tabell.felles.fraTilOgMed", "Fra og med - Til og med")]:
-        "130px",
       [tekst(
         "felles.tabell.beregnet.skattepliktigInntektSplittet",
         "Skattepliktige- inntekter",
@@ -137,127 +129,6 @@ export const beregnetInntekterColumnWidth: {
   },
 };
 export const beregnetInntekterColumnNames: {
-  [key in NotatMalType]: {
-    [key in BehandlingRolletype]: {
-      [key in InntektTableType]?: string;
-    };
-  };
-} = {
-  [NotatMalType.BIDRAG]: {
-    [Rolletype.BM]: {
-      [InntektTableType.SKATTEPLIKTIG]: tekst(
-        "felles.tabell.beregnet.skattepliktigInntektSplittet",
-        "Skattepliktige- inntekter",
-      ),
-      [InntektTableType.BARNETILLEGG]: tekst(
-        "felles.tabell.beregnet.barnetilleggSplittet",
-        "Barnetillegg",
-      ),
-      [InntektTableType.UTVIDET_BARNETRYGD]: tekst(
-        "felles.tabell.beregnet.utvidetBarnetrygdSplittet",
-        "Utvidet- barnetrygd",
-      ),
-      [InntektTableType.SMÅBARNSTILLEGG]: tekst(
-        "felles.tabell.beregnet.småbarnstilleggSplittet",
-        "Småbarns- tillegg",
-      ),
-      [InntektTableType.KONTANTSTØTTE]: tekst(
-        "felles.tabell.beregnet.kontantstøtte",
-        "Kontantstøtte",
-      ),
-      [InntektTableType.TOTAL_INNTEKTER]: tekst("ord.totalt", "Totalt"),
-    },
-    [Rolletype.BP]: {
-      [InntektTableType.SKATTEPLIKTIG]: tekst(
-        "felles.tabell.beregnet.skattepliktigInntekt",
-        "Skattepliktige inntekter",
-      ),
-      [InntektTableType.BARNETILLEGG]: tekst(
-        "felles.tabell.beregnet.barnetillegg",
-        "Barnetillegg",
-      ),
-      [InntektTableType.TOTAL_INNTEKTER]: tekst("ord.totalt", "Totalt"),
-    },
-    [Rolletype.BA]: {
-      [InntektTableType.SKATTEPLIKTIG]: tekst(
-        "felles.tabell.beregnet.skattepliktigInntekt",
-        "Skattepliktige inntekter",
-      ),
-      [InntektTableType.TOTAL_INNTEKTER]: tekst("ord.totalt", "Totalt"),
-    },
-  },
-  [NotatMalType.SAeRBIDRAG]: {
-    [Rolletype.BM]: {
-      [InntektTableType.SKATTEPLIKTIG]: tekst(
-        "felles.tabell.beregnet.skattepliktigInntektSplittet",
-        "Skattepliktige- inntekter",
-      ),
-      [InntektTableType.BARNETILLEGG]: tekst(
-        "felles.tabell.beregnet.barnetilleggSplittet",
-        "Barnetillegg",
-      ),
-      [InntektTableType.UTVIDET_BARNETRYGD]: tekst(
-        "felles.tabell.beregnet.utvidetBarnetrygdSplittet",
-        "Utvidet- barnetrygd",
-      ),
-      [InntektTableType.SMÅBARNSTILLEGG]: tekst(
-        "felles.tabell.beregnet.småbarnstilleggSplittet",
-        "Småbarns- tillegg",
-      ),
-      [InntektTableType.KONTANTSTØTTE]: tekst(
-        "felles.tabell.beregnet.kontantstøtte",
-        "Kontantstøtte",
-      ),
-      [InntektTableType.TOTAL_INNTEKTER]: tekst("ord.totalt", "Totalt"),
-    },
-    [Rolletype.BP]: {
-      [InntektTableType.SKATTEPLIKTIG]: tekst(
-        "felles.tabell.beregnet.skattepliktigInntekt",
-        "Skattepliktige inntekter",
-      ),
-      [InntektTableType.BARNETILLEGG]: tekst(
-        "felles.tabell.beregnet.barnetillegg",
-        "Barnetillegg",
-      ),
-      [InntektTableType.TOTAL_INNTEKTER]: tekst("ord.totalt", "Totalt"),
-    },
-    [Rolletype.BA]: {
-      [InntektTableType.SKATTEPLIKTIG]: tekst(
-        "felles.tabell.beregnet.skattepliktigInntekt",
-        "Skattepliktige inntekter",
-      ),
-      [InntektTableType.TOTAL_INNTEKTER]: tekst("ord.totalt", "Totalt"),
-    },
-  },
-  [NotatMalType.FORSKUDD]: {
-    [Rolletype.BM]: {
-      [InntektTableType.SKATTEPLIKTIG]: tekst(
-        "felles.tabell.beregnet.skattepliktigInntektSplittet",
-        "Skattepliktige- inntekter",
-      ),
-      [InntektTableType.BARNETILLEGG]: tekst(
-        "felles.tabell.beregnet.barnetilleggSplittet",
-        "Barnetillegg",
-      ),
-      [InntektTableType.UTVIDET_BARNETRYGD]: tekst(
-        "felles.tabell.beregnet.utvidetBarnetrygdSplittet",
-        "Utvidet- barnetrygd",
-      ),
-      [InntektTableType.SMÅBARNSTILLEGG]: tekst(
-        "felles.tabell.beregnet.småbarnstilleggSplittet",
-        "Småbarns- tillegg",
-      ),
-      [InntektTableType.KONTANTSTØTTE]: tekst(
-        "felles.tabell.beregnet.kontantstøtte",
-        "Kontantstøtte",
-      ),
-      [InntektTableType.TOTAL_INNTEKTER]: tekst("ord.totalt", "Totalt"),
-    },
-    [Rolletype.BP]: {},
-    [Rolletype.BA]: {},
-  },
-};
-export const beregnetInntekterColumnNamesV2: {
   [key in NotatMalType]: {
     [key in BehandlingRolletype]: {
       [key in InntektTableType]?: string;

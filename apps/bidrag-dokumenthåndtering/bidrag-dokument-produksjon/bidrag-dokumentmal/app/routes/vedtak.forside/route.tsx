@@ -1,5 +1,4 @@
 import { useActionData, ActionFunctionArgs } from "react-router";
-import "../../style/style.css";
 import HeaderFooter from "~/components/notat_felles/HeaderFooter";
 import { parseRequestAction, VedtakRequest } from "~/routes/common";
 import BrevAdresseKontaktinfo from "~/components/notat_felles/components/BrevAdresseKontaktinfo";
@@ -9,6 +8,8 @@ import Soknaddetaljer from "~/components/notat_felles/components/Soknaddetaljer"
 import { VedtakEndeligTable } from "~/routes/notat/begrunnelse/bidrag/VedtakEndeligTable";
 import { VedtakSignatur } from "~/components/vedtak_felles/VedtakSignatur";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
+import { avstand } from "~/components/layout/mellomrom";
 export async function action(args: ActionFunctionArgs) {
   return await parseRequestAction(args);
 }
@@ -34,7 +35,7 @@ export default function ForsideOrkestrertBidragsvedtak() {
   const data = response.data;
   return (
     <div id="bidrag_notat">
-      <VedtakProvider data={data} styling={"V2"}>
+      <VedtakProvider data={data}>
         <HeaderFooter
           saksnummer={response.data.saksnummer!}
           renderMode={response.renderForPdf ? RenderMode.PDF : RenderMode.HTML}
@@ -42,7 +43,7 @@ export default function ForsideOrkestrertBidragsvedtak() {
         <div className={"container page"}>
           <BrevAdresseKontaktinfo />
           <Soknaddetaljer gjelderFlereSaker={false} />
-          <div className={"mb-4"}>
+          <Avstand under="stor">
             <h4>
               {tekst(
                 "vedtak.forside.informasjonOmKlage.tittel",
@@ -61,9 +62,9 @@ export default function ForsideOrkestrertBidragsvedtak() {
                 )}
               </p>
             </p>
-          </div>
+          </Avstand>
           <VedtakEndeligTable data={data.vedtakDetaljer?.resultat} />
-          <div className={"pt-4"}>
+          <Avstand polstringOver="stor">
             <h4>
               {tekst(
                 "vedtak.forside.endringerEtterVedtaket.tittel",
@@ -76,7 +77,7 @@ export default function ForsideOrkestrertBidragsvedtak() {
                 "Hvis det har skjedd faktiske endringer etter at det påklagede vedtaket ble fattet, for eksempel i inntekt, bosted eller andre forhold som kan ha betydning for bidraget, må du sende en ny søknad om endring av barnebidraget.",
               )}
             </p>
-            <h4 className={"pt-2"}>
+            <h4 style={avstand({ polstringOver: "liten" })}>
               {tekst("vedtak.forside.spørsmål.tittel", "Har du spørsmål?")}
             </h4>
             <p>
@@ -85,7 +86,7 @@ export default function ForsideOrkestrertBidragsvedtak() {
                 "Du kan finne nyttig generell informasjon på nav.no/barnebidrag.",
               )}
             </p>
-          </div>
+          </Avstand>
           <VedtakSignatur
             saksbehandler={data.saksbehandler!}
             enhet={data.kontaktInfo!}

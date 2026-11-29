@@ -1,8 +1,4 @@
-import {
-  dateOrNull,
-  DateToDDMMYYYYString,
-  formatPeriode,
-} from "~/utils/date-utils";
+import { dateOrNull, DateToDDMMYYYYString } from "~/utils/date-utils";
 import {
   Bostatuskode,
   NotatMalType,
@@ -10,43 +6,41 @@ import {
   OpplysningerFraFolkeregisteretMedDetaljerSivilstandskodePDLUnit,
   NotatAndreVoksneIHusstandenDetaljerDto,
   OpplysningerFraFolkeregisteretMedDetaljerBostatuskodeNotatAndreVoksneIHusstandenDetaljerDto,
+  BoforholdBarn,
 } from "~/types/Api";
-import { Fragment } from "react";
-import { groupBy } from "~/utils/array-utils";
 import DataDescription from "~/components/DataDescription";
 import Person from "~/components/Person";
-import elementIds from "~/utils/elementIds";
 import {
   DokumentTabell,
   Tabellcelle,
-  Tabelldetaljer,
-  Tabellrad,
-} from "~/components/DokumentTabell";
-import {
-  useNotatFelles,
-  useVedleggNummer,
-} from "~/components/notat_felles/NotatContext";
+} from "~/components/tabell/DokumentTabell";
+import { useNotatFelles } from "~/components/notat_felles/NotatContext";
 import { tekst } from "~/utils/tekst";
+import { avstand } from "~/components/layout/mellomrom";
+import { VedleggSeksjon } from "~/components/notat_felles/Seksjon";
+import { ForHverPeriode } from "~/components/tabell/ForHverPeriode";
+import { ForHvertBarn } from "~/components/notat_felles/ForHver";
+import { grupperPerBarn } from "~/utils/notatUtvalg";
 export default function VedleggBoforhold() {
-  const vedleggNummer = useVedleggNummer("boforhold");
   const { erAvslag, type } = useNotatFelles();
   if (erAvslag) return null;
   return (
-    <div className={`${vedleggNummer == 1 ? "break-before-page" : ""}`}>
-      <h2 id={elementIds.vedleggBoforhold}>
-        {tekst(
+    <VedleggSeksjon
+      vedlegg="boforhold"
+      tittel={(nummer) =>
+        tekst(
           "notat.opplysninger.felles.boforhold.tittel",
-          "Vedlegg nr. {nummer}: Boforhold - {kilde}",
-        )
-          .replace("{nummer}", vedleggNummer.toString())
-          .replace(
-            "{kilde}",
-            tekst(
+          "Vedlegg nr. {{nummer}}: Boforhold - {{kilde}}",
+          {
+            nummer,
+            kilde: tekst(
               "felles.fraOffentligeRegistre",
               "Hentet fra offentlige registre",
             ),
-          )}
-      </h2>
+          },
+        )
+      }
+    >
       <BarnFraFolkeregisteret />
       {type === NotatMalType.FORSKUDD ? (
         <SivilstandFraFolkeregisteret />
@@ -56,47 +50,67 @@ export default function VedleggBoforhold() {
           <BidragsmottakersBoforhold />
         </>
       )}
-    </div>
+    </VedleggSeksjon>
   );
 }
+/** Søknadsbarna først og så egne barn i husstanden, eldst først i hver gruppe. */
 function BarnFraFolkeregisteret() {
   const { data } = useNotatFelles();
-  const barnMedOpplysninger = data.boforhold.barn
-    .filter((barn) => barn.opplysningerFraFolkeregisteret.length > 0)
-    .sort((barn) => (barn.medIBehandling ? -1 : 1));
-  return groupBy(
-    barnMedOpplysninger,
-    (barn) => barn.gjelder.ident ?? barn.gjelder.fødselsdato!,
-  ).map(([key, barn]) => {
-    const opplysninger = barn[0];
-    const person = opplysninger.gjelder;
-    return (
-      <div key={key} className="table_container mb-medium">
-        <DataDescription
-          style={{ marginBottom: "0px" }}
-          label={
-            opplysninger.medIBehandling
-              ? tekst(
-                  "notat.opplysninger.felles.boforhold.søknadsbarn",
-                  "Søknadsbarn",
-                )
-              : tekst(
-                  "notat.opplysninger.felles.boforhold.egetBarnIHusstanden",
-                  "Eget barn i husstanden",
-                )
-          }
-          value={
-            <Person
-              fødselsdato={person.fødselsdato!}
-              navn={person.navn!}
-              erBeskyttet={person.erBeskyttet}
-            />
-          }
-        />
-        <BoforholdTable data={opplysninger.opplysningerFraFolkeregisteret} />
-      </div>
-    );
-  });
+  const barnMedOpplysninger = grupperPerBarn(
+    data.boforhold.barn.filter(
+      (barn) => barn.opplysningerFraFolkeregisteret.length > 0,
+    ),
+    (barn) => barn.gjelder,
+  ).map((gruppe) => gruppe.rader[0]);
+  return (
+    <>
+      <ForHvertBarn
+        liste={barnMedOpplysninger.filter((barn) => barn.medIBehandling)}
+        barn={(barn) => barn.gjelder}
+      >
+        {(barn) => <BarnMedOpplysninger opplysninger={barn} />}
+      </ForHvertBarn>
+      <ForHvertBarn
+        liste={barnMedOpplysninger.filter((barn) => !barn.medIBehandling)}
+        barn={(barn) => barn.gjelder}
+      >
+        {(barn) => <BarnMedOpplysninger opplysninger={barn} />}
+      </ForHvertBarn>
+    </>
+  );
+}
+function BarnMedOpplysninger({
+  opplysninger,
+}: {
+  opplysninger: BoforholdBarn;
+}) {
+  const person = opplysninger.gjelder;
+  return (
+    <div className="table_container" style={avstand({ under: "stor" })}>
+      <DataDescription
+        style={{ marginBottom: "0px" }}
+        label={
+          opplysninger.medIBehandling
+            ? tekst(
+                "notat.opplysninger.felles.boforhold.søknadsbarn",
+                "Søknadsbarn",
+              )
+            : tekst(
+                "notat.opplysninger.felles.boforhold.egetBarnIHusstanden",
+                "Eget barn i husstanden",
+              )
+        }
+        value={
+          <Person
+            fødselsdato={person.fødselsdato!}
+            navn={person.navn!}
+            erBeskyttet={person.erBeskyttet}
+          />
+        }
+      />
+      <BoforholdTable data={opplysninger.opplysningerFraFolkeregisteret} />
+    </div>
+  );
 }
 function AndreVoksneFraFolkeregisteret() {
   const { data } = useNotatFelles();
@@ -129,15 +143,12 @@ function BidragsmottakersBoforhold() {
           "Boforhold bidragsmottaker",
         )}
       </h3>
-      {groupBy(
-        boforhold.sort((a, b) =>
-          a.gjelderBarn.ident!.localeCompare(b.gjelderBarn.ident!),
-        ),
-        (barn) => barn.gjelderBarn.ident ?? barn.gjelderBarn.fødselsdato!,
-      ).map(([key, barn]) => {
-        const { gjelderBarn, perioder } = barn[0];
-        return (
-          <div key={key} className="table_container mb-medium">
+      <ForHvertBarn
+        liste={grupperPerBarn(boforhold, (barn) => barn.gjelderBarn)}
+        barn={(gruppe) => gruppe.barn}
+      >
+        {({ rader }, gjelderBarn) => (
+          <div className="table_container" style={avstand({ under: "stor" })}>
             <DataDescription
               style={{ marginBottom: "0px" }}
               label={tekst(
@@ -152,10 +163,10 @@ function BidragsmottakersBoforhold() {
                 />
               }
             />
-            <BoforholdTable data={perioder} />
+            <BoforholdTable data={rader[0].perioder} />
           </div>
-        );
-      })}
+        )}
+      </ForHvertBarn>
     </div>
   );
 }
@@ -174,13 +185,24 @@ function SivilstandFraFolkeregisteret() {
     </div>
   );
 }
+type OpplysningFraFolkeregisteret =
+  | OpplysningerFraFolkeregisteretMedDetaljerBostatuskodeUnit
+  | OpplysningerFraFolkeregisteretMedDetaljerBostatuskodeNotatAndreVoksneIHusstandenDetaljerDto
+  | OpplysningerFraFolkeregisteretMedDetaljerSivilstandskodePDLUnit;
+
+function borMedAndreVoksne(
+  opplysning: OpplysningFraFolkeregisteret,
+): opplysning is OpplysningerFraFolkeregisteretMedDetaljerBostatuskodeNotatAndreVoksneIHusstandenDetaljerDto {
+  return (
+    isAndreVoksneIHusstanden(opplysning) &&
+    opplysning.status === Bostatuskode.BOR_MED_ANDRE_VOKSNE
+  );
+}
+
 export function BoforholdTable({
   data,
 }: {
-  data:
-    | OpplysningerFraFolkeregisteretMedDetaljerBostatuskodeUnit[]
-    | OpplysningerFraFolkeregisteretMedDetaljerBostatuskodeNotatAndreVoksneIHusstandenDetaljerDto[]
-    | OpplysningerFraFolkeregisteretMedDetaljerSivilstandskodePDLUnit[];
+  data: OpplysningFraFolkeregisteret[];
 }) {
   if (data.length === 0) return null;
   const periodeoverskrift =
@@ -198,32 +220,25 @@ export function BoforholdTable({
         { tittel: tekst("felles.tabell.felles.status", "Status") },
       ]}
     >
-      {data.map((opplysning, index) => {
-        const borMedAndreVoksne =
-          isAndreVoksneIHusstanden(opplysning) &&
-          opplysning.status === Bostatuskode.BOR_MED_ANDRE_VOKSNE;
-        return (
-          <Fragment key={index}>
-            <Tabellrad index={index}>
-              <Tabellcelle>
-                {formatPeriode(opplysning.periode.fom, opplysning.periode.til)}
-              </Tabellcelle>
-              <Tabellcelle>
-                {borMedAndreVoksne
-                  ? `${opplysning.statusVisningsnavn} (${opplysning.detaljer?.totalAntallHusstandsmedlemmer})`
-                  : opplysning.statusVisningsnavn}
-              </Tabellcelle>
-            </Tabellrad>
-            {borMedAndreVoksne && (
-              <Tabelldetaljer index={index}>
-                <AndreVoksneiHusstandenDetaljer
-                  andreVoksneIHusstandenDetaljer={opplysning.detaljer!}
-                />
-              </Tabelldetaljer>
-            )}
-          </Fragment>
-        );
-      })}
+      <ForHverPeriode
+        perioder={data}
+        periode={(opplysning) => opplysning.periode}
+        detaljer={(opplysning) =>
+          borMedAndreVoksne(opplysning) && (
+            <AndreVoksneiHusstandenDetaljer
+              andreVoksneIHusstandenDetaljer={opplysning.detaljer!}
+            />
+          )
+        }
+      >
+        {(opplysning) => (
+          <Tabellcelle>
+            {borMedAndreVoksne(opplysning)
+              ? `${opplysning.statusVisningsnavn} (${opplysning.detaljer?.totalAntallHusstandsmedlemmer})`
+              : opplysning.statusVisningsnavn}
+          </Tabellcelle>
+        )}
+      </ForHverPeriode>
     </DokumentTabell>
   );
 }
@@ -271,10 +286,7 @@ function AndreVoksneiHusstandenDetaljer({
   );
 }
 function isAndreVoksneIHusstanden(
-  data:
-    | OpplysningerFraFolkeregisteretMedDetaljerBostatuskodeUnit
-    | OpplysningerFraFolkeregisteretMedDetaljerBostatuskodeNotatAndreVoksneIHusstandenDetaljerDto
-    | OpplysningerFraFolkeregisteretMedDetaljerSivilstandskodePDLUnit,
+  data: OpplysningFraFolkeregisteret,
 ): data is OpplysningerFraFolkeregisteretMedDetaljerBostatuskodeNotatAndreVoksneIHusstandenDetaljerDto {
   return (
     data.status === Bostatuskode.BOR_IKKE_MED_ANDRE_VOKSNE ||

@@ -1,47 +1,107 @@
 import {
   BoforholdBarn,
+  Kilde,
+  TypeArManedsperiode,
   NotatAndreVoksneIHusstanden,
   NotatMalType,
 } from "~/types/Api";
 import Person from "~/components/Person";
-import { SimpleTable } from "~/components/SimpleTable";
+import KildeIcon from "~/components/KildeIcon";
+import {
+  KolonneTabell,
+  Tabelloppsett,
+} from "~/components/tabell/KolonneTabell";
 import NotatBegrunnelse from "~/components/NotatBegrunnelse";
 import { useNotatFelles } from "~/components/notat_felles/NotatContext";
-import { LenkeTilVedlegg } from "~/components/notat_felles/Seksjon";
-import Sivilstand from "~/routes/notat/begrunnelse/felles/Sivilstand";
+import { Seksjon } from "~/components/notat_felles/Seksjon";
+import { ForHvertBarn } from "~/components/notat_felles/ForHver";
 import {
   DokumentTabell,
   Tabellcelle,
-  Tabellrad,
-} from "~/components/DokumentTabell";
-import { formatPeriode, sortByAge } from "~/utils/date-utils";
-import { FeltTabell, Feltrad } from "~/components/FeltTabell";
+} from "~/components/tabell/DokumentTabell";
+import { FeltTabell, Feltrad } from "~/components/tabell/FeltTabell";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
+import { ForHverPeriode } from "~/components/tabell/ForHverPeriode";
+/** Periodene med status fra offentlige registre som er brukt i beregningen. */
+const tabellPerioderMedStatus: Tabelloppsett = {
+  bredde: "400px",
+  kolonner: [
+    {
+      felt: "periode",
+      tittel: tekst(
+        "felles.tabell.felles.fraTilOgMed",
+        "Fra og med - Til og med",
+      ),
+      bredde: "150px",
+      format: "periodeTilOgMedTilMåned",
+    },
+    {
+      felt: "statusVisningsnavn",
+      tittel: tekst("felles.tabell.felles.status", "Status"),
+      bredde: "150px",
+    },
+    { felt: "kilde", tittel: tekst("felles.tabell.felles.kilde", "Kilde") },
+  ],
+};
+function PerioderMedStatus({
+  perioder,
+}: {
+  perioder: {
+    periode: TypeArManedsperiode;
+    statusVisningsnavn?: string | null;
+    kilde: Kilde;
+  }[];
+}) {
+  if (perioder.length === 0)
+    return tekst(
+      "notat.begrunnelse.felles.boforhold.ingenOffentligeOpplysninger",
+      "Ingen offentlige opplysninger",
+    );
+  return (
+    <KolonneTabell
+      oppsett={tabellPerioderMedStatus}
+      rader={perioder}
+      celler={{ kilde: (rad) => <KildeIcon kilde={rad.kilde} /> }}
+    />
+  );
+}
+function Sivilstand() {
+  const { data } = useNotatFelles();
+  return (
+    <div style={{ pageBreakBefore: "auto" }}>
+      <h3 style={{ marginBottom: 0 }}>
+        {tekst(
+          "notat.begrunnelse.felles.boforhold.sivilstand.tittel",
+          "Sivilstand",
+        )}
+      </h3>
+      <div>
+        <PerioderMedStatus
+          perioder={data.boforhold.sivilstand.opplysningerBruktTilBeregning}
+        />
+      </div>
+    </div>
+  );
+}
 export default function Boforhold() {
   const { erAvslag, data } = useNotatFelles();
   if (erAvslag) return null;
   return (
-    <>
-      <div className={"elements_inline section-title"}>
-        <h2>
-          {tekst("notat.begrunnelse.felles.boforhold.tittel", "Boforhold")}
-        </h2>
-        <LenkeTilVedlegg
-          vedlegg="boforhold"
-          lenketekst={tekst(
-            "ord.seVedleggForOffentligeRegistre",
-            "se vedlegg nr. {} for opplysninger fra offentlige registre",
-          )}
-        />
-      </div>
-      {data.boforhold.barn
-        .sort((a, b) => sortByAge(a.gjelder, b.gjelder))
-        .map((barn, index) => (
-          <BoforholdHusstandsmedlem
-            key={barn.gjelder + index.toString()}
-            data={barn}
-          />
-        ))}
+    <Seksjon
+      tittel={tekst("notat.begrunnelse.felles.boforhold.tittel", "Boforhold")}
+      vedlegg="boforhold"
+      lenketekst={(nummer) =>
+        tekst(
+          "ord.seVedleggForOffentligeRegistre",
+          "se vedlegg nr. {{nummer}} for opplysninger fra offentlige registre",
+          { nummer },
+        )
+      }
+    >
+      <ForHvertBarn liste={data.boforhold.barn} barn={(barn) => barn.gjelder}>
+        {(barn) => <BoforholdHusstandsmedlem data={barn} />}
+      </ForHvertBarn>
       {data.type === NotatMalType.FORSKUDD ? (
         <Sivilstand />
       ) : (
@@ -51,7 +111,7 @@ export default function Boforhold() {
       )}
       <NotatBegrunnelse data={data.boforhold.begrunnelse} />
       <BoforholdBeregnetTabell />
-    </>
+    </Seksjon>
   );
 }
 function BoforholdBeregnetTabell() {
@@ -60,7 +120,7 @@ function BoforholdBeregnetTabell() {
   if (beregnetBoforhold.length === 0) return null;
   return (
     <>
-      <h3 id={"linktilmeg"}>
+      <h3>
         {tekst(
           "notat.begrunnelse.felles.boforhold.beregnetBoforhold.tittel",
           "Beregnet boforhold",
@@ -89,19 +149,21 @@ function BoforholdBeregnetTabell() {
           },
         ]}
       >
-        {beregnetBoforhold.map((boforhold, index) => (
-          <Tabellrad key={index} index={index}>
-            <Tabellcelle>
-              {formatPeriode(boforhold.periode.fom, boforhold.periode.til)}
-            </Tabellcelle>
-            <Tabellcelle>{boforhold.antallBarn}</Tabellcelle>
-            <Tabellcelle>
-              {boforhold.borMedAndreVoksne
-                ? tekst("ord.ja", "Ja")
-                : tekst("ord.nei", "Nei")}
-            </Tabellcelle>
-          </Tabellrad>
-        ))}
+        <ForHverPeriode
+          perioder={beregnetBoforhold}
+          periode={(boforhold) => boforhold.periode}
+        >
+          {(boforhold) => (
+            <>
+              <Tabellcelle>{boforhold.antallBarn}</Tabellcelle>
+              <Tabellcelle>
+                {boforhold.borMedAndreVoksne
+                  ? tekst("ord.ja", "Ja")
+                  : tekst("ord.nei", "Nei")}
+              </Tabellcelle>
+            </>
+          )}
+        </ForHverPeriode>
       </DokumentTabell>
     </>
   );
@@ -113,21 +175,21 @@ function BoforholdAndreVoksneIHusstanden({
 }) {
   if (!data) return;
   return (
-    <div className={"mb-2"}>
-      <h3 id={"linktilmeg"}>
+    <Avstand under="liten">
+      <h3>
         {tekst(
           "notat.begrunnelse.felles.boforhold.andreVoksneIHusstanden.tittel",
           "Andre voksne i husstanden",
         )}
       </h3>
-      <SimpleTable data={data.opplysningerBruktTilBeregning} />
-    </div>
+      <PerioderMedStatus perioder={data.opplysningerBruktTilBeregning} />
+    </Avstand>
   );
 }
 function BoforholdHusstandsmedlem({ data }: { data: BoforholdBarn }) {
   return (
-    <div className={"mb-3"}>
-      <div className={"mb-2 mt-2"}>
+    <Avstand under="medium">
+      <Avstand over="liten" under="liten">
         <FeltTabell>
           <Feltrad
             label={
@@ -155,9 +217,9 @@ function BoforholdHusstandsmedlem({ data }: { data: BoforholdBarn }) {
             />
           </Feltrad>
         </FeltTabell>
-      </div>
+      </Avstand>
 
-      <SimpleTable data={data.opplysningerBruktTilBeregning} />
-    </div>
+      <PerioderMedStatus perioder={data.opplysningerBruktTilBeregning} />
+    </Avstand>
   );
 }

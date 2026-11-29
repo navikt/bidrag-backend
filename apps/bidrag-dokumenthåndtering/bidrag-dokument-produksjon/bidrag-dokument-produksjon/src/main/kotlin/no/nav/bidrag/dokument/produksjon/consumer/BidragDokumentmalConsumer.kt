@@ -10,8 +10,6 @@ import org.springframework.web.client.postForEntity
 
 private val log = KotlinLogging.logger {}
 
-enum class RenderPDFVersion { V1, V2 }
-
 @Component
 class BidragDokumentmalConsumer(
     @Value("\${bidrag-dokumentmal.url}") private val url: String,
@@ -22,7 +20,6 @@ class BidragDokumentmalConsumer(
             restTemplateBuilder
                 .defaultHeader(HttpHeaders.CONTENT_TYPE, "application/json; charset=utf-8")
                 .defaultHeader("renderforpdf", renderforpdf.toString())
-                .defaultHeader("renderPDFVersion", RenderPDFVersion.V2.name)
                 .build()
         }
 

@@ -2,7 +2,6 @@ import {
   useNotatFelles,
   useVedleggNummer,
 } from "~/components/notat_felles/NotatContext";
-import elementIds from "~/utils/elementIds";
 import {
   DatoperiodeDto,
   NotatOffentligeOpplysningerUnderholdBarn,
@@ -10,20 +9,16 @@ import {
   NotatUnderholdskostnadPeriodeBeregningsdetaljer,
   Rolletype,
 } from "~/types/Api";
-import { FeltTabell, Feltrad } from "~/components/FeltTabell";
+import { FeltTabell, Feltrad } from "~/components/tabell/FeltTabell";
 import GjelderPerson from "~/components/GjelderPerson";
-import DokumentStabel from "~/components/DokumentStabel";
-import {
-  DokumentTabell,
-  Tabellcelle,
-  Tabellrad,
-} from "~/components/DokumentTabell";
+import DokumentStabel from "~/components/layout/DokumentStabel";
+import { DokumentTabell } from "~/components/tabell/DokumentTabell";
 import { formatPeriode } from "~/utils/date-utils";
 import {
   formatterBeløpForBeregning,
   formatterProsent,
 } from "~/utils/visningsnavn";
-import { CalculationTable } from "~/components/CalculationTable";
+import { Beregningstabell } from "~/components/tabell/Beregningstabell";
 import { erRolle } from "~/utils/converter-utils";
 import { tekst } from "~/utils/tekst";
 import {
@@ -34,26 +29,39 @@ import {
   lagTilleggsstønadRader,
   lagTilsynsutgiftRader,
 } from "~/routes/notat/opplysninger/bidrag/underholdskostnaderViewModel";
+import { Avstand } from "~/components/layout/Avstand";
+import { avstand } from "~/components/layout/mellomrom";
+import { VedleggSeksjon } from "~/components/notat_felles/Seksjon";
+import { ForHverPeriode } from "~/components/tabell/ForHverPeriode";
+import { ForHvertBarn } from "~/components/notat_felles/ForHver";
 export default function VedleggUnderholdskostnader() {
-  const vedleggNummer = useVedleggNummer("underholdskostnader");
   const { data, erAvslag } = useNotatFelles();
+  const vedleggNummer = useVedleggNummer("underholdskostnader");
   if (erAvslag) return null;
   return (
-    <div className={`${vedleggNummer == 1 ? "break-before-page" : ""}`}>
-      <h2 id={elementIds.vedleggUnderholdskostnader}>
-        {tekst(
+    <VedleggSeksjon
+      vedlegg="underholdskostnader"
+      tittel={(nummer) =>
+        tekst(
           "notat.opplysninger.bidrag.underholdskostnader.tittel",
-          "Vedlegg nr. {}: Underholdskostnader",
-        ).replace("{}", `${vedleggNummer}`)}
-      </h2>
-      {data.underholdskostnader?.offentligeOpplysningerV2.offentligeOpplysningerBarn.map(
-        (offentligOpplysningBarn, index) => (
-          <InnhentetBarnetilsynTable
-            opplysninger={offentligOpplysningBarn}
-            key={index}
-          />
-        ),
-      )}
+          "Vedlegg nr. {{nummer}}: Underholdskostnader",
+          { nummer },
+        )
+      }
+    >
+      <ForHvertBarn
+        liste={
+          data.underholdskostnader?.offentligeOpplysningerV2
+            .offentligeOpplysningerBarn ?? []
+        }
+        barn={(opplysninger) =>
+          opplysninger.gjelderBarn ?? opplysninger.gjelder
+        }
+      >
+        {(opplysninger) => (
+          <InnhentetBarnetilsynTable opplysninger={opplysninger} />
+        )}
+      </ForHvertBarn>
       <InnhentetTilleggsstønad
         bidragsmottakerHarInnvilgetTilleggsstønad={
           data.underholdskostnader?.offentligeOpplysningerV2
@@ -68,15 +76,19 @@ export default function VedleggUnderholdskostnader() {
       />
 
       <>
-        <h4 className={"mt-2"}>
+        <h4 style={avstand({ over: "liten" })}>
           {tekst(
             "notat.opplysninger.bidrag.underholdskostnader.beregningsdetaljer.tittel",
-            "{}.4 Beregningsdetaljer tilsynsutgifter",
-          ).replace("{}", `${vedleggNummer}`)}
+            "{{nummer}}.4 Beregningsdetaljer tilsynsutgifter",
+            { nummer: vedleggNummer },
+          )}
         </h4>
         {data.underholdskostnader?.underholdskostnaderBarn?.flatMap((uBarn) =>
           uBarn.underholdskostnad.map((underholdskostnader, index) => (
-            <div className={index > 0 ? "mt-4" : ""} key={index}>
+            <div
+              key={index}
+              style={avstand({ over: index > 0 ? "stor" : undefined })}
+            >
               <UnderholdskostnaderBeregningsdetaljerTabell
                 detaljer={underholdskostnader.beregningsdetaljer}
                 periode={underholdskostnader.periode}
@@ -85,7 +97,7 @@ export default function VedleggUnderholdskostnader() {
           )),
         )}
       </>
-    </div>
+    </VedleggSeksjon>
   );
 }
 function InnhentetAndreBarnTilBidragsmottaker({
@@ -96,11 +108,12 @@ function InnhentetAndreBarnTilBidragsmottaker({
   const vedleggNummer = useVedleggNummer("underholdskostnader");
   return (
     <>
-      <h4 className={"mt-3"}>
+      <h4 style={avstand({ over: "medium" })}>
         {tekst(
           "notat.opplysninger.bidrag.underholdskostnader.andreBarnTilBidragsmottaker.tittel",
-          "{}.2 Andre barn til bidragsmottaker - hentet fra offentlige registre",
-        ).replace("{}", `${vedleggNummer}`)}
+          "{{nummer}}.2 Andre barn til bidragsmottaker - hentet fra offentlige registre",
+          { nummer: vedleggNummer },
+        )}
       </h4>
       {opplysninger.length == 0 ? (
         <p>
@@ -110,9 +123,9 @@ function InnhentetAndreBarnTilBidragsmottaker({
           )}
         </p>
       ) : (
-        opplysninger.map((barn, index) => (
-          <GjelderPerson rolle={barn} key={index} visFødselsdato />
-        ))
+        <ForHvertBarn liste={opplysninger} barn={(barn) => barn}>
+          {(barn) => <GjelderPerson rolle={barn} visFødselsdato />}
+        </ForHvertBarn>
       )}
     </>
   );
@@ -128,8 +141,9 @@ function InnhentetBarnetilsynTable({
       <h4>
         {tekst(
           "notat.opplysninger.bidrag.underholdskostnader.barnetilsyn.tittel",
-          "{}.1 Barnetilsyn",
-        ).replace("{}", `${vedleggNummer}`)}
+          "{{nummer}}.1 Barnetilsyn",
+          { nummer: vedleggNummer },
+        )}
       </h4>
       <GjelderPerson rolle={opplysninger.gjelderBarn!} />
       {opplysninger.barnetilsyn.length == 0 ? (
@@ -141,7 +155,6 @@ function InnhentetBarnetilsynTable({
         </p>
       ) : (
         <DokumentTabell
-          layoutAuto
           kolonner={[
             {
               tittel: tekst(
@@ -152,13 +165,10 @@ function InnhentetBarnetilsynTable({
             },
           ]}
         >
-          {opplysninger.barnetilsyn.map((periode, index) => (
-            <Tabellrad key={index} index={index}>
-              <Tabellcelle>
-                {formatPeriode(periode.periode.fom, periode.periode.til)}
-              </Tabellcelle>
-            </Tabellrad>
-          ))}
+          <ForHverPeriode
+            perioder={opplysninger.barnetilsyn}
+            periode={(periode) => periode.periode}
+          />
         </DokumentTabell>
       )}
     </>
@@ -174,14 +184,15 @@ function InnhentetTilleggsstønad({
   const bm = data.roller.find((r) => erRolle(Rolletype.BM)(r));
   return (
     <>
-      <h4 className={"mt-3"}>
+      <h4 style={avstand({ over: "medium" })}>
         {tekst(
           "notat.opplysninger.bidrag.underholdskostnader.tilleggsstønad.tittel",
-          "{}.2 Tilleggsstønad",
-        ).replace("{}", `${vedleggNummer}`)}
+          "{{nummer}}.2 Tilleggsstønad",
+          { nummer: vedleggNummer },
+        )}
       </h4>
       <GjelderPerson rolle={bm!} />
-      <div className={"pt-2"}>
+      <Avstand polstringOver="liten">
         <FeltTabell>
           <Feltrad
             label={tekst(
@@ -194,7 +205,7 @@ function InnhentetTilleggsstønad({
               : tekst("ord.nei", "Nei")}
           </Feltrad>
         </FeltTabell>
-      </div>
+      </Avstand>
     </>
   );
 }
@@ -207,13 +218,13 @@ function UnderholdskostnaderBeregningsdetaljerTabell({
 }) {
   return (
     <>
-      <div className={"mb-2"}>
+      <Avstand under="liten">
         <FeltTabell>
           <Feltrad label={tekst("ord.periode", "Periode")}>
             {formatPeriode(periode.fom, periode.tom)}
           </Feltrad>
         </FeltTabell>
-      </div>
+      </Avstand>
       <UnderholdskostnadBeregningsdetaljer detaljer={detaljer} />
     </>
   );
@@ -234,7 +245,7 @@ function UnderholdskostnadBeregningsdetaljer({
     );
   const harInnvilgetTilleggsstønad = harTilleggsstønad(detaljer);
   return (
-    <DokumentStabel gap={3}>
+    <DokumentStabel mellomrom="medium">
       <div>
         <FeltTabell>
           <Feltrad
@@ -286,29 +297,29 @@ function UnderholdskostnadBeregningsdetaljer({
       </div>
 
       {harInnvilgetTilleggsstønad && (
-        <CalculationTable
-          title={tekst(
+        <Beregningstabell
+          tittel={tekst(
             "notat.opplysninger.bidrag.underholdskostnader.faktiskTilsynsutgifter.tittel",
             "Faktisk Tilsynsutgifter",
           )}
-          data={lagFaktiskTilsynsutgiftRader(detaljer)}
+          rader={lagFaktiskTilsynsutgiftRader(detaljer)}
         />
       )}
       {harInnvilgetTilleggsstønad && (
-        <CalculationTable
-          title={tekst(
+        <Beregningstabell
+          tittel={tekst(
             "notat.opplysninger.bidrag.underholdskostnader.tilleggsstønadBeregning.tittel",
             "Tilleggsstønad",
           )}
-          data={lagTilleggsstønadRader(detaljer)}
+          rader={lagTilleggsstønadRader(detaljer)}
         />
       )}
-      <CalculationTable
-        title={tekst(
+      <Beregningstabell
+        tittel={tekst(
           "notat.opplysninger.bidrag.underholdskostnader.tilsynsutgifter.tittel",
           "Tilsynsutgifter",
         )}
-        data={lagTilsynsutgiftRader(detaljer)}
+        rader={lagTilsynsutgiftRader(detaljer)}
       />
 
       {detaljer.erBegrensetAvMaksTilsyn && (
@@ -328,37 +339,34 @@ function UnderholdskostnadBeregningsdetaljer({
             >
               {tekst(
                 "notat.opplysninger.bidrag.underholdskostnader.begrensetAvMaksTilsyn.andelSøknadsbarnBeregning",
-                "{bruttoTilsynsutgift} / {sumTilsynsutgifter} = {fordelingFaktor}",
-              )
-                .replace(
-                  "{bruttoTilsynsutgift}",
-                  formatterBeløpForBeregning(detaljer.bruttoTilsynsutgift),
-                )
-                .replace(
-                  "{sumTilsynsutgifter}",
-                  formatterBeløpForBeregning(detaljer.sumTilsynsutgifter),
-                )
-                .replace(
-                  "{fordelingFaktor}",
-                  formatterProsent(detaljer.fordelingFaktor),
-                )}
+                "{{bruttoTilsynsutgift}} / {{sumTilsynsutgifter}} = {{fordelingFaktor}}",
+                {
+                  bruttoTilsynsutgift: formatterBeløpForBeregning(
+                    detaljer.bruttoTilsynsutgift,
+                  ),
+                  sumTilsynsutgifter: formatterBeløpForBeregning(
+                    detaljer.sumTilsynsutgifter,
+                  ),
+                  fordelingFaktor: formatterProsent(detaljer.fordelingFaktor),
+                },
+              )}
             </Feltrad>
           </FeltTabell>
         </div>
       )}
-      <CalculationTable
-        title={tekst(
+      <Beregningstabell
+        tittel={tekst(
           "notat.opplysninger.bidrag.underholdskostnader.skattefradrag.tittel",
           "Skattefradrag",
         )}
-        data={lagSkattefradragRader(detaljer)}
+        rader={lagSkattefradragRader(detaljer)}
       />
-      <CalculationTable
-        title={tekst(
+      <Beregningstabell
+        tittel={tekst(
           "notat.opplysninger.bidrag.underholdskostnader.beregnetTilsynsutgifter.tittel",
           "Beregnet tilsynsutgifter",
         )}
-        data={lagBeregnetTilsynsutgiftRader(detaljer)}
+        rader={lagBeregnetTilsynsutgiftRader(detaljer)}
       />
     </DokumentStabel>
   );

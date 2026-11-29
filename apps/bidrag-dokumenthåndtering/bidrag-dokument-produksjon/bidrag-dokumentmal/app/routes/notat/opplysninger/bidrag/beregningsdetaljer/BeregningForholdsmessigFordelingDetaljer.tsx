@@ -4,17 +4,19 @@ import {
   formatterProsent,
   formatterBeløp,
 } from "~/utils/visningsnavn";
-import { FeltTabell, Feltrader } from "~/components/FeltTabell";
+import { FeltTabell, Feltrader } from "~/components/tabell/FeltTabell";
 import {
   DokumentTabell,
   Tabellcelle,
   Tabellrad,
-} from "~/components/DokumentTabell";
+} from "~/components/tabell/DokumentTabell";
 import Person from "~/components/Person";
-import DokumentStabel from "~/components/DokumentStabel";
+import DokumentStabel from "~/components/layout/DokumentStabel";
 import { BeregningBarn } from "~/types/commonTypes";
 import { BeregnetBidragBarnDto } from "~/types/Api";
 import { tekst } from "~/utils/tekst";
+import { Avstand } from "~/components/layout/Avstand";
+import { avstand } from "~/components/layout/mellomrom";
 export const BeregningForholdsmessigFordeling = () => {
   const { forholdsmessigFordelingBeregningsdetaljer: forholdsmessigFordeling } =
     useBeregningDetaljer();
@@ -24,8 +26,8 @@ export const BeregningForholdsmessigFordeling = () => {
 
   if (visning === "revurdering-med-søknadsbarn") {
     return (
-      <DokumentStabel gap={3} className="mt-2">
-        <div className="border border-gray-200 rounded">
+      <DokumentStabel mellomrom="medium" over="liten">
+        <Avstand>
           <BeregningForholdsmessigFordelingRevurdering
             overskrift={
               forholdsmessigFordeling.beregningFordelingAvBidrag
@@ -40,16 +42,16 @@ export const BeregningForholdsmessigFordeling = () => {
                   )
             }
           />
-        </div>
+        </Avstand>
 
-        <div className="border border-gray-200 rounded">
+        <Avstand>
           <BeregningForholdsmessigFordelingSøknadsbarn
             overskrift={tekst(
               "notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.overskrifter.beregningSøknadsbarnOgRevurderingsbarn",
               "Beregning for søknadsbarn og revurderingsbarn",
             )}
           />
-        </div>
+        </Avstand>
       </DokumentStabel>
     );
   }
@@ -101,7 +103,7 @@ export const BeregningForholdsmessigFordelingRevurdering = ({
   } = useBeregningDetaljer();
   if (!forholdsmessigFordeling.beregningFordelingAvBidragSjekkEvnesprekk) {
     return overskrift ? (
-      <DokumentStabel gap={1}>
+      <DokumentStabel mellomrom="ekstraLiten">
         <h3>{overskrift}</h3>
       </DokumentStabel>
     ) : null;
@@ -125,7 +127,7 @@ export const BeregningForholdsmessigFordelingRevurdering = ({
         <>
           {forholdsmessigFordeling.beregningFordelingAvBidrag
             .finnesBarnMedLøpendeBidragSomIkkeErSøknadsbarn && (
-            <div className="pb-2">
+            <Avstand polstringUnder="liten">
               {tekst(
                 "notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.forholdsmessigFordeling.tittel",
                 "Forholdsmessig fordeling",
@@ -166,20 +168,19 @@ export const BeregningForholdsmessigFordelingRevurdering = ({
                   ]}
                 />
               </FeltTabell>
-            </div>
+            </Avstand>
           )}
-          <p className="mt-2">
+          <p style={avstand({ over: "liten" })}>
             {tekst(
               "notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.evnevurdering.tilstrekkeligIngenVedtakForRevurderingsbarn",
-              "Evnen på {evne} er tilstrekkelig for å dekke total andel av U på {totalAndel}. Det vil derfor ikke fattes vedtak for revurderingsbarn.",
-            )
-              .replace("{evne}", formatterBeløpForBeregning(evne))
-              .replace(
-                "{totalAndel}",
-                formatterBeløpForBeregning(
+              "Evnen på {{evne}} er tilstrekkelig for å dekke total andel av U på {{totalAndel}}. Det vil derfor ikke fattes vedtak for revurderingsbarn.",
+              {
+                evne: formatterBeløpForBeregning(evne),
+                totalAndel: formatterBeløpForBeregning(
                   beregningFordelingAvBidrag.sumBidragTilFordeling,
                 ),
-              )}
+              },
+            )}
           </p>
         </>
       );
@@ -224,10 +225,10 @@ export const BeregningForholdsmessigFordelingRevurdering = ({
             />
           </FeltTabell>
         </div>
-        <p className="mt-2">
+        <p style={avstand({ over: "liten" })}>
           {!erNokEvne
-            ? `${tekst("notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.evnevurdering.ikkeTilstrekkelig", "Evnen på {evne} er ikke tilstrekkelig for å dekke total andel av U på {totalAndel}.").replace("{evne}", formatterBeløpForBeregning(evne)).replace("{totalAndel}", formatterBeløpForBeregning(beregningFordelingAvBidrag.sumBidragTilFordeling))}${erSistePeriode ? tekst("notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.evnevurdering.anbefalingFatteVedtak", " Det anbefales derfor å fatte vedtak for revurderingsbarn.") : ""}`
-            : `${tekst("notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.evnevurdering.tilstrekkelig", "Evnen på {evne} er tilstrekkelig for å dekke total andel av U på {totalAndel}.").replace("{evne}", formatterBeløpForBeregning(evne)).replace("{totalAndel}", formatterBeløpForBeregning(beregningFordelingAvBidrag.sumBidragTilFordeling))}${erSistePeriode ? tekst("notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.evnevurdering.anbefalingIkkeFatteVedtak", " Det anbefales derfor å ikke fatte vedtak for revurderingsbarn.") : ""}`}
+            ? `${tekst("notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.evnevurdering.ikkeTilstrekkelig", "Evnen på {{evne}} er ikke tilstrekkelig for å dekke total andel av U på {{totalAndel}}.", { evne: formatterBeløpForBeregning(evne), totalAndel: formatterBeløpForBeregning(beregningFordelingAvBidrag.sumBidragTilFordeling) })}${erSistePeriode ? tekst("notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.evnevurdering.anbefalingFatteVedtak", " Det anbefales derfor å fatte vedtak for revurderingsbarn.") : ""}`
+            : `${tekst("notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.evnevurdering.tilstrekkelig", "Evnen på {{evne}} er tilstrekkelig for å dekke total andel av U på {{totalAndel}}.", { evne: formatterBeløpForBeregning(evne), totalAndel: formatterBeløpForBeregning(beregningFordelingAvBidrag.sumBidragTilFordeling) })}${erSistePeriode ? tekst("notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.evnevurdering.anbefalingIkkeFatteVedtak", " Det anbefales derfor å ikke fatte vedtak for revurderingsbarn.") : ""}`}
         </p>
       </div>
     );
@@ -242,7 +243,7 @@ export const BeregningForholdsmessigFordelingRevurdering = ({
     </>
   );
   return overskrift ? (
-    <DokumentStabel gap={1}>
+    <DokumentStabel mellomrom="ekstraLiten">
       <h3>{overskrift}</h3>
       {innhold}
     </DokumentStabel>
@@ -270,7 +271,11 @@ export const ForholdsmessigFordelingSøknadsbarn = ({
       .finnesBarnMedLøpendeBidragSomIkkeErSøknadsbarn;
   return (
     <div
-      className={finnesBarnMedLøpendeBidragSomIkkeErSøknadsbarn ? "mt-2" : ""}
+      style={avstand({
+        over: finnesBarnMedLøpendeBidragSomIkkeErSøknadsbarn
+          ? "liten"
+          : undefined,
+      })}
     >
       <h4>
         {finnesBarnMedLøpendeBidragSomIkkeErSøknadsbarn
@@ -284,7 +289,6 @@ export const ForholdsmessigFordelingSøknadsbarn = ({
             )}
       </h4>
       <DokumentTabell
-        layoutAuto
         kolonner={[
           { tittel: tekst("ord.barn", "Barn"), bredde: "500px" },
           {
@@ -428,16 +432,17 @@ export const BeregningForholdsmessigFordelingSøknadsbarn = ({
               </FeltTabell>
             </div>
           )}
-          <p className="mt-2">
+          <p style={avstand({ over: "liten" })}>
             {tekst(
               "notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.evnevurdering.tilstrekkeligSøknadsbarn",
-              "Evnen på {evne} er tilstrekkelig for å dekke total andel av U på {totalAndel}",
-            )
-              .replace("{evne}", formatterBeløpForBeregning(evne))
-              .replace(
-                "{totalAndel}",
-                formatterBeløpForBeregning(sumFordeling.sumBidragTilFordeling),
-              )}
+              "Evnen på {{evne}} er tilstrekkelig for å dekke total andel av U på {{totalAndel}}",
+              {
+                evne: formatterBeløpForBeregning(evne),
+                totalAndel: formatterBeløpForBeregning(
+                  sumFordeling.sumBidragTilFordeling,
+                ),
+              },
+            )}
           </p>
         </>
       );
@@ -531,7 +536,7 @@ export const BeregningForholdsmessigFordelingSøknadsbarn = ({
     </>
   );
   return overskrift ? (
-    <DokumentStabel gap={1}>
+    <DokumentStabel mellomrom="ekstraLiten">
       <h3>{overskrift}</h3>
       {innhold}
     </DokumentStabel>
@@ -607,10 +612,9 @@ export const BpsBeregnedeTotalbidragTabell = ({
   if (beregning.length === 0) return null;
   if (beregning.every((b) => b.erSøknadsbarn || b.privatAvtale)) return null;
   return (
-    <div className="mb-2">
+    <Avstand under="liten">
       <h4>{title}</h4>
       <DokumentTabell
-        layoutAuto
         kolonner={[
           { tittel: tekst("ord.barn", "Barn"), bredde: "500px" },
           {
@@ -645,7 +649,7 @@ export const BpsBeregnedeTotalbidragTabell = ({
           </Tabellcelle>
         </Tabellrad>
       </DokumentTabell>
-    </div>
+    </Avstand>
   );
 };
 export const BpsPrivatAvtalerTabell = ({
@@ -658,7 +662,7 @@ export const BpsPrivatAvtalerTabell = ({
   const privatAvtaleBarn = beregning.filter((b) => b.privatAvtale);
   if (privatAvtaleBarn.length === 0) return null;
   return (
-    <div className="mb-2">
+    <Avstand under="liten">
       <h4>
         {tekst(
           "notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.privatAvtaler.tittel",
@@ -666,7 +670,6 @@ export const BpsPrivatAvtalerTabell = ({
         )}
       </h4>
       <DokumentTabell
-        layoutAuto
         kolonner={[
           { tittel: tekst("ord.barn", "Barn"), bredde: "500px" },
           { tittel: tekst("ord.beløp", "Beløp"), bredde: "50px" },
@@ -693,7 +696,7 @@ export const BpsPrivatAvtalerTabell = ({
           </Tabellcelle>
         </Tabellrad>
       </DokumentTabell>
-    </div>
+    </Avstand>
   );
 };
 export const BpsPrivatAvtalerTabellIkkeTilFordeling = ({
@@ -722,7 +725,6 @@ export const BpsPrivatAvtalerTabellIkkeTilFordeling = ({
   function renderTablePrivatAvtale() {
     return (
       <DokumentTabell
-        layoutAuto
         kolonner={[
           {
             tittel: tekst("ord.barn", "Barn"),
@@ -828,9 +830,9 @@ export const BpsPrivatAvtalerTabellIkkeTilFordeling = ({
     );
   }
   return (
-    <div className={"mb-2"}>
+    <Avstand under="liten">
       <div>
-        <h4 className="inline-block align-middle">
+        <h4 style={{ display: "inline-block", verticalAlign: "middle" }}>
           {tekst(
             "notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.bidragSomIkkeKanFordeles.tittel",
             "BP's bidrag som ikke kan fordeles",
@@ -839,6 +841,6 @@ export const BpsPrivatAvtalerTabellIkkeTilFordeling = ({
 
         {renderTablePrivatAvtale()}
       </div>
-    </div>
+    </Avstand>
   );
 };
