@@ -367,7 +367,12 @@ private fun List<LøpendeBidrag>.medBeregning(
                     Beregningsnøkkel(
                         vedtaksid = it,
                         sak = løpendeBidrag.sak,
-                        stønadstype = løpendeBidrag.type,
+                beregning = beregningListe.firstOrNull {
+                    val periode = it.periode ?: return@firstOrNull false
+                    val til = periode.til
+                    periode.fom <= løpendeBidragPeriode.periode.fom &&
+                        (til == null || løpendeBidragPeriode.periode.fom < til)
+                }
                         kravhaver = løpendeBidrag.kravhaver,
                     )
                 }
