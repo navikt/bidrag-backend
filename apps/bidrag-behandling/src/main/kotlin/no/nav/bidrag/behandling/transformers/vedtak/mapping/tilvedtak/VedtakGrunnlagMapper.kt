@@ -767,8 +767,7 @@ class VedtakGrunnlagMapper(
 
                 TypeBehandling.SÆRBIDRAG -> {
                     grunnlagListe.addAll(
-                        byggGrunnlagUtgiftsposter() + byggGrunnlagUtgiftDirekteBetalt() + byggGrunnlagUtgiftMaksGodkjentBeløp() +
-                            byggGrunnlagSærbidragRimeligÅInnvilge(),
+                        byggGrunnlagUtgiftsposter() + byggGrunnlagUtgiftDirekteBetalt() + byggGrunnlagUtgiftMaksGodkjentBeløp(),
                     )
                 }
 

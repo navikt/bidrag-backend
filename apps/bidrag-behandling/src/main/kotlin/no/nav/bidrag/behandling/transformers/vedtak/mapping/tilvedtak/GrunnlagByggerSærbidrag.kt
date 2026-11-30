@@ -92,7 +92,12 @@ fun Behandling.byggGrunnlagUtgiftMaksGodkjentBeløp() = utgift!!.maksGodkjentBel
     )
 } ?: emptySet()
 
-fun Behandling.byggGrunnlagSærbidragRimeligÅInnvilge(): Set<GrunnlagDto> {
+/**
+ * Saksbehandlers vurdering av om det er rimelig å innvilge særbidrag. [taMed] er false når vurderingen ikke skal med, for eksempel i
+ * vedtaket når beregningen viser at barnets inntekt er lavere enn 100 ganger forskuddssats.
+ */
+fun Behandling.byggGrunnlagSærbidragRimeligÅInnvilge(taMed: Boolean = true): Set<GrunnlagDto> {
+    if (!taMed) return emptySet()
     val utgift = utgift ?: return emptySet()
     val begrunnelse = utgift.rimeligÅInnvilgeBegrunnelse
     if (!utgift.rimeligÅInnvilge && begrunnelse.isNullOrBlank()) return emptySet()
