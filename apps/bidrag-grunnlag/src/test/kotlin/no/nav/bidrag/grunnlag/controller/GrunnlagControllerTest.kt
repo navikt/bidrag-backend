@@ -1,6 +1,7 @@
 package no.nav.bidrag.grunnlag.controller
 
 import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.runBlocking
 import no.nav.bidrag.commons.web.test.HttpHeaderTestRestTemplate
 import no.nav.bidrag.domene.enums.grunnlag.GrunnlagRequestType
@@ -36,7 +37,11 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertAll
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.NullSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mockito.`when`
+import org.mockito.kotlin.verifyNoInteractions
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.resttestclient.TestRestTemplate
 import org.springframework.boot.test.context.SpringBootTest
@@ -44,6 +49,7 @@ import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.bean.override.mockito.MockitoBean
@@ -100,6 +106,28 @@ class GrunnlagControllerTest {
 
     @LocalServerPort
     private val port = 0
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = ["ugyldig-token"])
+    fun `skal returnere 401 uten å hente grunnlag når token mangler eller er ugyldig`(token: String?) {
+        val headers = HttpHeaders().apply {
+            token?.let { setBearerAuth(it) }
+        }
+
+        val response = TestRestTemplate().exchange(
+            fullUrlForHentGrunnlagspakke(1),
+            HttpMethod.GET,
+            HttpEntity<Void>(headers),
+            String::class.java,
+        )
+
+        response.statusCode shouldBe HttpStatus.UNAUTHORIZED
+        response.headers.getFirst(HttpHeaders.WARNING) shouldBe "Ugyldig eller manglende sikkerhetstoken"
+        response.headers.getFirst(HttpHeaders.WWW_AUTHENTICATE) shouldBe "Bearer"
+        response.body shouldBe null
+        verifyNoInteractions(grunnlagspakkeService, hentGrunnlagService)
+    }
 
     @Test
     fun `skal mappe til context path med random port`() {
