@@ -837,6 +837,52 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
         }
 
         @Test
+        fun `returnerer eksisterende sak når BP og BM er lagret med tidligere ident`() {
+            val bpTidligere = genererPersonident()
+            val bpNy = genererPersonident()
+            val bmTidligere = genererPersonident()
+            val bmNy = genererPersonident()
+            val ba = genererPersonident()
+
+            listOf(bpTidligere, bpNy, bmTidligere, bmNy).forEach { stubPerson(it, LocalDate.now().minusYears(30)) }
+            stubPerson(ba, LocalDate.now().minusYears(3))
+
+            val eksisterendeSak =
+                bidragssakService.opprettSak(
+                    OpprettSakRequest(
+                        eierfogd = Enhetsnummer("1701"),
+                        kategori = Sakskategori.NASJONAL,
+                        konvensjon = Konvensjon.NI,
+                        roller =
+                        setOf(
+                            RolleDto(bmTidligere, Rolletype.BIDRAGSMOTTAKER),
+                            RolleDto(bpTidligere, Rolletype.BIDRAGSPLIKTIG),
+                            RolleDto(ba, Rolletype.BARN),
+                        ),
+                    ),
+                )
+
+            stubPersonidenter(historiske = mapOf(bpNy to bpTidligere, bmNy to bmTidligere))
+
+            val nySak =
+                bidragssakService.opprettSak(
+                    OpprettSakRequest(
+                        eierfogd = Enhetsnummer("1701"),
+                        kategori = Sakskategori.NASJONAL,
+                        konvensjon = Konvensjon.NI,
+                        roller =
+                        setOf(
+                            RolleDto(bmNy, Rolletype.BIDRAGSMOTTAKER),
+                            RolleDto(bpNy, Rolletype.BIDRAGSPLIKTIG),
+                            RolleDto(ba, Rolletype.BARN),
+                        ),
+                    ),
+                )
+
+            nySak.saksnummer shouldBe eksisterendeSak.saksnummer
+        }
+
+        @Test
         fun `test på at det opprettes ny sak hvis eksisterende sak er uten BM`() {
             val bp = genererPersonident()
             val ba = genererPersonident()

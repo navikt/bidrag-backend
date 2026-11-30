@@ -84,8 +84,14 @@ open class Bidragssak(
         begrensetTilgang: Boolean,
         fødselsnummer: Personident? = null,
         visRollehistorikk: Boolean = false,
+        alleIdenter: Collection<String> = emptyList(),
     ): BidragssakDto {
-        val filtrerteRoller = if (begrensetTilgang) roller.filter { it.fødselsnummer == fødselsnummer?.verdi } else roller
+        val filtrerteRoller =
+            if (begrensetTilgang) {
+                roller.filter { it.fødselsnummer == fødselsnummer?.verdi || it.fødselsnummer in alleIdenter }
+            } else {
+                roller
+            }
 
         return BidragssakDto(
             eierfogd = Enhetsnummer(eierfogd),

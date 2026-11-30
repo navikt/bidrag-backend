@@ -144,12 +144,15 @@ class BidragSakService(
         )
     }
 
-    fun finnSakerFor(fodselsnummer: Personident): List<BidragssakDto> = bidragssakRepository
-        .findByRoller(identConsumer.hentAlleIdenter(fodselsnummer.verdi) ?: listOf(fodselsnummer.verdi))
-        .filter {
-            DefaultUnleashContextProvider.updateSaksnummer(it.saksnummer)
-            !it.erAvsluttet() || UnleashFeatures.TILGANG_TIL_AVSLUTTET_SAK.isEnabled
-        }.map { it.tilBidragSakDto(begrensetTilgang(Saksnummer(it.saksnummer)), fodselsnummer) }
+    fun finnSakerFor(fodselsnummer: Personident): List<BidragssakDto> {
+        val alleIdenter = identConsumer.hentAlleIdenter(fodselsnummer.verdi) ?: listOf(fodselsnummer.verdi)
+        return bidragssakRepository
+            .findByRoller(alleIdenter)
+            .filter {
+                DefaultUnleashContextProvider.updateSaksnummer(it.saksnummer)
+                !it.erAvsluttet() || UnleashFeatures.TILGANG_TIL_AVSLUTTET_SAK.isEnabled
+            }.map { it.tilBidragSakDto(begrensetTilgang(Saksnummer(it.saksnummer)), fodselsnummer, alleIdenter = alleIdenter) }
+    }
 
     fun nySak(nySakCommandDto: NySakCommandDto): NySakResponseDto {
         val nyttSaksnummer = hentNyttSaksnummerFraDatabase()
@@ -210,14 +213,15 @@ class BidragSakService(
         // Henter alle BPs bidragssaker. Sjekk mot arbeidsfordeling utelater oppfostringsbidrag.
         // Sjekk at det ikke finnes eksisterende sak med BP og BM fra request. Hvis det finnes så returneres denne sakens saksnummer.
         if (!bMFnr.isNullOrEmpty()) {
+            val bMIdenter = grunnlag.identer[bMFnr].orEmpty() + bMFnr
             val eksisterendeSaker =
-                bPFnr?.let { eksisterendeSak ->
+                bPFnr?.let { bp ->
                     bidragssakRepository
-                        .findByRoller(listOf(eksisterendeSak))
+                        .findByRoller((grunnlag.identer[bp].orEmpty() + bp).toList())
                         .filter { it.arbeidsfordeling == Arbeidsfordeling.EIERENHET }
                         .filter { sak ->
                             sak.roller.any {
-                                it.rolleType == Rolletype.BIDRAGSMOTTAKER && it.fødselsnummer == bMFnr
+                                it.rolleType == Rolletype.BIDRAGSMOTTAKER && it.fødselsnummer in bMIdenter
                             }
                         }
                 } ?: emptyList()
