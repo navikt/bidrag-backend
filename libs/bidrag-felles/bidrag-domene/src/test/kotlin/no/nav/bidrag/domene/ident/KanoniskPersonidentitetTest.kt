@@ -54,4 +54,11 @@ internal class KanoniskPersonidentitetTest {
     fun `skal maskere identene i toString`() {
         identitet.toString().contains(fnr.verdi) shouldBe false
     }
+
+    @Test
+    fun `skal kunne lages med en ident som ikke er et identnummer`() {
+        val samhandler = Personident("Z994535")
+
+        (samhandler in KanoniskPersonidentitet.kunGittIdent(samhandler)) shouldBe true
+    }
 }

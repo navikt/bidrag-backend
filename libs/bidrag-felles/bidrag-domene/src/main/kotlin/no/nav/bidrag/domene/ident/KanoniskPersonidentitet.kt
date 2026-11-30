@@ -22,9 +22,10 @@ class KanoniskPersonidentitet(
     /** Alle identene til personen, gjeldende ident inkludert. */
     val alle: Set<Personident> = (folkeregisteridenter + npid + gjeldende).toSet()
 
-    val fnr: Set<Personident> = (alle - this.npid).filterNot { it.erDNummer() }.toSet()
+    // fnr og dnr regnes ut ved bruk, slik at en ident som ikke er et identnummer, ikke feiler når identiteten lages.
+    val fnr: Set<Personident> get() = (alle - npid).filterNot { it.erDNummer() }.toSet()
 
-    val dnr: Set<Personident> = (alle - this.npid).filter { it.erDNummer() }.toSet()
+    val dnr: Set<Personident> get() = (alle - npid).filter { it.erDNummer() }.toSet()
 
     operator fun contains(ident: Personident): Boolean = ident in alle
 
