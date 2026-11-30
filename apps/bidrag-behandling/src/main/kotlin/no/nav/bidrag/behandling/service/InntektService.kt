@@ -68,15 +68,13 @@ class InntektService(
 ) {
     @Transactional
     fun justerInntektOffentligePerioderEtterSisteGrunnlag(behandling: Behandling) {
+        val aktiveGrunnlag = behandling.grunnlag.hentAlleAktiv()
         behandling.roller.forEach { rolle ->
             val inntekterRolle =
                 behandling.inntekter.filter {
-                    it.erSammeRolle(rolle) && eksplisitteYtelser.contains(it.type) &&
-                        it.kilde == Kilde.OFFENTLIG
+                    it.erSammeRolle(rolle) && it.kilde == Kilde.OFFENTLIG
                 }
             eksplisitteYtelser.forEach { type ->
-                val aktiveGrunnlag = behandling.grunnlag.hentAlleAktiv()
-
                 val summerteInntekter = aktiveGrunnlag.henteBearbeidaInntekterForType(type.tilGrunnlagsdataType(), rolle)
                 if (summerteInntekter != null) {
                     val finnesMinstEnPeriodeSomManglerBasertPåInnhentet =
@@ -121,6 +119,56 @@ class InntektService(
                             type.tilGrunnlagsdataType(),
                         )
                     }
+                }
+            }
+
+            val summerteSkatteplikigeInntekter =
+                aktiveGrunnlag.henteBearbeidaInntekterForType(
+                    Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER,
+                    rolle,
+                )
+            if (summerteSkatteplikigeInntekter != null) {
+                val inntekterSomIkkeErYtelser =
+                    inntekterRolle.filter { it.type !in eksplisitteYtelser }
+
+                val finnesMinstEnPeriodeSomManglerBasertPåInnhentet =
+                    summerteSkatteplikigeInntekter.inntekter.any { grunnlagsinntekt ->
+                        val periode = grunnlagsinntekt.periode
+                        inntekterSomIkkeErYtelser.none {
+                            it.type == grunnlagsinntekt.inntektRapportering &&
+                                it.opprinneligFom == periode.fom.atDay(1) &&
+                                it.opprinneligTom == periode.til?.atEndOfMonth() &&
+                                (
+                                    it.gjelderBarnIdent.isNullOrEmpty() ||
+                                        it.gjelderBarnIdent == grunnlagsinntekt.gjelderBarnPersonId.trimToNull()
+                                    )
+                        }
+                    }
+                val finnesMinstEnPeriodeMedAvvik =
+                    inntekterSomIkkeErYtelser.any { inntekt ->
+                        summerteSkatteplikigeInntekter.inntekter.none { grunnlagsinntekt ->
+                            inntekt.type == grunnlagsinntekt.inntektRapportering &&
+                                inntekt.opprinneligFom == grunnlagsinntekt.periode.fom.atDay(1) &&
+                                inntekt.opprinneligTom == grunnlagsinntekt.periode.til?.atEndOfMonth() &&
+                                (
+                                    inntekt.gjelderBarnIdent.isNullOrEmpty() ||
+                                        inntekt.gjelderBarnIdent == grunnlagsinntekt.gjelderBarnPersonId.trimToNull()
+                                    )
+                        }
+                    }
+                if (finnesMinstEnPeriodeMedAvvik || finnesMinstEnPeriodeSomManglerBasertPåInnhentet) {
+                    oppdatereAutomatiskInnhentaOffentligeInntekter(
+                        behandling,
+                        rolle,
+                        summerteSkatteplikigeInntekter.inntekter,
+                        Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER,
+                    )
+                    feilfiksOpprettOffentligeInntekterSomMangler(
+                        behandling,
+                        rolle,
+                        summerteSkatteplikigeInntekter.inntekter,
+                        Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER,
+                    )
                 }
             }
         }
