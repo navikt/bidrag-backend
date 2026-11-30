@@ -32,16 +32,19 @@ import no.nav.bidrag.commons.service.AppContext
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.beregning.Resultatkode.Companion.erAvvisning
+import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.diverse.Kilde
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
 import no.nav.bidrag.domene.enums.inntekt.Inntektstype
 import no.nav.bidrag.domene.enums.person.Sivilstandskode
+import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.særbidrag.Utgiftstype
 import no.nav.bidrag.domene.enums.vedtak.Innkrevingstype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.ident.Personident
+import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.beregning.barnebidrag.BeregnetBarnebidragResultat
 import no.nav.bidrag.transport.behandling.beregning.barnebidrag.BidragsberegningOrkestratorRequestV2
@@ -51,12 +54,15 @@ import no.nav.bidrag.transport.behandling.beregning.forskudd.BeregnetForskuddRes
 import no.nav.bidrag.transport.behandling.beregning.forskudd.ResultatBeregning
 import no.nav.bidrag.transport.behandling.beregning.forskudd.ResultatPeriode
 import no.nav.bidrag.transport.behandling.beregning.særbidrag.BeregnetSærbidragResultat
+import no.nav.bidrag.transport.behandling.felles.grunnlag.BeregnetBidragPerBarn
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBarnIHusstand
-import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningSumBidragTilFordeling
+import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBidragspliktigesBeregnedeTotalbidrag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningSumInntekt
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
-import no.nav.bidrag.transport.behandling.felles.grunnlag.InnholdMedReferanse
+import no.nav.bidrag.transport.behandling.felles.grunnlag.Person
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SivilstandPeriode
+import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutaPar
+import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutakursGrunnlag
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -744,5 +750,204 @@ class BeregningDtoMappingTest {
                 innhold = POJONode(innhold),
             ),
         )
+    }
+
+    @Test
+    fun `skal hente valutakurs per barn fra barnets valutakursGrunnlagsreferanse og gi null for NOK`() {
+        val periode = ÅrMånedsperiode(YearMonth.of(2026, 1), YearMonth.of(2026, 2))
+        val barnEurIdent = "11111111111"
+        val barnSekIdent = "22222222222"
+        val barnNokIdent = "33333333333"
+
+        fun beregnetBidrag(
+            gjelderBarn: String,
+            valutakode: Valutakode,
+            valutakursGrunnlagsreferanse: String?,
+        ) = BeregnetBidragPerBarn(
+            gjelderBarn = gjelderBarn,
+            saksnummer = Saksnummer("1234567"),
+            løpendeBeløp = BigDecimal(100),
+            valutakode = valutakode,
+            samværsklasse = Samværsklasse.SAMVÆRSKLASSE_0,
+            samværsfradrag = BigDecimal.ZERO,
+            beregnetBeløp = BigDecimal(100),
+            faktiskBeløp = BigDecimal(100),
+            reduksjonUnderholdskostnad = BigDecimal.ZERO,
+            beregnetBidrag = BigDecimal(100),
+            valutakursGrunnlagsreferanse = valutakursGrunnlagsreferanse,
+        )
+
+        val grunnlagListe =
+            listOf(
+                GrunnlagDto(
+                    type = Grunnlagstype.PERSON_SØKNADSBARN,
+                    referanse = "person_eur",
+                    innhold = POJONode(Person(ident = Personident(barnEurIdent), fødselsdato = LocalDate.of(2015, 1, 1))),
+                ),
+                GrunnlagDto(
+                    type = Grunnlagstype.PERSON_SØKNADSBARN,
+                    referanse = "person_sek",
+                    innhold = POJONode(Person(ident = Personident(barnSekIdent), fødselsdato = LocalDate.of(2016, 1, 1))),
+                ),
+                GrunnlagDto(
+                    type = Grunnlagstype.PERSON_SØKNADSBARN,
+                    referanse = "person_nok",
+                    innhold = POJONode(Person(ident = Personident(barnNokIdent), fødselsdato = LocalDate.of(2017, 1, 1))),
+                ),
+                GrunnlagDto(
+                    type = Grunnlagstype.VALUTAKURS_GRUNNLAG,
+                    referanse = "valutakurs_eur",
+                    innhold =
+                    POJONode(
+                        ValutakursGrunnlag(
+                            periode = periode,
+                            valutakursListe =
+                            listOf(
+                                ValutaPar(Valutakode.NOK, Valutakode.EUR, BigDecimal("0.087")),
+                                ValutaPar(Valutakode.EUR, Valutakode.NOK, BigDecimal("11.45")),
+                            ),
+                        ),
+                    ),
+                ),
+                GrunnlagDto(
+                    type = Grunnlagstype.VALUTAKURS_GRUNNLAG,
+                    referanse = "valutakurs_sek",
+                    innhold =
+                    POJONode(
+                        ValutakursGrunnlag(
+                            periode = periode,
+                            valutakursListe =
+                            listOf(
+                                ValutaPar(Valutakode.NOK, Valutakode.SEK, BigDecimal("0.96")),
+                                ValutaPar(Valutakode.SEK, Valutakode.NOK, BigDecimal("1.04")),
+                            ),
+                        ),
+                    ),
+                ),
+                GrunnlagDto(
+                    type = Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_BEREGNEDE_TOTALBIDRAG,
+                    referanse = "delberegning_totalbidrag",
+                    innhold =
+                    POJONode(
+                        DelberegningBidragspliktigesBeregnedeTotalbidrag(
+                            periode = periode,
+                            bidragspliktigesBeregnedeTotalbidrag = BigDecimal(2000),
+                            beregnetBidragPerBarnListe =
+                            listOf(
+                                beregnetBidrag("person_eur", Valutakode.EUR, "valutakurs_eur"),
+                                beregnetBidrag("person_sek", Valutakode.SEK, "valutakurs_sek"),
+                                beregnetBidrag("person_nok", Valutakode.NOK, null),
+                            ),
+                        ),
+                    ),
+                    grunnlagsreferanseListe = listOf("valutakurs_eur", "valutakurs_sek"),
+                ),
+                GrunnlagDto(
+                    type = Grunnlagstype.SLUTTBEREGNING_SÆRBIDRAG,
+                    referanse = "sluttberegning",
+                    innhold = POJONode(emptyMap<String, Any>()),
+                    grunnlagsreferanseListe = listOf("delberegning_totalbidrag"),
+                ),
+            )
+
+        val resultat = grunnlagListe.finnDelberegningBPsBeregnedeTotalbidrag(listOf("sluttberegning"))!!
+
+        assertSoftly(resultat.beregnetBidragPerBarnListe) {
+            shouldHaveSize(3)
+            find { it.personidentBarn == barnEurIdent }!!.valutakurs shouldBe BigDecimal("11.45")
+            find { it.personidentBarn == barnSekIdent }!!.valutakurs shouldBe BigDecimal("1.04")
+            find { it.personidentBarn == barnNokIdent }!!.valutakurs.shouldBeNull()
+        }
+    }
+
+    @Test
+    fun `skal bruke hvert barns spesifikke valutakursgrunnlag når flere grunnlag har samme valuta`() {
+        val periode = ÅrMånedsperiode(YearMonth.of(2026, 1), YearMonth.of(2026, 2))
+        val barn1Ident = "11111111111"
+        val barn2Ident = "22222222222"
+
+        fun beregnetBidrag(
+            gjelderBarn: String,
+            valutakursGrunnlagsreferanse: String,
+        ) = BeregnetBidragPerBarn(
+            gjelderBarn = gjelderBarn,
+            saksnummer = Saksnummer("1234567"),
+            løpendeBeløp = BigDecimal(100),
+            valutakode = Valutakode.EUR,
+            samværsklasse = Samværsklasse.SAMVÆRSKLASSE_0,
+            samværsfradrag = BigDecimal.ZERO,
+            beregnetBeløp = BigDecimal(100),
+            faktiskBeløp = BigDecimal(100),
+            reduksjonUnderholdskostnad = BigDecimal.ZERO,
+            beregnetBidrag = BigDecimal(100),
+            valutakursGrunnlagsreferanse = valutakursGrunnlagsreferanse,
+        )
+
+        val grunnlagListe =
+            listOf(
+                GrunnlagDto(
+                    type = Grunnlagstype.PERSON_SØKNADSBARN,
+                    referanse = "person_1",
+                    innhold = POJONode(Person(ident = Personident(barn1Ident), fødselsdato = LocalDate.of(2015, 1, 1))),
+                ),
+                GrunnlagDto(
+                    type = Grunnlagstype.PERSON_SØKNADSBARN,
+                    referanse = "person_2",
+                    innhold = POJONode(Person(ident = Personident(barn2Ident), fødselsdato = LocalDate.of(2016, 1, 1))),
+                ),
+                GrunnlagDto(
+                    type = Grunnlagstype.VALUTAKURS_GRUNNLAG,
+                    referanse = "valutakurs_eur_1",
+                    innhold =
+                    POJONode(
+                        ValutakursGrunnlag(
+                            periode = periode,
+                            valutakursListe = listOf(ValutaPar(Valutakode.EUR, Valutakode.NOK, BigDecimal("11.45"))),
+                        ),
+                    ),
+                ),
+                GrunnlagDto(
+                    type = Grunnlagstype.VALUTAKURS_GRUNNLAG,
+                    referanse = "valutakurs_eur_2",
+                    innhold =
+                    POJONode(
+                        ValutakursGrunnlag(
+                            periode = periode,
+                            valutakursListe = listOf(ValutaPar(Valutakode.EUR, Valutakode.NOK, BigDecimal("11.80"))),
+                        ),
+                    ),
+                ),
+                GrunnlagDto(
+                    type = Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_BEREGNEDE_TOTALBIDRAG,
+                    referanse = "delberegning_totalbidrag",
+                    innhold =
+                    POJONode(
+                        DelberegningBidragspliktigesBeregnedeTotalbidrag(
+                            periode = periode,
+                            bidragspliktigesBeregnedeTotalbidrag = BigDecimal(2000),
+                            beregnetBidragPerBarnListe =
+                            listOf(
+                                beregnetBidrag("person_1", "valutakurs_eur_1"),
+                                beregnetBidrag("person_2", "valutakurs_eur_2"),
+                            ),
+                        ),
+                    ),
+                    grunnlagsreferanseListe = listOf("valutakurs_eur_1", "valutakurs_eur_2"),
+                ),
+                GrunnlagDto(
+                    type = Grunnlagstype.SLUTTBEREGNING_SÆRBIDRAG,
+                    referanse = "sluttberegning",
+                    innhold = POJONode(emptyMap<String, Any>()),
+                    grunnlagsreferanseListe = listOf("delberegning_totalbidrag"),
+                ),
+            )
+
+        val resultat = grunnlagListe.finnDelberegningBPsBeregnedeTotalbidrag(listOf("sluttberegning"))!!
+
+        assertSoftly(resultat.beregnetBidragPerBarnListe) {
+            shouldHaveSize(2)
+            find { it.personidentBarn == barn1Ident }!!.valutakurs shouldBe BigDecimal("11.45")
+            find { it.personidentBarn == barn2Ident }!!.valutakurs shouldBe BigDecimal("11.80")
+        }
     }
 }
