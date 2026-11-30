@@ -3,6 +3,7 @@ package no.nav.bidrag.sak.service
 import no.nav.bidrag.commons.security.utils.TokenUtils
 import no.nav.bidrag.commons.unleash.DefaultUnleashContextProvider
 import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.builder
 import no.nav.bidrag.commons.util.sanitizeForLog
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.behandling.Behandlingstatus
@@ -13,6 +14,7 @@ import no.nav.bidrag.domene.enums.rolle.SøktAvType
 import no.nav.bidrag.domene.enums.sak.Arbeidsfordeling
 import no.nav.bidrag.domene.enums.sak.Fogdårsak
 import no.nav.bidrag.domene.enums.sak.Tilgangstype
+import no.nav.bidrag.domene.ident.KanoniskPersonidentitet
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.organisasjon.Enhetsnummer
 import no.nav.bidrag.domene.sak.Saksnummer
@@ -145,13 +147,13 @@ class BidragSakService(
     }
 
     fun finnSakerFor(fodselsnummer: Personident): List<BidragssakDto> {
-        val alleIdenter = identConsumer.hentAlleIdenter(fodselsnummer.verdi) ?: listOf(fodselsnummer.verdi)
+        val identitet = KanoniskPersonidentitet.builder(identConsumer).ident(fodselsnummer).build()
         return bidragssakRepository
-            .findByRoller(alleIdenter)
+            .findByRoller(identitet.alle.map { it.verdi })
             .filter {
                 DefaultUnleashContextProvider.updateSaksnummer(it.saksnummer)
                 !it.erAvsluttet() || UnleashFeatures.TILGANG_TIL_AVSLUTTET_SAK.isEnabled
-            }.map { it.tilBidragSakDto(begrensetTilgang(Saksnummer(it.saksnummer)), fodselsnummer, alleIdenter = alleIdenter) }
+            }.map { it.tilBidragSakDto(begrensetTilgang(Saksnummer(it.saksnummer)), fodselsnummer, identitet = identitet) }
     }
 
     fun nySak(nySakCommandDto: NySakCommandDto): NySakResponseDto {

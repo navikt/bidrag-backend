@@ -14,6 +14,7 @@ import no.nav.bidrag.domene.enums.sak.Arbeidsfordeling
 import no.nav.bidrag.domene.enums.sak.Bidragssakstatus
 import no.nav.bidrag.domene.enums.sak.Konvensjon
 import no.nav.bidrag.domene.enums.sak.Sakskategori
+import no.nav.bidrag.domene.ident.KanoniskPersonidentitet
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.land.Landkode
 import no.nav.bidrag.domene.organisasjon.Enhetsnummer
@@ -84,11 +85,11 @@ open class Bidragssak(
         begrensetTilgang: Boolean,
         fødselsnummer: Personident? = null,
         visRollehistorikk: Boolean = false,
-        alleIdenter: Collection<String> = emptyList(),
+        identitet: KanoniskPersonidentitet? = null,
     ): BidragssakDto {
         val filtrerteRoller =
             if (begrensetTilgang) {
-                roller.filter { it.fødselsnummer == fødselsnummer?.verdi || it.fødselsnummer in alleIdenter }
+                roller.filter { it.fødselsnummer == fødselsnummer?.verdi || it.fødselsnummer?.let { fnr -> identitet?.contains(fnr) } == true }
             } else {
                 roller
             }

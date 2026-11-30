@@ -41,6 +41,8 @@ import no.nav.bidrag.sak.repository.RolleRepository
 import no.nav.bidrag.sak.repository.VedtakOverføringRepository
 import no.nav.bidrag.sak.util.FnrGenerator
 import no.nav.bidrag.sak.validering.BidragssakValidator
+import no.nav.bidrag.transport.person.Identgruppe
+import no.nav.bidrag.transport.person.PersonidentDto
 import no.nav.bidrag.transport.sak.OppdaterRollerISakRequest
 import no.nav.bidrag.transport.sak.OpprettMidlertidligTilgangRequest
 import no.nav.bidrag.transport.sak.OpprettSakRequest
@@ -87,6 +89,7 @@ internal class BidragSakServiceTest {
         saveSakSlot = slot()
         every { bidragssakRepositoryMock.save(capture(saveSakSlot)) }.answers { saveSakSlot.captured }
         every { identConsumer.hentAlleIdenter(any()) }.answers { listOf(firstArg()) }
+        every { identConsumer.hentPersonidenter(any()) }.answers { listOf(PersonidentDto(firstArg(), false, Identgruppe.FOLKEREGISTERIDENT)) }
         every { rolleService.brukGjeldendeIdent(any()) } answers { firstArg() }
         every { identConsumer.hentPersonInformasjon(any()) } returns null
         every { identConsumer.hentGjeldendeIdent(any()) } answers { firstArg() }
@@ -540,7 +543,11 @@ internal class BidragSakServiceTest {
             val nyIdent = FnrGenerator.generer()
             val sak = Bidragssak(saksnummer = "2600001", eierfogd = "1234")
             sak.roller.add(Rolle(fødselsnummer = tidligereIdent, rolleType = Rolletype.BIDRAGSPLIKTIG, bidragssak = sak))
-            every { identConsumer.hentAlleIdenter(nyIdent) } returns listOf(nyIdent, tidligereIdent)
+            every { identConsumer.hentPersonidenter(nyIdent) } returns
+                listOf(
+                    PersonidentDto(nyIdent, false, Identgruppe.FOLKEREGISTERIDENT),
+                    PersonidentDto(tidligereIdent, true, Identgruppe.FOLKEREGISTERIDENT),
+                )
             every { bidragssakRepositoryMock.findByRoller(listOf(nyIdent, tidligereIdent)) } returns listOf(sak)
             every { tilgangClientMock.harTilgangSaksnummer(Saksnummer("2600001")) } returns false
 

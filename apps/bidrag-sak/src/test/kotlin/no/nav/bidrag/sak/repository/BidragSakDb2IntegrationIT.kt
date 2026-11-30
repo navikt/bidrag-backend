@@ -18,6 +18,8 @@ import no.nav.bidrag.sak.domain.Bidragssak
 import no.nav.bidrag.sak.domain.Rolle
 import no.nav.bidrag.sak.domain.Tilgang
 import no.nav.bidrag.sak.service.BidragSakService
+import no.nav.bidrag.transport.person.Identgruppe
+import no.nav.bidrag.transport.person.PersonidentDto
 import no.nav.bidrag.transport.sak.BidragssakDto
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -39,6 +41,7 @@ internal class BidragSakDb2IntegrationIT : SpringTestRunner() {
     @BeforeEach
     fun setUp() {
         every { identConsumer.hentAlleIdenter(any()) }.answers { listOf(firstArg()) }
+        every { identConsumer.hentPersonidenter(any()) }.answers { listOf(PersonidentDto(firstArg(), false, Identgruppe.FOLKEREGISTERIDENT)) }
         val bidragssak = Bidragssak(saksnummer = saksnummer.verdi, eierfogd = "1701")
         val rolle = Rolle(fødselsnummer = fodselsnummer.verdi, rolleType = Rolletype.BIDRAGSMOTTAKER, bidragssak = bidragssak)
         bidragssak.roller.add(rolle)
