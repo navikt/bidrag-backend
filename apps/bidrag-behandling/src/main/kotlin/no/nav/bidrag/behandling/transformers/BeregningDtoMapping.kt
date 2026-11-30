@@ -1291,17 +1291,28 @@ fun List<GrunnlagDto>.finnDelberegningBPsBeregnedeTotalbidrag(
         finnGrunnlagSomErReferertAv(Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_BEREGNEDE_TOTALBIDRAG, sluttberegning)
             .firstOrNull() ?: return null
     val delberegningObjekt = delberegning.innholdTilObjekt<DelberegningBidragspliktigesBeregnedeTotalbidrag>()
-    val valutakurs =
-        finnGrunnlagSomErReferertAv(Grunnlagstype.VALUTAKURS_GRUNNLAG, delberegning).firstOrNull()
-    val valutaGrunnlag = valutakurs?.innholdTilObjekt<ValutakursGrunnlag>()?.valutakursListe
+    val valutakursGrunnlag =
+        finnGrunnlagSomErReferertAv(Grunnlagstype.VALUTAKURS_GRUNNLAG, delberegning)
+            .associateBy { it.referanse }
     return DelberegningBidragspliktigesBeregnedeTotalbidragDto(
         bidragspliktigesBeregnedeTotalbidrag = delberegningObjekt.bidragspliktigesBeregnedeTotalbidrag,
         periode = delberegningObjekt.periode,
         beregnetBidragPerBarnListe =
         delberegningObjekt.beregnetBidragPerBarnListe.map {
+            val valutakurs =
+                if (it.valutakode == Valutakode.NOK) {
+                    null
+                } else {
+                    it.valutakursGrunnlagsreferanse
+                        ?.let { referanse -> valutakursGrunnlag[referanse] }
+                        ?.innholdTilObjekt<ValutakursGrunnlag>()
+                        ?.valutakursListe
+                        ?.find { v -> v.valutakode1 == it.valutakode && v.valutakode2 == Valutakode.NOK }
+                        ?.valutakurs
+                }
             DelberegningBidragspliktigesBeregnedeTotalbidragDto.BeregnetBidragPerBarnDto(
                 beregnetBidragPerBarn = it,
-                valutakurs = valutaGrunnlag?.find { v -> v.valutakode1 == it.valutakode }?.valutakurs,
+                valutakurs = valutakurs,
                 personidentBarn = hentPersonMedReferanse(it.gjelderBarn)?.personIdent!!,
             )
         },
