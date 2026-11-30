@@ -1,7 +1,7 @@
 ---
 name: Kotlin Testing
 description: "Kotlin-spesifikke testmønstre for bidrag-backend: Kotest-matchers, Spring Kafka-testing, Testcontainers og MockOAuth2Server."
-applyTo: "**/*.test.{kt,kts}"
+applyTo: "**/src/test/**/*.kt"
 ---
 
 # Kotlin-testing (Kotest & JUnit 5)
@@ -13,8 +13,8 @@ Kotlin-spesifikke testmønstre for `bidrag-backend`: Kotest-matchers, MockK, Spr
 ```kotlin
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
-import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Test
 
 class ServiceTest {
     companion object {
@@ -26,14 +26,14 @@ class ServiceTest {
     }
 
     @Test
-    fun `should process event correctly`() {
-        // Arrange
+    fun `skal behandle hendelse korrekt`() {
+        // Given
         val input = createTestInput()
 
-        // Act
+        // When
         val result = service.process(input)
 
-        // Assert
+        // Then
         result shouldBe expectedResult
         result.status shouldBe "completed"
     }
@@ -94,14 +94,18 @@ class EventHandlerTest {
     private lateinit var kafkaTemplate: KafkaTemplate<String, String>
 
     @Test
-    fun `should publish event after processing`() {
+    fun `skal publisere hendelse etter behandling`() {
+        // Given
         kafkaTemplate.send("mitt-topic", "key", testMessage)
 
         val consumerProps = KafkaTestUtils.consumerProps("test-group", "true", embeddedKafka)
         val consumer = DefaultKafkaConsumerFactory<String, String>(consumerProps).createConsumer()
         embeddedKafka.consumeFromAnEmbeddedTopic(consumer, "mitt-topic")
 
+        // When
         val record = KafkaTestUtils.getSingleRecord(consumer, "mitt-topic")
+
+        // Then
         record.value() shouldBe expectedPayload
     }
 }
@@ -110,15 +114,15 @@ class EventHandlerTest {
 ## Testing med Testcontainers
 
 ```kotlin
-import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
+import org.testcontainers.postgresql.PostgreSQLContainer
 
 @Testcontainers
 class RepositoryTest {
     companion object {
         @Container
-        val postgres = PostgreSQLContainer<Nothing>("postgres:15").apply {
+        val postgres = PostgreSQLContainer("postgres:15").apply {
             withDatabaseName("testdb")
         }
     }
@@ -144,51 +148,65 @@ class RepositoryTest {
     }
 
     @Test
-    fun `should save and retrieve entity`() {
+    fun `skal lagre og hente entitet`() {
+        // Given
         val entity = Entity(name = "test")
-        val id = repository.save(entity)
 
+        // When
+        val id = repository.save(entity)
         val retrieved = repository.findById(id)
 
+        // Then
         retrieved shouldNotBe null
         retrieved?.name shouldBe "test"
     }
 }
 ```
 
-> Merk: Enkelte apper i dette repoet (f.eks. de som kobler mot Bisys/DB2) låser `testcontainers.version` til 1.x lokalt i sin `pom.xml` fordi root-BOM-en sin 2.x-versjon mangler DB2-modulen. Sjekk appens egen `pom.xml` før du antar hvilken Testcontainers-API du kan bruke.
+> Merk: Enkelte apper i dette repoet (f.eks. de som kobler mot Bisys/DB2) låser `testcontainers.version` til 1.x lokalt i sin `pom.xml` fordi root-BOM-en sin 2.x-versjon mangler DB2-modulen. På 1.x er pakken `org.testcontainers.containers.PostgreSQLContainer`. Sjekk appens egen `pom.xml` før du antar hvilken Testcontainers-API du kan bruke.
 
 ## Testing av autentisering (MockOAuth2Server)
 
 ```kotlin
 import no.nav.security.mock.oauth2.MockOAuth2Server
+import no.nav.security.token.support.spring.test.EnableMockOAuth2Server
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.web.client.TestRestTemplate
+import org.springframework.http.HttpEntity
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
 
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@EnableMockOAuth2Server
 class AuthenticationTest {
-    private val mockOAuth2Server = MockOAuth2Server()
+    @Autowired
+    private lateinit var mockOAuth2Server: MockOAuth2Server
 
-    @BeforeEach
-    fun setup() {
-        mockOAuth2Server.start()
-    }
-
-    @AfterEach
-    fun tearDown() {
-        mockOAuth2Server.shutdown()
-    }
+    @Autowired
+    private lateinit var restTemplate: TestRestTemplate
 
     @Test
-    fun `should authenticate with valid token`() {
+    fun `skal autentisere med gyldig token`() {
+        // Given
         val token = mockOAuth2Server.issueToken(
             issuerId = "azuread",
             subject = "test-user",
-            claims = mapOf("preferred_username" to "test@nav.no")
+            claims = mapOf("preferred_username" to "test@nav.no"),
+        )
+        val headers = HttpHeaders().apply { setBearerAuth(token.serialize()) }
+
+        // When
+        val response = restTemplate.exchange(
+            "/api/protected",
+            HttpMethod.GET,
+            HttpEntity<Void>(headers),
+            String::class.java,
         )
 
-        val response = client.get("/api/protected") {
-            bearerAuth(token.serialize())
-        }
-
-        response.status shouldBe HttpStatusCode.OK
+        // Then
+        response.statusCode shouldBe HttpStatus.OK
     }
 }
 ```

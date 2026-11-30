@@ -2,10 +2,18 @@
 
 Copilot code review also reads `AGENTS.md`. It contains the shared rules for conventions, periods and amounts, security, performance and testing. This file only adds what is specific to review.
 
-## Language
+## How to write comments
 
-- Write all review comments in Norwegian bokmål.
-- Keep code, identifiers, annotations and error messages from the code unchanged.
+- Write in clear, concise Norwegian bokmål. Keep code, identifiers, annotations and error messages unchanged.
+- State **what** is wrong, **why** it matters (give a concrete failure scenario or input example), and **how** to fix it.
+- Include a short code suggestion or `suggestion` block whenever the fix is concrete.
+- Reference exact `path:line` when pointing to related code outside the commented line (e.g. callers, contracts, or other occurrences of the same issue).
+- Avoid vague comments ("bør forbedres", "vurder å refaktorere") without a concrete reason and alternative.
+
+Example:
+
+> `vedtaksperiode.til` er eksklusiv, så `til.atEndOfMonth()` gir én måned for mye (f.eks. gir `til = 2025-04` sluttdato `2025-04-30` i stedet for `2025-03-31`).
+> Bruk `vedtaksperiode.til?.minusMonths(1)?.atEndOfMonth()`. Samme mønster finnes i `AnnenMapper.kt:84`.
 
 ## What to look for, in priority order
 
@@ -13,56 +21,30 @@ The bugs that matter most here change what people pay or receive, or expose pers
 
 ### 1. Critical
 
-- **Personal data leaks:** fnr, aktørId, names or addresses in regular logs, exception messages, error responses or validation messages (`${validatedValue}`). Personal data may only go to `secureLogger`.
-- **Missing access control:** a new or changed endpoint without `@Protected`/`@ProtectedWithClaims`, `@Unprotected` without justification, or person or case data returned without a tilgangskontroll check.
-- **Wrong periods or amounts:** inclusive and exclusive `til`/`tom` mixed up, `til = null` not handled, `BigDecimal` compared with `==`, or rounding without an explicit `RoundingMode`.
-- **Secrets:** hardcoded tokens, passwords or keys, or a committed `.env` file.
-- **Data loss:** a change to a Flyway migration that has already run, a destructive migration, or a bulk `UPDATE`/`DELETE` without a guard.
-- **Breaking contracts:** changes to REST or Kafka DTOs in `bidrag-transport`/`bidrag-domene` that the consumers aren't ready for.
-- **Kafka:** a consumer that swallows errors or isn't idempotent when the same message arrives twice.
+- **Personal data leaks:** PII (fnr, aktørId, names, addresses) outside `secureLogger`, including exception messages, error responses, or `${validatedValue}` in validation messages.
+- **Missing access control:** missing `@Protected`/`@ProtectedWithClaims`, unjustified `@Unprotected`, or missing tilgangskontroll check on person/case data.
+- **Wrong periods or amounts:** inclusive/exclusive `til`/`tom` mix-up, unhandled `til = null`, `BigDecimal` compared with `==`, or missing `RoundingMode`.
+- **Secrets:** hardcoded credentials or committed `.env` files.
+- **Data loss:** edited Flyway migration that has already run, destructive migration, or unguarded bulk `UPDATE`/`DELETE`.
+- **Breaking contracts:** backward-incompatible REST or Kafka DTO changes in `bidrag-transport`/`bidrag-domene`.
+- **Kafka:** swallowed errors or non-idempotent consumers.
 
 ### 2. Important
 
-- **Performance:** N+1 queries, queries without a limit on large tables, remote calls inside `@Transactional`, and self-invocation of `@Transactional`/`@Cacheable`/`@Retryable`.
-- **Tests:** new logic or a bug fix without a test, deleted assertions, or `@Disabled`/`skipTests` without a reason.
-- **Error handling:** a `catch` that swallows the error, or a background job that loses the error.
-- **Integrations:** new external clients, changes to a Kafka topic or serialization, or changes to retry and circuit breaker settings.
-- **Architecture:** business logic in a controller or repository, or code that departs from the app's existing patterns.
-- **Scope:** renames, refactoring or reformatting that has nothing to do with the PR's stated goal.
+- **Performance:** N+1 queries, unbounded queries on large tables, remote calls inside `@Transactional`, or self-invocation of `@Transactional`/`@Cacheable`/`@Retryable`.
+- **Tests:** new logic or bug fix without tests, deleted assertions, or `@Disabled`/`skipTests` without a reason.
+- **Error handling:** swallowed exceptions or background jobs that drop failures.
+- **Integrations:** new external clients, Kafka topic/serialization changes, or retry/circuit-breaker changes.
+- **Architecture:** business logic in controllers/repositories, or divergence from the app's existing patterns.
+- **Scope:** unrelated renames, refactoring, or reformatting outside the PR's goal.
 
 ### 3. Suggestion
 
 - Only suggest readability or naming changes when they make the code clearly easier to understand or test. Show the rewritten code.
 
-```kotlin
-// Before
-if (periode.fom != null && periode.til != null && periode.fom.isBefore(periode.til) && beløp > BigDecimal.ZERO) {
-    lagrePeriode(periode, beløp)
-} else {
-    throw IllegalArgumentException("Ugyldig periode")
-}
-
-// After: the validation gets a name and can be tested on its own
-fun Periode.erGyldig(): Boolean = fom != null && til != null && fom.isBefore(til)
-
-require(periode.erGyldig() && beløp > BigDecimal.ZERO) { "Ugyldig periode" }
-lagrePeriode(periode, beløp)
-```
-
 ## Security fixes (CodeQL)
 
-- A boolean `require()`/`check()` with `.matches()`, or a denylist such as `!contains("..")`, is not a sanitizer. CodeQL keeps tracking the original value. Expect a new value derived from the validation.
-- Flag fixes that tighten validation just enough to silence the alert without dealing with the untrusted input.
-
-```kotlin
-// ❌ CodeQL still treats `filnavn` as tainted
-require(filnavn.matches(GYLDIG_FILNAVN))
-lesFil(filnavn)
-
-// ✅ The validated value is a new value
-val gyldigFilnavn = GYLDIG_FILNAVN.matchEntire(filnavn)?.value ?: ugyldigForespørsel("Ugyldig filnavn")
-lesFil(gyldigFilnavn)
-```
+- Flag fixes that only add a boolean `require()`/`check()` or denylist without deriving a sanitized value (see `AGENTS.md`), or that silence an alert without addressing the untrusted input.
 
 ## Infrastructure
 
