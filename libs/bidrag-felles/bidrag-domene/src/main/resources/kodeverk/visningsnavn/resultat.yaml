@@ -171,7 +171,8 @@ INNVILGET_VEDTAK:
 
 SKJØNN_UTLANDET:
   intern: "Skjønn utlandet"
-
+UTENLANDSK_AVGJØRELSE:
+  intern: "Utenlandsk avgjørelse"
 LAVERE_ENN_INNTEKTSEVNE_BEGGE_PARTER:
   intern: "Lavere enn inntektsevne begge parter"
 LAVERE_ENN_INNTEKTSEVNE_BIDRAGSPLIKTIG:
@@ -189,9 +190,9 @@ INNTIL_1_ÅR_TILBAKE:
 MAKS_25_PROSENT_AV_INNTEKT:
   intern: "Maks 25 prosent av inntekt"
 MANGLER_BIDRAGSEVNE:
-    intern: "Mangler bidragsevne"
+  intern: "Mangler bidragsevne"
 INGEN_BIDRAGSEVNE:
-    intern: "Ingen bidragsevne"
+  intern: "Ingen bidragsevne"
 KOSTNADSBEREGNET_BIDRAG:
   intern: "Kostnadsberegnet bidrag"
 
@@ -223,3 +224,5 @@ UTENLANDSK_AVGJORELSE:
   intern: "Utenlandsk avgjørelse"
 VEDTAK_INNKREVING_AV_SÆRBIDRAG:
   intern: "Vedtak innkreving av særbidrag"
+AVSLAG_18_ÅR:
+  intern: "Avslag 18 år"
