@@ -106,4 +106,25 @@ class KanoniskPersonidentitetBuilderTest {
         identiteter.getValue(dnr).alle shouldBe setOf(dnr)
         identiteter.getValue(annenPerson).alle shouldBe setOf(annenPerson)
     }
+
+    @Test
+    fun `skal kjenne igjen alle identene til personen i sjekken for samme person`() {
+        every { identConsumer.hentPersonidenter(dnr.verdi) } returns identerTilPersonen
+
+        val erSammePerson = identConsumer.sammePersonSom(dnr.verdi)
+
+        erSammePerson(fnr.verdi) shouldBe true
+        erSammePerson(npid.verdi) shouldBe true
+        erSammePerson(annenPerson.verdi) shouldBe false
+        erSammePerson(null) shouldBe false
+    }
+
+    @Test
+    fun `skal sammenligne direkte når identen ikke er en personident`() {
+        val erSammeSamhandler = identConsumer.sammePersonSom("80000345435")
+
+        erSammeSamhandler("80000345435") shouldBe true
+        erSammeSamhandler(fnr.verdi) shouldBe false
+        identConsumer.sammePersonSom(null)(fnr.verdi) shouldBe false
+    }
 }

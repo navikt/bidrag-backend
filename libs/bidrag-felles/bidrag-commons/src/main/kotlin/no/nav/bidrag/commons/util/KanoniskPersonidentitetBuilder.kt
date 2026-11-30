@@ -1,6 +1,7 @@
 package no.nav.bidrag.commons.util
 
 import io.github.oshai.kotlinlogging.KotlinLogging
+import no.nav.bidrag.domene.ident.Ident
 import no.nav.bidrag.domene.ident.KanoniskPersonidentitet
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.transport.person.Identgruppe
@@ -14,6 +15,18 @@ private val LOGGER = KotlinLogging.logger {}
  * Eksempel: `KanoniskPersonidentitet.builder(identConsumer).ident(ident).build()`.
  */
 fun KanoniskPersonidentitet.Companion.builder(identConsumer: IdentConsumer): KanoniskPersonidentitetBuilder = KanoniskPersonidentitetBuilder(identConsumer)
+
+/**
+ * Lager en sjekk som er sann for alle identene til personen med [ident], uansett hvilken ident som er lagret.
+ * Identer som ikke er personidenter (for eksempel samhandler-ID eller organisasjonsnummer), sammenlignes direkte.
+ * Kaster [KanoniskPersonidentitetException] som builderen.
+ */
+fun IdentConsumer.sammePersonSom(ident: String?): (String?) -> Boolean {
+    if (ident.isNullOrEmpty()) return { false }
+    if (!Ident(ident).erPersonIdent()) return { it == ident }
+    val identitet = KanoniskPersonidentitet.builder(this).ident(ident).build()
+    return { annenIdent -> !annenIdent.isNullOrEmpty() && annenIdent in identitet }
+}
 
 /**
  * Kaster [KanoniskPersonidentitetException] når bidrag-person feiler eller PDL ikke kjenner identen.
