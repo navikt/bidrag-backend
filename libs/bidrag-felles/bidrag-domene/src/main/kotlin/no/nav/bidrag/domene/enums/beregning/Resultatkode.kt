@@ -407,7 +407,10 @@ enum class Resultatkode(
     STADSFESTELSE(listOf(BisysResultatkode("SF"))),
     UTENLANDSK_AVGJORELSE(listOf(BisysResultatkode("UA"))),
     VEDTAK_INNKREVING_AV_SÆRBIDRAG(listOf(BisysResultatkode("VS1"))),
-    AVSLAG_18_ÅR(listOf(BisysResultatkode("X18"))),
+    AVSLAG_18_ÅR(
+        listOf(BisysResultatkode("X18", BisysResultatkodeType.AVSLAG)),
+        ResultatkodeType.AVSLAG,
+    ),
     AVVIST(
         listOf(BisysResultatkode("AV")),
         ResultatkodeType.DIREKTE_AVSLAG,
