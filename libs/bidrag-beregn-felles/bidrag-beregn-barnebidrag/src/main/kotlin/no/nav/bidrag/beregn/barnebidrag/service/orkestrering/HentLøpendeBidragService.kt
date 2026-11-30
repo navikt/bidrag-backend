@@ -157,7 +157,7 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
         }
     }
 
-    // Henter beregninger for manuelle vedtak og grupperer dem per stønad. Vedtak fattet i bidrag-behandling hentes fra bidrag-vedtak,
+    // Henter beregninger for manuelle vedtak og grupperer dem per vedtak. Vedtak fattet i bidrag-behandling hentes fra bidrag-vedtak,
     // øvrige vedtak hentes fra BBM.
     private fun List<VedtakForStønad>.hentBeregningerPerVedtak(): Map<Int, List<BidragBeregningResponsDto.BidragBeregning>> {
         val (vedtakFraBehandling, vedtakFraBBM) = partition { vedtak ->

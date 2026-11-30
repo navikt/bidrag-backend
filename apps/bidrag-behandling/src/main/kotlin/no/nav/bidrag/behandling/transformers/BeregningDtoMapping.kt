@@ -2249,7 +2249,7 @@ fun List<GrunnlagDto>.mapTilBeregnetBidragDto(
                 bruttoBidragEtterBarnetilleggBM = løpendeBidrag.bruttoBidragEtterBarnetilleggBM,
                 bruttoBidragEtterBarnetilleggBP = løpendeBidrag.bruttoBidragEtterBarnetilleggBP,
                 erVedtakKildeBBM = løpendeBidrag.erVedtakKildeBBM,
-                beregnetBeløp = løpendeBidrag.beregnetBeløp,
+                beregnetBeløp = løpendeBidrag.beregnetBeløp.multiply(valutakursNOKTilValuta ?: BigDecimal.ONE),
                 valutakode = løpendeBidrag.valutakode,
                 valutakurs = valutakursNOKTilValuta ?: BigDecimal.ONE,
                 reduksjonUnderholdskostnad = it.innhold.reduksjonUnderholdskostnad,
