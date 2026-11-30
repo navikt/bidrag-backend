@@ -14,6 +14,8 @@ import no.nav.bidrag.behandling.dto.v1.beregning.`ResultatUtførBidragsberegning
 import no.nav.bidrag.behandling.dto.v1.beregning.UgyldigBeregningDto
 import no.nav.bidrag.behandling.dto.v1.beregning.opprettBegrunnelse
 import no.nav.bidrag.behandling.dto.v1.beregning.tilBeregningFeilmelding
+import no.nav.bidrag.behandling.transformers.beregning.FEILMELDING_SELVFORSØRGET_BARN_SÆRBIDRAG
+import no.nav.bidrag.behandling.transformers.beregning.kastManglerBegrunnelseRimeligÅInnvilge
 import no.nav.bidrag.behandling.transformers.beregning.sperrSærbidragNårBarnetErSelvforsørgetIfUnleashToggleIsOn
 import no.nav.bidrag.behandling.transformers.beregning.validerBegrunnelseRimeligÅInnvilge
 import no.nav.bidrag.behandling.transformers.beregning.validerForSærbidrag
@@ -61,6 +63,7 @@ import no.nav.bidrag.beregn.core.exception.UgyldigInputException
 import no.nav.bidrag.beregn.core.service.mapper.CoreMapper
 import no.nav.bidrag.beregn.forskudd.BeregnForskuddApi
 import no.nav.bidrag.beregn.særbidrag.BeregnSærbidragApi
+import no.nav.bidrag.beregn.særbidrag.ManglerVurderingAvRimeligÅInnvilgeException
 import no.nav.bidrag.beregn.særbidrag.core.bidragsevne.beregning.BidragsevneBeregning
 import no.nav.bidrag.beregn.særbidrag.core.bidragsevne.bo.AntallBarnIHusstand
 import no.nav.bidrag.beregn.særbidrag.core.bidragsevne.bo.BostatusVoksneIHusstand
@@ -188,6 +191,13 @@ class BeregningService(
                             sperrSærbidragNårBarnetErSelvforsørgetIfUnleashToggleIsOn(resultat)
                             resultat
                         }
+                } catch (e: ManglerVurderingAvRimeligÅInnvilgeException) {
+                    // Saksbehandler har ikke vurdert om det er rimelig å innvilge særbidrag. Gir samme svar som når begrunnelsen
+                    // mangler, eller den tekniske feilen når toggle for sperren er på.
+                    if (UnleashFeatures.SPERR_SELVFORSØRGET_BARN_SÆRBIDRAG.isEnabled) {
+                        throw HttpClientErrorException(HttpStatus.BAD_REQUEST, FEILMELDING_SELVFORSØRGET_BARN_SÆRBIDRAG)
+                    }
+                    behandling.kastManglerBegrunnelseRimeligÅInnvilge()
                 } catch (e: Exception) {
                     LOGGER.warn(e) { "Det skjedde en feil ved beregning av særbidrag: ${e.message}" }
                     throw HttpClientErrorException(HttpStatus.BAD_REQUEST, e.message!!)

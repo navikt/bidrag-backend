@@ -5,6 +5,7 @@ import no.nav.bidrag.beregn.core.dto.SjablonResultatGrunnlagCore
 import no.nav.bidrag.beregn.core.exception.UgyldigInputException
 import no.nav.bidrag.beregn.core.mapping.mapTilGrunnlag
 import no.nav.bidrag.beregn.core.service.BeregnService
+import no.nav.bidrag.beregn.særbidrag.ManglerVurderingAvRimeligÅInnvilgeException
 import no.nav.bidrag.beregn.særbidrag.core.bidragsevne.BidragsevneCore
 import no.nav.bidrag.beregn.særbidrag.core.bidragsevne.dto.BeregnBidragsevneGrunnlagCore
 import no.nav.bidrag.beregn.særbidrag.core.bidragsevne.dto.BeregnBidragsevneResultatCore
@@ -220,6 +221,13 @@ internal class BeregnSærbidragService(
             )
 
         val bpAndelSærbidragResultatFraCore = beregnBPAndelSærbidrag(bpAndelSærbidragGrunnlagTilCore)
+
+        // Når barnets inntekt er lik eller høyere enn 100 ganger forskuddssats, må saksbehandler ha vurdert om det er rimelig å innvilge
+        // særbidrag
+        val barnetErSelvforsørget = bpAndelSærbidragResultatFraCore.resultatPeriodeListe.any { it.resultat.barnetErSelvforsørget }
+        if (barnetErSelvforsørget && beregnGrunnlag.grunnlagListe.none { it.type == Grunnlagstype.SÆRBIDRAG_RIMELIG_Å_INNVILGE }) {
+            throw ManglerVurderingAvRimeligÅInnvilgeException()
+        }
 
         grunnlagReferanseListe.addAll(
             lagGrunnlagslisteBpAndelSærbidrag(

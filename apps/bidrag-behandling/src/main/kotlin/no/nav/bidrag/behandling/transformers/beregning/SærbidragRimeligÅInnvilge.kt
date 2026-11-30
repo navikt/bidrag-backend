@@ -44,7 +44,11 @@ fun String?.manglerSynligTekst(): Boolean = this == null ||
  */
 fun Behandling.validerBegrunnelseRimeligÅInnvilge(resultat: BeregnetSærbidragResultat) {
     if (!resultat.barnetsInntektErOverGrensenForSelvforsørget() || !utgift?.rimeligÅInnvilgeBegrunnelse.manglerSynligTekst()) return
+    kastManglerBegrunnelseRimeligÅInnvilge()
+}
 
+/** Gir valideringsfeilen for manglende begrunnelse av vurderingen av om det er rimelig å innvilge særbidrag. */
+fun Behandling.kastManglerBegrunnelseRimeligÅInnvilge(): Nothing {
     val feil = BeregningValideringsfeil(særbidragRimeligÅInnvilge = SærbidragRimeligÅInnvilgeValideringsfeil(manglerBegrunnelse = true))
     secureLogger.warn {
         "Feil ved validering av behandling $id for beregning av særbidrag: " + commonObjectmapper.writeValueAsString(feil)

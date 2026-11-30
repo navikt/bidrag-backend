@@ -1,6 +1,7 @@
 package no.nav.bidrag.beregn.særbidrag.api
 
 import com.fasterxml.jackson.databind.node.POJONode
+import no.nav.bidrag.beregn.særbidrag.ManglerVurderingAvRimeligÅInnvilgeException
 import no.nav.bidrag.beregn.særbidrag.service.BeregnSærbidragService
 import no.nav.bidrag.beregn.særbidrag.testdata.SjablonApiStub
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.Assertions.assertAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import java.math.BigDecimal
 import java.nio.file.Files
 import java.nio.file.Paths
@@ -88,16 +90,24 @@ internal class BeregnSærbidragRimeligÅInnvilgeTest {
     }
 
     @Test
-    @DisplayName("barnets inntekt er lik 100 ganger forskuddssats - barnet er selvforsørget uten vurdering")
-    fun skalGiAvslagNårBarnetsInntektErLikGrensenUtenVurdering() {
+    @DisplayName("barnets inntekt er lik 100 ganger forskuddssats og vurderingen mangler - beregningen feiler")
+    fun skalFeileNårBarnetsInntektErLikGrensenUtenVurdering() {
         val grense = forskuddssats().multiply(BigDecimal.valueOf(100))
 
-        val resultat = beregnSærbidragService.beregn(lesFilOgByggRequest(rimeligÅInnvilge = null, barnetsInntekt = grense), Vedtakstype.FASTSETTELSE)
+        assertThrows<ManglerVurderingAvRimeligÅInnvilgeException> {
+            beregnSærbidragService.beregn(lesFilOgByggRequest(rimeligÅInnvilge = null, barnetsInntekt = grense), Vedtakstype.FASTSETTELSE)
+        }
+    }
 
-        assertAll(
-            { assertThat(resultat.beregnetSærbidragPeriodeListe[0].resultat.resultatkode).isEqualTo(Resultatkode.BARNET_ER_SELVFORSØRGET) },
-            { assertThat(bpsAndel(resultat).innhold.barnetErSelvforsørget).isTrue() },
-        )
+    @Test
+    @DisplayName("barnets inntekt er rett under 100 ganger forskuddssats og vurderingen mangler - beregningen feiler ikke")
+    fun skalIkkeFeileNårBarnetsInntektErUnderGrensenUtenVurdering() {
+        val underGrensen = forskuddssats().multiply(BigDecimal.valueOf(100)) - BigDecimal.ONE
+
+        val resultat =
+            beregnSærbidragService.beregn(lesFilOgByggRequest(rimeligÅInnvilge = null, barnetsInntekt = underGrensen), Vedtakstype.FASTSETTELSE)
+
+        assertThat(bpsAndel(resultat).innhold.barnetErSelvforsørget).isFalse()
     }
 
     @Test
@@ -136,7 +146,7 @@ internal class BeregnSærbidragRimeligÅInnvilgeTest {
     }
 
     private fun forskuddssats(): BigDecimal = beregnSærbidragService
-        .beregn(lesFilOgByggRequest(rimeligÅInnvilge = null), Vedtakstype.FASTSETTELSE)
+        .beregn(lesFilOgByggRequest(rimeligÅInnvilge = false), Vedtakstype.FASTSETTELSE)
         .grunnlagListe
         .filtrerOgKonverterBasertPåEgenReferanse<SjablonSjablontallPeriode>(Grunnlagstype.SJABLON_SJABLONTALL)
         .map { it.innhold }
