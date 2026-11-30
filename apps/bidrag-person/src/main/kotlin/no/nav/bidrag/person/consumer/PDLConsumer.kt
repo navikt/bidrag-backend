@@ -23,11 +23,14 @@ import no.nav.bidrag.person.query.ForelderBarnRelasjonQuery
 import no.nav.bidrag.person.query.ForelderBarnRelasjonResponse
 import no.nav.bidrag.person.query.GeografiskTilknytningResponse
 import no.nav.bidrag.person.query.GraphQuery
+import no.nav.bidrag.person.query.HentIdenterBulkQuery
+import no.nav.bidrag.person.query.HentIdenterBulkResponse
 import no.nav.bidrag.person.query.HentIdenterQuery
 import no.nav.bidrag.person.query.HentIdenterResponse
 import no.nav.bidrag.person.query.HentPersonBostedsadresseResponse
 import no.nav.bidrag.person.query.HusstandsmedlemmerQuery
 import no.nav.bidrag.person.query.HusstandsmedlemmerResponseData
+import no.nav.bidrag.person.query.Ident
 import no.nav.bidrag.person.query.NavnFødselsdatoDødsfallQuery
 import no.nav.bidrag.person.query.NavnFødselsdatoDødsfallResponse
 import no.nav.bidrag.person.query.Paging
@@ -178,6 +181,28 @@ class PDLConsumer(@param:Qualifier("pdl") restTemplate: HttpHeaderRestTemplate) 
     @Cacheable(cacheNames = ["personidenter"], cacheManager = "cacheManagerPdl")
     fun hentePersonidenter(ident: String, identgrupper: Set<Identgruppe>, inkludereHistoriske: Boolean): HentIdenterResponse = consumeQuery(HentIdenterQuery(ident, identgrupper, inkludereHistoriske))
 
+    /**
+     * Henter identene til flere personer. Deler forespørselen i kall på maks [PDL_MAKS_IDENTER_PER_BULKKALL] identer.
+     * Identer som PDL ikke kjenner, er ikke med i svaret. Andre feil fra PDL kastes som [PdlException].
+     */
+    @Retryable(value = [Exception::class], backoff = Backoff(delay = 500))
+    fun hentePersonidenterBulk(identer: Set<String>, identgrupper: Set<Identgruppe>, inkludereHistoriske: Boolean): Map<String, List<Ident>> = identer
+        .chunked(PDL_MAKS_IDENTER_PER_BULKKALL)
+        .flatMap { del ->
+            consumeQuery<HentIdenterBulkResponse>(HentIdenterBulkQuery(del.toSet(), identgrupper, inkludereHistoriske)).identerBulk
+        }.filter { resultat ->
+            when (resultat.code) {
+                "ok" -> true
+
+                "not_found" -> false
+
+                else -> {
+                    secureLogger.error { "Feil ved henting av identer i bulk fra PDL for ident ${resultat.ident.sanitizeForLog()}: ${resultat.code}" }
+                    throw PdlException("Feil ved henting av identer i bulk fra PDL: ${resultat.code}. Se secure logg for detaljer.", ReasonToHttpStatus(resultat.code).status)
+                }
+            }
+        }.associate { it.ident to it.identer.orEmpty() }
+
     private inline fun <reified T> feilsjekkOgLagMap(personBolkResponse: PersonBolkResponse<T>): Map<Personident, T> {
         val feil = personBolkResponse.personBolk.filter { it.code != "ok" }.associate { it.ident to it.code }
         if (feil.isNotEmpty()) {
@@ -220,3 +245,9 @@ class PDLConsumer(@param:Qualifier("pdl") restTemplate: HttpHeaderRestTemplate) 
 
     fun maskerFeil(feil: Map<String, String>): Map<String, String> = feil.mapKeys { entry -> entry.key.substring(0, 6) }
 }
+
+/**
+ * Maks antall identer i ett bulk-kall til PDL (for eksempel hentIdenterBolk).
+ * Se PDL-dokumentasjonen, avsnitt 4.9 (HentIdenterBolk). PDL kan øke grensen.
+ */
+const val PDL_MAKS_IDENTER_PER_BULKKALL = 1000

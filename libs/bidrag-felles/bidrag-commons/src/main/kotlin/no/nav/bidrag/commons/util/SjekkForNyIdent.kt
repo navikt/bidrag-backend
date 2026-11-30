@@ -5,6 +5,7 @@ import no.nav.bidrag.domene.ident.Ident
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.transport.person.Identgruppe
 import no.nav.bidrag.transport.person.PersonDto
+import no.nav.bidrag.transport.person.PersonidentDto
 import org.aspectj.lang.ProceedingJoinPoint
 import org.aspectj.lang.annotation.Around
 import org.aspectj.lang.annotation.Aspect
@@ -174,6 +175,20 @@ class IdentConsumer(
         }
         return listOf(ident)
     }
+
+    /**
+     * Henter folkeregisteridenter og NPID (inkludert historiske) med gruppe og historikk-flagg.
+     * Returnerer null når bidrag-person ikke finner personen. Andre feil kastes videre.
+     * Bare vellykkede oppslag caches.
+     */
+    @Cacheable(value = ["bidrag-commons_hentPersonidenter_cache"], key = "#ident", unless = "#result == null")
+    fun hentPersonidenter(ident: String): List<PersonidentDto>? = bidragPersonOppslagClient.hentPersonidenter(ident, setOf(Identgruppe.FOLKEREGISTERIDENT, Identgruppe.NPID), true)
+
+    /**
+     * Henter folkeregisteridenter og NPID (inkludert historiske) for flere personer i ett kall, uten cache.
+     * Identer som PDL ikke kjenner, er ikke med i svaret. Feil kastes videre.
+     */
+    fun hentPersonidenterBulk(identer: Set<String>): Map<String, List<PersonidentDto>> = bidragPersonOppslagClient.hentPersonidenterBulk(identer, setOf(Identgruppe.FOLKEREGISTERIDENT, Identgruppe.NPID), true)
 
     /**
      * Henter gjeldende folkeregisterident for en person fra bidrag-person.
