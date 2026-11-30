@@ -12,6 +12,7 @@ import no.nav.bidrag.commons.security.api.EnableSecurityConfiguration
 import no.nav.bidrag.commons.service.AppContext
 import no.nav.bidrag.commons.service.organisasjon.EnableSaksbehandlernavnProvider
 import no.nav.bidrag.commons.unleash.EnableUnleashFeatures
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.commons.web.config.RestOperationsAzure
 import no.nav.bidrag.kafka.KafkaRetryListener
@@ -37,7 +38,7 @@ import javax.sql.DataSource
 @Configuration
 @EnableScheduling
 @EnableRetry
-@Import(RestOperationsAzure::class, AppContext::class)
+@Import(RestOperationsAzure::class, AppContext::class, IdentConsumer::class)
 @EnableSchedulerLock(defaultLockAtMostFor = "10m")
 @EnableSaksbehandlernavnProvider
 class HendelseConfiguration {

@@ -2,6 +2,7 @@ package no.nav.bidrag.dokument.bestilling.config
 
 import no.nav.bidrag.commons.security.api.EnableSecurityConfiguration
 import no.nav.bidrag.commons.util.CustomJacksonHttpMessageConverter
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.commons.web.config.RestOperationsAzure
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import org.springframework.context.annotation.Bean
@@ -15,7 +16,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
 @Configuration
 @EnableSecurityConfiguration
 @EnableRetry
-@Import(RestOperationsAzure::class)
+@Import(RestOperationsAzure::class, IdentConsumer::class)
 class RestConfig : WebMvcConfigurer {
     override fun configureMessageConverters(converters: HttpMessageConverters.ServerBuilder) {
         converters.addCustomConverter(

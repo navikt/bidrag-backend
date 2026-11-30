@@ -1,16 +1,19 @@
 package no.nav.bidrag.regnskap.service
 
 import io.github.oshai.kotlinlogging.KotlinLogging
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.commons.util.IdentUtils
 import no.nav.bidrag.commons.util.SjekkForNyIdent
+import no.nav.bidrag.commons.util.builder
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
+import no.nav.bidrag.domene.ident.Ident
+import no.nav.bidrag.domene.ident.KanoniskPersonidentitet
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.regnskap.UnleashFeatures
-import no.nav.bidrag.regnskap.consumer.BidragPersonConsumer
 import no.nav.bidrag.regnskap.consumer.BidragSakConsumer
 import no.nav.bidrag.regnskap.dto.patch.OppdaterUtsattTilDatoRequest
 import no.nav.bidrag.regnskap.dto.vedtak.Hendelse
@@ -30,7 +33,7 @@ class OppdragService(
     private val konteringService: KonteringService,
     private val bidragSakConsumer: BidragSakConsumer,
     private val personhendelseService: PersonhendelseService,
-    private val bidragPersonConsumer: BidragPersonConsumer,
+    private val identConsumer: IdentConsumer,
     private val endreMottakerService: EndreMottakerService,
 ) {
 
@@ -131,26 +134,26 @@ class OppdragService(
             )
 
             if (oppdragPåUnikeIdentifikatorer == null) {
-                val kravhaversIdenter = hendelse.kravhaverIdent?.let { bidragPersonConsumer.hentAlleIdenterForPerson(it) } ?: emptyList()
-                val skyldnersIdenter = bidragPersonConsumer.hentAlleIdenterForPerson(hendelse.skyldnerIdent)
+                val kravhaversIdenter = hendelse.kravhaverIdent?.let { alleIdenter(it) } ?: emptyList()
+                val skyldnersIdenter = alleIdenter(hendelse.skyldnerIdent)
 
                 for (skyldner in skyldnersIdenter) {
                     for (kravhaver in kravhaversIdenter) {
-                        secureLogger.info { "Søker oppdrag på historiske identer. Kravhaver: ${kravhaver.ident}, Skyldner: ${skyldner.ident}" }
+                        secureLogger.info { "Søker oppdrag på historiske identer. Kravhaver: $kravhaver, Skyldner: $skyldner" }
                         oppdragPåUnikeIdentifikatorer = persistenceService.hentOppdragPaUnikeIdentifikatorer(
                             hendelse.type,
-                            kravhaver.ident,
-                            skyldner.ident,
+                            kravhaver,
+                            skyldner,
                             hendelse.sakId,
                         )
                         if (oppdragPåUnikeIdentifikatorer != null) {
-                            if (kravhaver.ident != hendelse.kravhaverIdent) {
+                            if (kravhaver != hendelse.kravhaverIdent) {
                                 LOGGER.info { "Kravhaver har fått ny ident, forsøker å oppdatere eksisterende kravhavere før oppdrag hentes på nytt." }
-                                personhendelseService.oppdaterKravhaver(kravhaver.ident, hendelse.kravhaverIdent!!)
+                                personhendelseService.oppdaterKravhaver(kravhaver, hendelse.kravhaverIdent!!)
                             }
-                            if (skyldner.ident != hendelse.skyldnerIdent) {
+                            if (skyldner != hendelse.skyldnerIdent) {
                                 LOGGER.info { "Skyldner har fått ny ident, forsøker å oppdatere eksisterende skyldnere før oppdrag hentes på nytt." }
-                                personhendelseService.oppdaterSkyldner(skyldner.ident, hendelse.skyldnerIdent)
+                                personhendelseService.oppdaterSkyldner(skyldner, hendelse.skyldnerIdent)
                             }
                             return oppdragPåUnikeIdentifikatorer
                         }
@@ -160,6 +163,13 @@ class OppdragService(
             return oppdragPåUnikeIdentifikatorer
         }
         return null
+    }
+
+    /** Alle identene til personen fra bidrag-person. Identer som ikke er personidenter (for eksempel samhandler eller NAV), brukes som de er. */
+    private fun alleIdenter(ident: String): List<String> = if (Ident(ident).erPersonIdent()) {
+        KanoniskPersonidentitet.builder(identConsumer).ident(ident).build().alle.map { it.verdi }
+    } else {
+        listOf(ident)
     }
 
     private fun opprettOppdrag(hendelse: Hendelse): Oppdrag {

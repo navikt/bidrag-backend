@@ -85,6 +85,7 @@ abstract class AbstractControllerTest {
         stubUtils.stubEnhetKontaktInfo()
         stubUtils.stubHentSaksbehandlerInfo()
         stubUtils.stubHentPersonSpraak()
+        stubUtils.stubHentPersonidenter()
         val kodeverkResponse =
             ObjectMapper()
                 .findAndRegisterModules()
@@ -117,6 +118,7 @@ abstract class AbstractControllerTest {
         stubUtils.stubHentPerson(ANNEN_MOTTAKER.ident.verdi, ANNEN_MOTTAKER)
         stubUtils.stubHentSak()
         stubUtils.stubHentPersonSpraak()
+        stubUtils.stubHentPersonidenter()
         stubUtils.stubHentAdresse(postAdresse = createPostAdresseResponse())
         stubUtils.stubEnhetKontaktInfo(createEnhetKontaktInformasjon())
     }

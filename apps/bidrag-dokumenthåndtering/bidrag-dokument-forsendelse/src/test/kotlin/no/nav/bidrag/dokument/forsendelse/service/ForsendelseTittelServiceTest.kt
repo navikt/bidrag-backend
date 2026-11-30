@@ -3,9 +3,11 @@ package no.nav.bidrag.dokument.forsendelse.service
 import com.ninjasquad.springmockk.MockkBean
 import io.kotest.matchers.shouldBe
 import io.mockk.every
+import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.verify
 import no.nav.bidrag.commons.unleash.UnleashFeaturesProvider
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.dokument.forsendelse.config.UnleashFeatures
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragBBMConsumer
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragBehandlingConsumer
@@ -41,6 +43,8 @@ import no.nav.bidrag.transport.dokument.forsendelse.MottakerIdentTypeTo
 import no.nav.bidrag.transport.dokument.forsendelse.MottakerTo
 import no.nav.bidrag.transport.dokument.forsendelse.OpprettDokumentForespørsel
 import no.nav.bidrag.transport.dokument.forsendelse.OpprettForsendelseForespørsel
+import no.nav.bidrag.transport.person.Identgruppe
+import no.nav.bidrag.transport.person.PersonidentDto
 import no.nav.bidrag.transport.sak.ReellMottakerDto
 import no.nav.bidrag.transport.sak.RolleDto
 import no.nav.bidrag.transport.samhandler.SamhandlerDto
@@ -89,6 +93,7 @@ class ForsendelseTittelServiceTest {
                 samhandlerConsumer,
                 forsendelseRepository,
                 bbmConsumer,
+                mockk(relaxed = true),
             )
         every { dokumentBestillingConsumer.dokumentmalDetaljer() } returns StubUtils.getDokumentMalDetaljerResponse()
 
@@ -240,6 +245,46 @@ class ForsendelseTittelServiceTest {
             forsendelseTittelService.opprettDokumentTittel(forespørsel, dokument)
 
         tittel shouldBe "Vedtak automatisk justering av barnebidrag til bidragsmottaker"
+    }
+
+    @Test
+    fun `Skal finne rollen til mottaker når mottaker har en tidligere ident enn den i saken`() {
+        val tidligereIdentBm = "55507608360"
+        val identConsumer = mockk<IdentConsumer>()
+        every { identConsumer.hentPersonidenter(tidligereIdentBm) } returns
+            listOf(
+                PersonidentDto(GJELDER_IDENT_BM, false, Identgruppe.FOLKEREGISTERIDENT),
+                PersonidentDto(tidligereIdentBm, true, Identgruppe.FOLKEREGISTERIDENT),
+            )
+        val tittelService =
+            ForsendelseTittelService(
+                sakService,
+                vedtakConsumer,
+                behandlingConsumer,
+                dokumentBestillingConsumer,
+                samhandlerConsumer,
+                forsendelseRepository,
+                bbmConsumer,
+                identConsumer,
+            )
+        val dokument = OpprettDokumentForespørsel(dokumentmalId = "BI01B05", bestillDokument = true)
+        val forespørsel =
+            OpprettForsendelseForespørsel(
+                enhet = "",
+                saksnummer = "",
+                gjelderIdent = tidligereIdentBm,
+                mottaker = MottakerTo(identType = MottakerIdentTypeTo.FNR, ident = tidligereIdentBm),
+                behandlingInfo =
+                BehandlingInfoDto(
+                    erFattetBeregnet = true,
+                    soknadFra = SøktAvType.BIDRAGSMOTTAKER,
+                    stonadType = Stønadstype.BIDRAG,
+                    vedtakType = Vedtakstype.FASTSETTELSE,
+                ),
+                dokumenter = listOf(dokument),
+            )
+
+        tittelService.opprettDokumentTittel(forespørsel, dokument) shouldBe "Vedtak automatisk justering av barnebidrag til bidragsmottaker"
     }
 
     @Test
