@@ -112,7 +112,8 @@ internal class BeregnSærbidragService(
     // Beregner bare BPs andel, uten saksbehandlers vurdering av om det er rimelig å innvilge særbidrag. Gir true hvis barnets inntekt er
     // lik eller høyere enn 100 ganger forskuddssats. Løpende bidrag og bidragsevne trengs ikke i grunnlaget.
     fun barnetsInntektErOverGrensenForSelvforsørget(grunnlag: BeregnGrunnlag, vedtakstype: Vedtakstype): Boolean {
-        val sjablonListe = hentSjabloner()
+        // Sjekken bruker bare sjablontall
+        val sjablonListe = SjablonListe(sjablonSjablontallResponse = SjablonProvider.hentSjablontall())
         val delberegningUtgift = grunnlag.grunnlagListe
             .filtrerOgKonverterBasertPåEgenReferanse<DelberegningUtgift>(Grunnlagstype.DELBEREGNING_UTGIFT)
             .first()
