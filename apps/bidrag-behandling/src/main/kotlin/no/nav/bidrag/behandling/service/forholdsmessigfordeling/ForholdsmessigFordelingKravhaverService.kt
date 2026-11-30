@@ -121,36 +121,46 @@ class ForholdsmessigFordelingKravhaverService(
 
         val sakKravhaverListe = mutableSetOf<SakKravhaver>()
 
-        åpneBehandlinger.forEach { åpenBehandling ->
-            åpenBehandling.søknadsbarn.forEach { barn ->
-                val stønadstype = barn.stønadstype ?: åpenBehandling.stonadstype
-                val løpendeBidrag = løpendeBidraggsakerBP.find { it.kravhaver.verdi == barn.ident && it.type == stønadstype }
-                val eksisterende = sakKravhaverListe.hentForKravhaver(barn.ident!!, barn.stønadstype)
-                if (eksisterende != null) {
-                    eksisterende.åpneBehandlinger.add(åpenBehandling)
-                } else {
-                    sakKravhaverListe.add(
-                        SakKravhaver(
-                            saksnummer = åpenBehandling.saksnummer,
-                            kravhaver = barn.ident!!,
-                            stønadstype = stønadstype,
-                            åpneBehandlinger = mutableSetOf(åpenBehandling),
-                            eierfogd = åpenBehandling.behandlerEnhet,
-                            bidragsmottaker = åpenBehandling.bidragsmottaker?.ident,
-                            løperBidragFra = løpendeBidrag?.periodeFra,
-                            løperBidragTil = løpendeBidrag?.periodeTil,
-                            opphørsdato = barn.opphørsdato?.toYearMonth(),
-                            privatAvtale = åpenBehandling.privatAvtale.find { it.gjelderPerson(barn.ident!!, stønadstype) },
-                            perioderLøperBidrag = løpendeBidrag?.perioderLøperBidrag ?: emptyList(),
-                        ),
-                    )
+        åpneBehandlinger
+            .filter {
+                val sak = sakConsumer.hentSak(it.saksnummer)
+                // Det skal ikke opprettes revurderingssøknad for løpende bidragsaker som behandles av utland
+                if (sak.kategori == Sakskategori.UTLAND) return@filter false
+                true
+            }.forEach { åpenBehandling ->
+
+                åpenBehandling.søknadsbarn.forEach { barn ->
+                    val stønadstype = barn.stønadstype ?: åpenBehandling.stonadstype
+                    val løpendeBidrag = løpendeBidraggsakerBP.find { it.kravhaver.verdi == barn.ident && it.type == stønadstype }
+                    val eksisterende = sakKravhaverListe.hentForKravhaver(barn.ident!!, barn.stønadstype)
+                    if (eksisterende != null) {
+                        eksisterende.åpneBehandlinger.add(åpenBehandling)
+                    } else {
+                        sakKravhaverListe.add(
+                            SakKravhaver(
+                                saksnummer = åpenBehandling.saksnummer,
+                                kravhaver = barn.ident!!,
+                                stønadstype = stønadstype,
+                                åpneBehandlinger = mutableSetOf(åpenBehandling),
+                                eierfogd = åpenBehandling.behandlerEnhet,
+                                bidragsmottaker = åpenBehandling.bidragsmottaker?.ident,
+                                løperBidragFra = løpendeBidrag?.periodeFra,
+                                løperBidragTil = løpendeBidrag?.periodeTil,
+                                opphørsdato = barn.opphørsdato?.toYearMonth(),
+                                privatAvtale = åpenBehandling.privatAvtale.find { it.gjelderPerson(barn.ident!!, stønadstype) },
+                                perioderLøperBidrag = løpendeBidrag?.perioderLøperBidrag ?: emptyList(),
+                            ),
+                        )
+                    }
                 }
             }
-        }
 
         åpneSøknader
             .filter { it.behandlingsid != behandling.id }
             .filter { søknad ->
+                val sak = sakConsumer.hentSak(søknad.saksnummer)
+                // Det skal ikke opprettes revurderingssøknad for løpende bidragsaker som behandles av utland
+                if (sak.kategori == Sakskategori.UTLAND) return@filter false
                 søknad.behandlingsid == null ||
                     (
                         sakKravhaverListe.none {
@@ -199,6 +209,8 @@ class ForholdsmessigFordelingKravhaverService(
                 .filter { lb -> !kravhaverFraÅpneSaker.finnes(lb.kravhaver.verdi, lb.type) }
                 .mapNotNull {
                     val sak = sakConsumer.hentSak(it.sak.verdi)
+                    // Det skal ikke opprettes revurderingssøknad for løpende bidragsaker som behandles av utland
+                    if (sak.kategori == Sakskategori.UTLAND) return@mapNotNull null
                     val opphørsdato = behandling.finnOpphørsdato(it.type, it.kravhaver.verdi)
                     // Ikke ta med de som opphører og starter samme tidspunkt
                     if (it.periodeFra == opphørsdato ||
