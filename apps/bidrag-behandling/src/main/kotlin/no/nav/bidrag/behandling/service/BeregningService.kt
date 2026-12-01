@@ -14,9 +14,7 @@ import no.nav.bidrag.behandling.dto.v1.beregning.`ResultatUtførBidragsberegning
 import no.nav.bidrag.behandling.dto.v1.beregning.UgyldigBeregningDto
 import no.nav.bidrag.behandling.dto.v1.beregning.opprettBegrunnelse
 import no.nav.bidrag.behandling.dto.v1.beregning.tilBeregningFeilmelding
-import no.nav.bidrag.behandling.transformers.beregning.FEILMELDING_SELVFORSØRGET_BARN_SÆRBIDRAG
 import no.nav.bidrag.behandling.transformers.beregning.kastManglerBegrunnelseRimeligÅInnvilge
-import no.nav.bidrag.behandling.transformers.beregning.sperrSærbidragNårBarnetErSelvforsørgetIfUnleashToggleIsOn
 import no.nav.bidrag.behandling.transformers.beregning.validerBegrunnelseRimeligÅInnvilge
 import no.nav.bidrag.behandling.transformers.beregning.validerForSærbidrag
 import no.nav.bidrag.behandling.transformers.erDirekteAvslag
@@ -189,17 +187,9 @@ class BeregningService(
                     .beregn(
                         beregnGrunnlag,
                             behandling.omgjøringsdetaljer?.opprinneligVedtakstype ?: behandling.vedtakstype,
-                        ).let { resultat ->
-                            resultat.validerForSærbidrag()
-                            sperrSærbidragNårBarnetErSelvforsørgetIfUnleashToggleIsOn(resultat)
-                            resultat
-                        }
+                        ).also { it.validerForSærbidrag() }
                 } catch (e: ManglerVurderingAvRimeligÅInnvilgeException) {
-                    // Saksbehandler har ikke vurdert om det er rimelig å innvilge særbidrag. Gir samme svar som når begrunnelsen
-                    // mangler, eller den tekniske feilen når toggle for sperren er på.
-                    if (UnleashFeatures.SPERR_SELVFORSØRGET_BARN_SÆRBIDRAG.isEnabled) {
-                        throw HttpClientErrorException(HttpStatus.BAD_REQUEST, FEILMELDING_SELVFORSØRGET_BARN_SÆRBIDRAG)
-                    }
+                    // Saksbehandler har ikke vurdert om det er rimelig å innvilge særbidrag. Gir samme svar som når begrunnelsen mangler.
                     behandling.kastManglerBegrunnelseRimeligÅInnvilge()
                 } catch (e: Exception) {
                     LOGGER.warn(e) { "Det skjedde en feil ved beregning av særbidrag: ${e.message}" }
