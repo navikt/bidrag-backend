@@ -4,6 +4,8 @@ ingresses:
   - https://bidrag-grunnlag-feature.intern.dev.nav.no
 azure:
   tenant: trygdeetaten.no
+  sidecar:
+    enabled: true
   familiebasak_url: familie-ba-sak.intern.dev.nav.no
   familiebasak_scope: dev-gcp.teamfamilie.familie-ba-sak
   familieefsak_url: familie-ef-sak.intern.dev.nav.no

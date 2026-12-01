@@ -24,7 +24,7 @@ spec:
           - "NAVident"
           - "azp_name"
     sidecar:
-      enabled: true
+      enabled: {{ azure.sidecar.enabled }}
       autoLogin: false
   accessPolicy:
     inbound:
