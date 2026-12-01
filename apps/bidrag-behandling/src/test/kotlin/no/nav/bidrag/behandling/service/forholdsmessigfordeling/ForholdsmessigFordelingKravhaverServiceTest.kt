@@ -23,6 +23,7 @@ import no.nav.bidrag.domene.enums.behandling.Behandlingstema
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.rolle.SøktAvType
+import no.nav.bidrag.domene.enums.sak.Arbeidsfordeling
 import no.nav.bidrag.domene.enums.sak.Bidragssakstatus
 import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
@@ -404,6 +405,21 @@ class ForholdsmessigFordelingKravhaverServiceTest {
             val resultat = hentLøpendeBidragMedOpphørsdato(opphørsdato, løperFra = opphørsdato)
 
             resultat.shouldBeEmpty()
+        }
+
+        @Test
+        fun `skal ekskludere kravhaver fra utlandssak`() {
+            every { sakConsumer.hentSak(SAKSNUMMER) } returns bidragssak().copy(kategori = Sakskategori.UTLAND)
+
+            hentLøpendeBidragMedOpphørsdato(null).shouldBeEmpty()
+        }
+
+        @Test
+        fun `skal ekskludere kravhaver fra oppfostringssak`() {
+            every { sakConsumer.hentSak(SAKSNUMMER) } returns
+                bidragssak().copy(arbeidsfordeling = Arbeidsfordeling.OPPFOSTRINGSSAK)
+
+            hentLøpendeBidragMedOpphørsdato(null).shouldBeEmpty()
         }
 
         private fun hentLøpendeBidragMedOpphørsdato(
