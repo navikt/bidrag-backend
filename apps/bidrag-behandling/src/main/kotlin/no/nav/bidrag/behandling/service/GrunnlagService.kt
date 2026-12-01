@@ -2873,7 +2873,7 @@ class GrunnlagService(
             }
         } else {
             log.debug { "Ingen endringer i grunnlag $grunnlagstype for behandling med id ${behandling.id!!}." }
-            if (grunnlagstype.erBearbeidet && !tekniskFeilVedInnhenting) {
+            if (grunnlagstype.erBearbeidet && !tekniskFeilVedInnhenting && nyesteGrunnlag?.aktiv != null) {
                 aktivereSisteInnhentedeRådata(grunnlagstype.type, rolle, behandling)
             }
         }
