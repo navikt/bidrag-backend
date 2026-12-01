@@ -19,7 +19,10 @@ import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.generer.testdata.person.genererFødselsnummer
 import no.nav.bidrag.transport.behandling.beregning.felles.BidragBeregningRequestDto
 import no.nav.bidrag.transport.behandling.beregning.felles.BidragBeregningResponsDto
+import no.nav.bidrag.transport.person.Identgruppe
+import no.nav.bidrag.transport.person.PersonidentDto
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -30,6 +33,58 @@ class BBMServiceTest : CommonTestRunner() {
     private lateinit var bbmService: BBMService
 
     private val personidentBarn = genererFødselsnummer()
+
+    @Test
+    fun `skal hente bidrag beregning når barnet er lagret på en annen ident for samme person`() {
+        val dnrBarn = "41011512345"
+        val fnrBarn = "01011512345"
+        Mockito.`when`(identConsumer.hentPersonidenter(fnrBarn)).thenReturn(
+            listOf(
+                PersonidentDto(fnrBarn, false, Identgruppe.FOLKEREGISTERIDENT),
+                PersonidentDto(dnrBarn, true, Identgruppe.FOLKEREGISTERIDENT),
+            ),
+        )
+        testdataManager.lagrePeriodeBidragListe(
+            listOf(
+                opprettPeriodeBidrag(
+                    saksnummer = SAKSNUMMER_1,
+                    barnId = dnrBarn,
+                    datoSøknad = LocalDate.parse("2024-01-01"),
+                    datoFom = LocalDate.parse("2024-07-01"),
+                    søknadstype = Stønadstype.BIDRAG,
+                ),
+            ),
+        )
+        testdataManager.lagreSamværListe(
+            listOf(
+                opprettSamvær(
+                    saksnummer = SAKSNUMMER_1,
+                    barnId = dnrBarn,
+                    datoSøknad = LocalDate.parse("2024-01-01"),
+                    datoFom = LocalDate.parse("2024-07-01"),
+                    søknadstype = Stønadstype.BIDRAG,
+                ),
+            ),
+        )
+
+        val respons =
+            bbmService
+                .hentSisteBidragOgSamvær(
+                    BidragBeregningRequestDto(
+                        listOf(
+                            BidragBeregningRequestDto.HentBidragBeregning(
+                                saksnummer = SAKSNUMMER_1,
+                                personidentBarn = Personident(fnrBarn),
+                                datoSøknad = LocalDate.parse("2024-01-01"),
+                                stønadstype = Stønadstype.BIDRAG,
+                            ),
+                        ),
+                    ),
+                ).beregningListe
+
+        respons shouldHaveSize 1
+        respons.first().personidentBarn shouldBe Personident(fnrBarn)
+    }
 
     @Test
     fun `skal hente nyeste bidrag beregning for samme dato søknad`() {

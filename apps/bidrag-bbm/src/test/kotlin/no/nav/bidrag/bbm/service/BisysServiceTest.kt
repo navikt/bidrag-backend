@@ -47,9 +47,12 @@ import no.nav.bidrag.transport.behandling.beregning.felles.OppdaterSøknadFomDat
 import no.nav.bidrag.transport.behandling.beregning.felles.OpprettSøknadRequest
 import no.nav.bidrag.transport.behandling.beregning.felles.PartISøknad
 import no.nav.bidrag.transport.behandling.hendelse.BehandlingStatusType
+import no.nav.bidrag.transport.person.Identgruppe
+import no.nav.bidrag.transport.person.PersonidentDto
 import no.nav.bidrag.transport.søknad.FinnSammenknytningerHovedsøknadRequest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpStatus
 import org.springframework.web.client.HttpClientErrorException
@@ -298,6 +301,58 @@ class BisysServiceTest(
                 ).åpneSøknader
                 .sortedWith(compareBy({ it.saksnummer }, { it.søknadsid })),
         )
+    }
+
+    @Test
+    fun `skal hente åpne søknader for BP når rollen er lagret på en annen ident for samme person`() {
+        val dnrBp = "41017512345"
+        val fnrBp = "01017512345"
+        Mockito.`when`(identConsumer.hentPersonidenter(fnrBp)).thenReturn(
+            listOf(
+                PersonidentDto(fnrBp, false, Identgruppe.FOLKEREGISTERIDENT),
+                PersonidentDto(dnrBp, true, Identgruppe.FOLKEREGISTERIDENT),
+            ),
+        )
+        testdataManager.lagreKodeSøknadsstatus(listOf(opprettKodeSøknadStatus(kode = "UB", lukketStatus = "0")))
+        val roller =
+            testdataManager.lagreRoller(
+                listOf(
+                    opprettRolle(saksnummer = SAKSNUMMER_1, fnr = dnrBp, rolletype = "BP"),
+                    opprettRolle(saksnummer = SAKSNUMMER_1, fnr = PERSONIDENT_BM_1, rolletype = "BM"),
+                    opprettRolle(saksnummer = SAKSNUMMER_1, fnr = PERSONIDENT_BARN_1, rolletype = "BA"),
+                ),
+            )
+        val blankett =
+            testdataManager.lagreBlankettListe(
+                listOf(opprettBlankett(saksnummer = SAKSNUMMER_1, søknadFraKode = "MO", søknadstype = "FA")),
+            )
+        val søknad =
+            testdataManager.lagreSøknadListe(
+                listOf(
+                    opprettSøknad(
+                        saksnummer = SAKSNUMMER_1,
+                        blankettid = blankett[0].blankettid!!,
+                        søknadsgruppekode = "BI",
+                        behandlingsid = "1",
+                    ),
+                ),
+            )
+        testdataManager.lagreSøknadslinjeListe(
+            listOf(
+                opprettSøknadslinje(
+                    søknadsid = søknad[0].søknadsid!!,
+                    rolleid = roller[2].rolleid!!,
+                    innbetaltBeløp = null,
+                    søknadsstatuskode = "UB",
+                    gruppeKombinasjonskode = "BI",
+                    saksnummer = SAKSNUMMER_1,
+                ),
+            ),
+        )
+
+        val åpneSøknader = bisysService.hentÅpneSøknaderForPerson(fnrBp).åpneSøknader
+
+        åpneSøknader.map { it.søknadsid } shouldBe listOf(søknad[0].søknadsid)
     }
 
     @Test
