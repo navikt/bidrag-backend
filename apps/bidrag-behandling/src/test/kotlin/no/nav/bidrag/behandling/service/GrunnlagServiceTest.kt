@@ -786,7 +786,7 @@ class GrunnlagServiceTest : TestContainerRunner() {
                 skalRulleTilbake = false
                 tjenesteMedFeilpunkt.aktiverGrunnlagForBoforholdTilBMSøknadsbarnHvisIngenEndringerMåAksepteres(behandling)
 
-                val lagretTilstand = hentTilstand()
+                val lagretTilstand = hentTilstand().shouldNotBeNull()
                 lagretTilstand shouldNotBe førtilstand
                 lagretTilstand.filter { it.erBearbeidet }.apply {
                     shouldHaveSize(behandling.søknadsbarn.size)
