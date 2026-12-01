@@ -330,10 +330,6 @@ enum class Resultatkode(
         listOf(BisysResultatkode("11B")),
         ResultatkodeType.BARNEBIDRAG,
     ),
-    UTENLANDSK_AVGJØRELSE(
-        listOf(BisysResultatkode("UA")),
-        ResultatkodeType.BARNEBIDRAG,
-    ),
 
     // Koder som ikke brukes i ny løsning men bare i Bisys
 
@@ -405,7 +401,7 @@ enum class Resultatkode(
     BIDRAG_JUSTERT_TIL_FORSKUDDSSATS(listOf(BisysResultatkode("RFO"))),
     BIDRAG_JUSTERT_MANUELT_TIL_FORSKUDDSSATS(listOf(BisysResultatkode("RFO"))),
     STADSFESTELSE(listOf(BisysResultatkode("SF"))),
-    UTENLANDSK_AVGJORELSE(listOf(BisysResultatkode("UA"))),
+    UTENLANDSK_AVGJØRELSE(listOf(BisysResultatkode("UA"))),
     VEDTAK_INNKREVING_AV_SÆRBIDRAG(listOf(BisysResultatkode("VS1"))),
     AVSLAG_18_ÅR(
         listOf(BisysResultatkode("X18", BisysResultatkodeType.AVSLAG)),
