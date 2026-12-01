@@ -11,11 +11,14 @@ import io.kotest.matchers.shouldNotBe
 import io.mockk.every
 import io.mockk.slot
 import io.mockk.verify
+import no.nav.bidrag.behandling.config.UnleashFeatures
 import no.nav.bidrag.behandling.database.datamodell.Behandling
+import no.nav.bidrag.behandling.database.datamodell.Inntekt
 import no.nav.bidrag.behandling.database.datamodell.Utgiftspost
 import no.nav.bidrag.behandling.database.datamodell.json.Omgjøringsdetaljer
 import no.nav.bidrag.behandling.service.NotatService.Companion.henteNotatinnhold
 import no.nav.bidrag.behandling.transformers.validering.virkningstidspunkt
+import no.nav.bidrag.behandling.utils.disableUnleashFeature
 import no.nav.bidrag.behandling.utils.hentGrunnlagstype
 import no.nav.bidrag.behandling.utils.hentGrunnlagstyper
 import no.nav.bidrag.behandling.utils.hentNotat
@@ -65,6 +68,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.NotatGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.NotatGrunnlag.NotatType
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningSærbidrag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.SærbidragRimeligÅInnvilgeGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SærbidragskategoriGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SøknadGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.UtgiftDirekteBetaltGrunnlag
@@ -456,6 +460,82 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
             vedtakConsumer.fatteVedtak(any())
         }
         verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
+    }
+
+    @Test
+    @Transactional
+    fun `Skal ikke ta med vurdering av om det er rimelig å innvilge særbidrag når barnets inntekt er under grensen`() {
+        val opprettVedtakRequest = fatteVedtakMedVurderingAvRimeligÅInnvilge(rimeligÅInnvilge = true, inntektBarn = BigDecimal(10000))
+
+        opprettVedtakRequest.grunnlagListe.filter { it.type == Grunnlagstype.SÆRBIDRAG_RIMELIG_Å_INNVILGE }.shouldBeEmpty()
+    }
+
+    @Test
+    @Transactional
+    fun `Skal ta med vurdering om at det ikke er rimelig å innvilge særbidrag når barnets inntekt er over grensen`() {
+        disableUnleashFeature(UnleashFeatures.SPERR_SELVFORSØRGET_BARN_SÆRBIDRAG)
+
+        val opprettVedtakRequest = fatteVedtakMedVurderingAvRimeligÅInnvilge(rimeligÅInnvilge = false, inntektBarn = BigDecimal(1000000))
+
+        val vurdering = opprettVedtakRequest.grunnlagListe.filter { it.type == Grunnlagstype.SÆRBIDRAG_RIMELIG_Å_INNVILGE }
+        vurdering shouldHaveSize 1
+        assertSoftly(vurdering.first().innholdTilObjekt<SærbidragRimeligÅInnvilgeGrunnlag>()) {
+            rimeligÅInnvilge shouldBe false
+            begrunnelse shouldBe "Vurdering"
+        }
+    }
+
+    private fun fatteVedtakMedVurderingAvRimeligÅInnvilge(
+        rimeligÅInnvilge: Boolean,
+        inntektBarn: BigDecimal,
+    ): OpprettVedtakRequestDto {
+        stubPersonConsumer()
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(false, typeBehandling = TypeBehandling.SÆRBIDRAG)
+        behandling.inntekter = mutableSetOf()
+        behandling.grunnlag = mutableSetOf()
+        behandling.virkningstidspunkt = LocalDate.now().withDayOfMonth(1)
+        behandling.kategori = Særbidragskategori.KONFIRMASJON.name
+        behandling.utgift!!.rimeligÅInnvilge = rimeligÅInnvilge
+        behandling.utgift!!.rimeligÅInnvilgeBegrunnelse = "Vurdering"
+        behandling.utgift!!.utgiftsposter =
+            mutableSetOf(
+                Utgiftspost(
+                    dato = LocalDate.now().minusMonths(3),
+                    type = Utgiftstype.KONFIRMASJONSAVGIFT.name,
+                    utgift = behandling.utgift!!,
+                    kravbeløp = BigDecimal(15000),
+                    godkjentBeløp = BigDecimal(15000),
+                ),
+            )
+        testdataManager.lagreBehandling(behandling)
+        stubUtils.stubHentePersoninfo(personident = behandling.bidragsmottaker!!.ident!!)
+
+        behandling.initGrunnlagRespons(stubUtils)
+        grunnlagService.oppdatereGrunnlagForBehandling(behandling)
+        entityManager.flush()
+        entityManager.refresh(behandling)
+        behandling.taMedInntekt(behandling.bidragsmottaker!!, Inntektsrapportering.AINNTEKT_BEREGNET_3MND)
+        behandling.taMedInntekt(behandling.bidragspliktig!!, Inntektsrapportering.AINNTEKT_BEREGNET_3MND)
+        behandling.inntekter.add(
+            Inntekt(
+                belop = inntektBarn,
+                datoFom = behandling.virkningstidspunkt,
+                datoTom = null,
+                rolle = behandling.søknadsbarn.first(),
+                taMed = true,
+                kilde = Kilde.MANUELL,
+                behandling = behandling,
+                type = Inntektsrapportering.PERSONINNTEKT_EGNE_OPPLYSNINGER,
+            ),
+        )
+
+        every { sakConsumer.hentSak(any()) } returns opprettSakForBehandling(behandling)
+        val opprettVedtakSlot = slot<OpprettVedtakRequestDto>()
+        every { vedtakConsumer.fatteVedtak(capture(opprettVedtakSlot)) } returns OpprettVedtakResponseDto(1, emptyList())
+        behandling.leggTilSkatteprosentPåBarnetillegg()
+
+        vedtakService.fatteVedtak(behandling.id!!)
+        return opprettVedtakSlot.captured
     }
 
     @Test
