@@ -15,8 +15,8 @@ import io.mockk.mockk
 import io.mockk.mockkClass
 import io.mockk.mockkConstructor
 import io.mockk.mockkObject
-import io.mockk.unmockkConstructor
 import io.mockk.spyk
+import io.mockk.unmockkConstructor
 import io.mockk.unmockkObject
 import io.mockk.verify
 import no.nav.bidrag.behandling.config.UnleashFeatures
@@ -90,6 +90,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.BostatusPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningUtgift
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.NotatGrunnlag.NotatType
+import no.nav.bidrag.transport.behandling.felles.grunnlag.SærbidragRimeligÅInnvilgeGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutakursGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.bidragsmottaker
 import no.nav.bidrag.transport.behandling.felles.grunnlag.bidragspliktig
@@ -151,6 +152,7 @@ class BeregningServiceTest {
     @MockkBean
     lateinit var bidragStønadConsumer: BidragBeløpshistorikkConsumer
     lateinit var bidragsberegningOrkestrator: BidragsberegningOrkestrator
+    lateinit var beregnSærbidragApi: BeregnSærbidragApi
 
     val beregnCapture = mutableListOf<BeregnGrunnlag>()
 
@@ -162,6 +164,7 @@ class BeregningServiceTest {
         mockkConstructor(BeregnBarnebidragApi::class)
         every { BeregnBarnebidragApi().beregn(capture(beregnCapture)) } answers { callOriginal() }
         bidragsberegningOrkestrator = mockkClass(BidragsberegningOrkestrator::class) // BidragsberegningOrkestrator(BeregnBarnebidragApi(), klageOrkestrator, klageOrkestratorV2, hentLøpendeBidragService, personConsumer, sakConsumer)
+        beregnSærbidragApi = BeregnSærbidragApi(valutakursService)
         every { bidragsberegningOrkestrator.utførBidragsberegningV3(any()) } returns BidragsberegningOrkestratorResponseV2()
         barnebidragGrunnlagInnhenting = BarnebidragGrunnlagInnhenting(bidragStønadConsumer)
         every { bidragStønadConsumer.hentHistoriskeStønader(any()) } returns null
@@ -806,7 +809,7 @@ class BeregningServiceTest {
 
             val exception =
                 assertThrows<HttpClientErrorException> {
-                    BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
+                    BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, beregnSærbidragApi)
                         .beregneSærbidrag(1)
                 }
             exception.statusCode shouldBe HttpStatus.BAD_REQUEST
@@ -828,7 +831,7 @@ class BeregningServiceTest {
 
             val exception =
                 assertThrows<HttpClientErrorException> {
-                    BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
+                    BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, beregnSærbidragApi)
                         .beregneSærbidrag(1)
                 }
             exception.statusCode shouldBe HttpStatus.BAD_REQUEST
@@ -849,7 +852,7 @@ class BeregningServiceTest {
             every { behandlingService.hentBehandlingById(any()) } returns behandling
 
             val resultat =
-                BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
+                BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, beregnSærbidragApi)
                     .beregneSærbidrag(1)
 
             resultat.beregnetSærbidragPeriodeListe.first().resultat.resultatkode shouldBe Resultatkode.SÆRBIDRAG_INNVILGET
@@ -865,7 +868,7 @@ class BeregningServiceTest {
     @Test
     fun `skal finne ut om barnets inntekt er over grensen for selvforsørget uten å hente løpende bidrag`() {
         val beregningService =
-            BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
+            BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, beregnSærbidragApi)
 
         val behandlingOverGrensen = opprettSærbidragBehandlingMedInntektBarn(BigDecimal(1000000))
         behandlingOverGrensen.utgift!!.rimeligÅInnvilge = true
@@ -880,7 +883,7 @@ class BeregningServiceTest {
     @Test
     fun `skal gi at barnets inntekt ikke er over grensen for selvforsørget når grunnlaget ikke er komplett`() {
         val beregningService =
-            BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
+            BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, beregnSærbidragApi)
         val behandling = opprettSærbidragBehandlingMedInntektBarn(BigDecimal(1000000))
         behandling.inntekter.clear()
 
@@ -890,7 +893,7 @@ class BeregningServiceTest {
     @Test
     fun `skal gi teknisk feil når sjablontallene ikke kan hentes for å beregne om barnets inntekt er over grensen`() {
         val beregningService =
-            BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
+            BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, beregnSærbidragApi)
         val behandling = opprettSærbidragBehandlingMedInntektBarn(BigDecimal(1000000))
         every { SjablonProvider.hentSjablontall() } returns emptyList()
 
@@ -905,7 +908,7 @@ class BeregningServiceTest {
         every { BeregnSærbidragApi().barnetsInntektErOverGrensenForSelvforsørget(any(), any()) } throws
             HttpServerErrorException(HttpStatus.SERVICE_UNAVAILABLE)
         val beregningService =
-            BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
+            BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, BeregnSærbidragApi())
         val behandling = opprettSærbidragBehandlingMedInntektBarn(BigDecimal(1000000))
         try {
             shouldThrow<HttpServerErrorException> {
