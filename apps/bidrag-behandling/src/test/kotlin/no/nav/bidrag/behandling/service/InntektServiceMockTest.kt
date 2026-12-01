@@ -928,7 +928,7 @@ class InntektServiceMockTest {
 
     @Test
     fun `skal ikke endre offentlige inntekter når lagrede perioder matcher siste grunnlag`() {
-        val behandling = oppretteBehandling(1)
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(true, typeBehandling = TypeBehandling.BIDRAG)
         behandling.virkningstidspunkt = LocalDate.parse("2024-01-01")
         val rolle = behandling.bidragsmottaker!!
         val tidspunkt = LocalDateTime.of(2024, 6, 1, 12, 0)
@@ -1015,7 +1015,7 @@ class InntektServiceMockTest {
 
     @Test
     fun `skal opprette manglende offentlig ytelse når siste grunnlag har ny periode`() {
-        val behandling = oppretteBehandling(1)
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(true, typeBehandling = TypeBehandling.BIDRAG)
         behandling.virkningstidspunkt = LocalDate.parse("2024-01-01")
         val rolle = behandling.bidragsmottaker!!
         val tidspunkt = LocalDateTime.of(2024, 6, 1, 12, 0)
@@ -1060,7 +1060,7 @@ class InntektServiceMockTest {
 
     @Test
     fun `skal justere skattepliktige inntekter når lagret periode avviker fra siste grunnlag`() {
-        val behandling = oppretteBehandling(1)
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(true, typeBehandling = TypeBehandling.BIDRAG)
         behandling.virkningstidspunkt = LocalDate.parse("2024-01-01")
         val rolle = behandling.bidragsmottaker!!
         val tidspunkt = LocalDateTime.of(2024, 6, 1, 12, 0)
@@ -1114,6 +1114,236 @@ class InntektServiceMockTest {
             opprinneligTom shouldBe LocalDate.parse("2023-12-31")
             belop shouldBe BigDecimal(550000)
         }
+    }
+
+    @Test
+    fun `skal unnta ainntekt fra opprinnelig vedtakstidspunkt fra avviksjekk og sletting`() {
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(true, typeBehandling = TypeBehandling.BIDRAG)
+        behandling.virkningstidspunkt = LocalDate.parse("2024-01-01")
+        val rolle = behandling.bidragsmottaker!!
+        val tidspunkt = LocalDateTime.of(2024, 6, 1, 12, 0)
+
+        val kopi12Mnd =
+            opprettInntekt(
+                behandling = behandling,
+                gjelderRolle = rolle,
+                datoFom = YearMonth.of(2024, 1),
+                datoTom = null,
+                opprinneligFom = YearMonth.of(2023, 6),
+                opprinneligTom = YearMonth.of(2024, 5),
+                type = Inntektsrapportering.AINNTEKT_BEREGNET_12MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT,
+                kilde = Kilde.OFFENTLIG,
+                beløp = BigDecimal(480000),
+                taMed = true,
+            )
+        val kopi3Mnd =
+            opprettInntekt(
+                behandling = behandling,
+                gjelderRolle = rolle,
+                datoFom = YearMonth.of(2024, 1),
+                datoTom = null,
+                opprinneligFom = YearMonth.of(2024, 3),
+                opprinneligTom = YearMonth.of(2024, 5),
+                type = Inntektsrapportering.AINNTEKT_BEREGNET_3MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT,
+                kilde = Kilde.OFFENTLIG,
+                beløp = BigDecimal(490000),
+                taMed = false,
+            )
+        val avvikendeSkattepliktig =
+            opprettInntekt(
+                behandling = behandling,
+                gjelderRolle = rolle,
+                datoFom = YearMonth.of(2023, 1),
+                datoTom = YearMonth.of(2023, 6),
+                opprinneligFom = YearMonth.of(2023, 1),
+                opprinneligTom = YearMonth.of(2023, 6),
+                type = Inntektsrapportering.AINNTEKT,
+                kilde = Kilde.OFFENTLIG,
+                beløp = BigDecimal(400000),
+            )
+        behandling.inntekter = mutableSetOf(kopi12Mnd, kopi3Mnd, avvikendeSkattepliktig)
+        behandling.grunnlag =
+            mutableSetOf(
+                Grunnlag(
+                    behandling = behandling,
+                    type = Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER,
+                    erBearbeidet = true,
+                    data =
+                    objectmapper.writeValueAsString(
+                        SummerteInntekter(
+                            versjon = "1",
+                            inntekter =
+                            listOf(
+                                SummertÅrsinntekt(
+                                    inntektRapportering = Inntektsrapportering.AINNTEKT,
+                                    sumInntekt = BigDecimal(550000),
+                                    periode = ÅrMånedsperiode(YearMonth.of(2023, 1), YearMonth.of(2023, 12)),
+                                ),
+                            ),
+                        ),
+                    ),
+                    innhentet = tidspunkt,
+                    aktiv = tidspunkt,
+                    rolle = rolle,
+                ),
+            )
+
+        inntektService.justerInntektOffentligePerioderEtterSisteGrunnlag(behandling)
+
+        behandling.inntekter.shouldHaveSize(3)
+        val bevart12Mnd =
+            behandling.inntekter.single {
+                it.type == Inntektsrapportering.AINNTEKT_BEREGNET_12MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT
+            }
+        bevart12Mnd.taMed shouldBe true
+        bevart12Mnd.belop shouldBe BigDecimal(480000)
+
+        val bevart3Mnd =
+            behandling.inntekter.single {
+                it.type == Inntektsrapportering.AINNTEKT_BEREGNET_3MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT
+            }
+        bevart3Mnd.belop shouldBe BigDecimal(490000)
+
+        val oppdatertAinntekt = behandling.inntekter.single { it.type == Inntektsrapportering.AINNTEKT }
+        oppdatertAinntekt.opprinneligTom shouldBe LocalDate.parse("2023-12-31")
+        oppdatertAinntekt.belop shouldBe BigDecimal(550000)
+    }
+
+    @Test
+    fun `skal ikke utløse avvik når eneste ekstra offentlige inntekter er fra opprinnelig vedtakstidspunkt`() {
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(true, typeBehandling = TypeBehandling.BIDRAG)
+        behandling.virkningstidspunkt = LocalDate.parse("2024-01-01")
+        val rolle = behandling.bidragsmottaker!!
+        val tidspunkt = LocalDateTime.of(2024, 6, 1, 12, 0)
+
+        val kopi12Mnd =
+            opprettInntekt(
+                behandling = behandling,
+                gjelderRolle = rolle,
+                datoFom = YearMonth.of(2024, 1),
+                datoTom = null,
+                opprinneligFom = YearMonth.of(2023, 6),
+                opprinneligTom = YearMonth.of(2024, 5),
+                type = Inntektsrapportering.AINNTEKT_BEREGNET_12MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT,
+                kilde = Kilde.OFFENTLIG,
+                beløp = BigDecimal(480000),
+                taMed = true,
+            )
+        val lagretSkattepliktig =
+            opprettInntekt(
+                behandling = behandling,
+                gjelderRolle = rolle,
+                datoFom = YearMonth.of(2023, 1),
+                datoTom = YearMonth.of(2023, 12),
+                opprinneligFom = YearMonth.of(2023, 1),
+                opprinneligTom = YearMonth.of(2023, 12),
+                type = Inntektsrapportering.AINNTEKT,
+                kilde = Kilde.OFFENTLIG,
+                beløp = BigDecimal(500000),
+            )
+        behandling.inntekter = mutableSetOf(kopi12Mnd, lagretSkattepliktig)
+        behandling.grunnlag =
+            mutableSetOf(
+                Grunnlag(
+                    behandling = behandling,
+                    type = Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER,
+                    erBearbeidet = true,
+                    data =
+                    objectmapper.writeValueAsString(
+                        SummerteInntekter(
+                            versjon = "1",
+                            inntekter =
+                            listOf(
+                                SummertÅrsinntekt(
+                                    inntektRapportering = Inntektsrapportering.AINNTEKT,
+                                    sumInntekt = BigDecimal(999999),
+                                    periode = ÅrMånedsperiode(YearMonth.of(2023, 1), YearMonth.of(2023, 12)),
+                                ),
+                            ),
+                        ),
+                    ),
+                    innhentet = tidspunkt,
+                    aktiv = tidspunkt,
+                    rolle = rolle,
+                ),
+            )
+
+        inntektService.justerInntektOffentligePerioderEtterSisteGrunnlag(behandling)
+
+        behandling.inntekter.shouldHaveSize(2)
+        lagretSkattepliktig.belop shouldBe BigDecimal(500000)
+        kopi12Mnd.taMed shouldBe true
+    }
+
+    @Test
+    fun `skal ikke slette offentlig småbarnstillegg ved periodeavvik i skattepliktige inntekter`() {
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(true, typeBehandling = TypeBehandling.BIDRAG)
+        behandling.virkningstidspunkt = LocalDate.parse("2024-01-01")
+        val rolle = behandling.bidragsmottaker!!
+        val tidspunkt = LocalDateTime.of(2024, 6, 1, 12, 0)
+
+        val småbarnstillegg =
+            opprettInntekt(
+                behandling = behandling,
+                gjelderRolle = rolle,
+                datoFom = YearMonth.of(2024, 1),
+                datoTom = YearMonth.of(2024, 6),
+                opprinneligFom = YearMonth.of(2024, 1),
+                opprinneligTom = YearMonth.of(2024, 6),
+                type = Inntektsrapportering.SMÅBARNSTILLEGG,
+                kilde = Kilde.OFFENTLIG,
+                beløp = BigDecimal(8000),
+                taMed = true,
+            )
+        val avvikendeSkattepliktig =
+            opprettInntekt(
+                behandling = behandling,
+                gjelderRolle = rolle,
+                datoFom = YearMonth.of(2023, 1),
+                datoTom = YearMonth.of(2023, 6),
+                opprinneligFom = YearMonth.of(2023, 1),
+                opprinneligTom = YearMonth.of(2023, 6),
+                type = Inntektsrapportering.AINNTEKT,
+                kilde = Kilde.OFFENTLIG,
+                beløp = BigDecimal(400000),
+            )
+        behandling.inntekter = mutableSetOf(småbarnstillegg, avvikendeSkattepliktig)
+        behandling.grunnlag =
+            mutableSetOf(
+                Grunnlag(
+                    behandling = behandling,
+                    type = Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER,
+                    erBearbeidet = true,
+                    data =
+                    objectmapper.writeValueAsString(
+                        SummerteInntekter(
+                            versjon = "1",
+                            inntekter =
+                            listOf(
+                                SummertÅrsinntekt(
+                                    inntektRapportering = Inntektsrapportering.AINNTEKT,
+                                    sumInntekt = BigDecimal(550000),
+                                    periode = ÅrMånedsperiode(YearMonth.of(2023, 1), YearMonth.of(2023, 12)),
+                                ),
+                            ),
+                        ),
+                    ),
+                    innhentet = tidspunkt,
+                    aktiv = tidspunkt,
+                    rolle = rolle,
+                ),
+            )
+
+        inntektService.justerInntektOffentligePerioderEtterSisteGrunnlag(behandling)
+
+        behandling.inntekter.shouldHaveSize(2)
+        val bevartSmåbarnstillegg = behandling.inntekter.single { it.type == Inntektsrapportering.SMÅBARNSTILLEGG }
+        bevartSmåbarnstillegg.taMed shouldBe true
+        bevartSmåbarnstillegg.belop shouldBe BigDecimal(8000)
+
+        val oppdatertAinntekt = behandling.inntekter.single { it.type == Inntektsrapportering.AINNTEKT }
+        oppdatertAinntekt.opprinneligTom shouldBe LocalDate.parse("2023-12-31")
+        oppdatertAinntekt.belop shouldBe BigDecimal(550000)
     }
 }
 

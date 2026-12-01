@@ -20,6 +20,7 @@ import no.nav.bidrag.behandling.dto.v2.inntekt.OppdatereInntektRequest
 import no.nav.bidrag.behandling.dto.v2.inntekt.OppdatereManuellInntekt
 import no.nav.bidrag.behandling.inntektIkkeFunnetException
 import no.nav.bidrag.behandling.oppdateringAvInntektFeilet
+import no.nav.bidrag.behandling.transformers.ainntekt12Og3MånederFraOpprinneligVedtakstidspunkt
 import no.nav.bidrag.behandling.transformers.behandling.finnRolleForPeriode
 import no.nav.bidrag.behandling.transformers.eksplisitteYtelser
 import no.nav.bidrag.behandling.transformers.grunnlag.tilGrunnlagsdataType
@@ -100,7 +101,11 @@ class InntektService(
             aktiveGrunnlag
                 .henteBearbeidaInntekterForType(Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER, rolle)
                 ?.let { summerteSkattepliktigeInntekter ->
-                    val lagredeInntekter = offentligeInntekterForRolle.filter { it.type !in eksplisitteYtelser }
+                    val lagredeInntekter =
+                        offentligeInntekterForRolle.filter {
+                            it.type !in eksplisitteYtelser &&
+                                it.type !in ainntekt12Og3MånederFraOpprinneligVedtakstidspunkt
+                        }
 
                     synkroniserOffentligeInntekterVedAvvik(
                         behandling = behandling,
@@ -448,6 +453,7 @@ class InntektService(
                 Inntektsrapportering.BARNETILSYN,
                 Inntektsrapportering.BARNETILLEGG,
                 Inntektsrapportering.KONTANTSTØTTE,
+                Inntektsrapportering.SMÅBARNSTILLEGG,
                 Inntektsrapportering.UTVIDET_BARNETRYGD,
             )
 
@@ -456,6 +462,7 @@ class InntektService(
         val offentligeInntekterSomSkalSlettes =
             behandling.inntekter
                 .filter { Kilde.OFFENTLIG == it.kilde }
+                .filter { it.type !in ainntekt12Og3MånederFraOpprinneligVedtakstidspunkt }
                 .filter {
                     (
                         ytelsetypeSomOppdateres != null &&
