@@ -21,6 +21,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Set;
+import no.nav.bidrag.reisekostnad.StubsKt;
 import no.nav.bidrag.reisekostnad.api.dto.inn.NyForespørselDto;
 import no.nav.bidrag.reisekostnad.api.dto.ut.BrukerinformasjonDto;
 import no.nav.bidrag.reisekostnad.database.datamodell.Deaktivator;
@@ -104,6 +105,29 @@ public class HenteBrukerinformasjonTest extends KontrollerTest {
         () -> assertThat(barnUnder15År.getFornavn()).isEqualTo(testpersonBarn10.getFornavn()),
         () -> assertThat(barnMinst15År.getFødselsdato()).isEqualTo(testpersonBarn16.getFødselsdato()),
         () -> assertThat(barnMinst15År.getFornavn()).isEqualTo(testpersonBarn16.getFornavn()));
+  }
+
+  @Test
+  void skalViseForespørselLagretPåEnAnnenIdentForSammePerson() {
+
+    // gitt
+    var påloggetPerson = testpersonGråtass;
+    var tidligereIdentPåloggetPerson = "41017512345";
+    httpHeaderTestRestTemplateApi.add(HttpHeaders.AUTHORIZATION, () -> generereTesttoken(påloggetPerson.getIdent()));
+
+    var a = new OAuth2AccessTokenResponse(generereTesttoken(påloggetPerson.getIdent()), 1000, 1000, new HashMap<>());
+    when(oAuth2AccessTokenService.getAccessToken(any(ClientProperties.class))).thenReturn(a);
+
+    StubsKt.registrerPersonidenter(wireMockServer, påloggetPerson.getIdent(), tidligereIdentPåloggetPerson);
+    lagreForespørselForEttBarn(tidligereIdentPåloggetPerson, testpersonStreng.getIdent(), testpersonBarn10.getIdent(), true);
+
+    // hvis
+    var brukerinformasjon = httpHeaderTestRestTemplateApi.exchange(urlBrukerinformasjon, HttpMethod.GET, initHttpEntity(null),
+        BrukerinformasjonDto.class);
+
+    // så
+    assertAll(() -> assertThat(brukerinformasjon.getStatusCode()).isEqualTo(HttpStatus.OK),
+        () -> assertThat(brukerinformasjon.getBody().getForespørslerSomHovedpart().size()).isEqualTo(1));
   }
 
   @Test
@@ -220,7 +244,7 @@ public class HenteBrukerinformasjonTest extends KontrollerTest {
         Set.of(Krypteringsverktøy.kryptere(testpersonBarn16.getIdent()), Krypteringsverktøy.kryptere(testpersonBarn10.getIdent())));
 
     httpHeaderTestRestTemplateApi.exchange(urlNyForespørsel, HttpMethod.POST, initHttpEntity(nyForespørsel), Void.class);
-    var lagredeForespørsler = forespørselDao.henteForespørslerForHovedpart(påloggetPerson.getIdent());
+    var lagredeForespørsler = forespørselDao.henteForespørslerForHovedpart(Set.of(påloggetPerson.getIdent()));
 
     assertThat(lagredeForespørsler.size()).isEqualTo(2);
     var journalførtOgDeaktivertForespørsel = lagredeForespørsler.stream().findFirst().get();

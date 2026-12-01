@@ -100,4 +100,37 @@ fun registrerAllePersonstubber(wireMockServer: WireMockServer) {
     personstubmaler.forEach { filsti ->
         wireMockServer.addStubMapping(StubMapping.buildFrom(lesOgErstattIdenterITestfil(filsti)))
     }
+    // Som standard kjenner bidrag-person ingen andre identer for personen. Tester som trenger flere identer, legger til en stub med høyere prioritet.
+    wireMockServer.stubFor(
+        WireMock
+            .post(WireMock.urlEqualTo("/bidrag-person/personidenter"))
+            .atPriority(10)
+            .willReturn(WireMock.okJson("[]")),
+    )
+}
+
+fun registrerPersonidenter(
+    wireMockServer: WireMockServer,
+    ident: String,
+    vararg andreIdenter: String,
+) {
+    val identer = (listOf(ident) + andreIdenter).joinToString(",") { """{"ident":"$it","historisk":${it != ident},"gruppe":"FOLKEREGISTERIDENT"}""" }
+    wireMockServer.stubFor(
+        WireMock
+            .post(WireMock.urlEqualTo("/bidrag-person/personidenter"))
+            .withRequestBody(ContainsPattern(ident))
+            .atPriority(1)
+            .willReturn(WireMock.okJson("[$identer]")),
+    )
+    // bidrag-person svarer også med personinformasjon for en historisk ident.
+    andreIdenter.forEach { annenIdent ->
+        wireMockServer.stubFor(
+            WireMock
+                .post(WireMock.urlEqualTo("/bidrag-person/informasjon"))
+                .withRequestBody(ContainsPattern(annenIdent))
+                .willReturn(
+                    WireMock.okJson("""{"ident":"$ident","kortnavn":"Tidligere Ident","fornavn":"Tidligere","foedselsdato":"1985-01-01"}"""),
+                ),
+        )
+    }
 }

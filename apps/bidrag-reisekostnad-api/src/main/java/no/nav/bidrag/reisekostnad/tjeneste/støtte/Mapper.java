@@ -43,9 +43,10 @@ public class Mapper {
     }
 
     public BrukerinformasjonDto tilDto(HentFamilieRespons familieRespons) {
-        var forespørslerHvorPersonErHovedpart = forespørselDao.henteSynligeForespørslerForHovedpart(familieRespons.getPerson().getIdent(),
+        var identerPerson = bidragPersonkonsument.hentAlleIdenter(familieRespons.getPerson().getIdent());
+        var forespørslerHvorPersonErHovedpart = forespørselDao.henteSynligeForespørslerForHovedpart(identerPerson,
                 henteGrenseForSisteEndring());
-        var forespørslerHvorPersonErMotpart = forespørselDao.henteSynligeForespørslerForMotpart(familieRespons.getPerson().getIdent(),
+        var forespørslerHvorPersonErMotpart = forespørselDao.henteSynligeForespørslerForMotpart(identerPerson,
                 henteGrenseForSisteEndring());
 
         var hovedpersonHarDiskresjon = Diskresjonskode.harDiskresjon(familieRespons.getPerson());
