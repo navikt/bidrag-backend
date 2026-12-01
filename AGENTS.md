@@ -1,101 +1,182 @@
-# AGENTS.md — bidrag-backend
+# AGENTS.md – bidrag-backend
 
-Team Bidrag's (Nav) backend monorepo for child-support cases. About 35 Spring Boot apps in `apps/`,
-shared libraries in `libs/bidrag-felles` and `libs/bidrag-beregn-felles`, and Nais manifests in `.nais/<app>/`.
-Apps may have their own `AGENTS.md` (for example `apps/bidrag-belopshistorikk/AGENTS.md`) that supplements this one.
+Backend-monorepo for Team Bidrag (Nav), som håndterer barnebidragssaker.
 
-## Tech stack
+- `apps/` inneholder Spring Boot-appene.
+- `libs/bidrag-felles` og `libs/bidrag-beregn-felles` inneholder delte biblioteker.
+- `.nais/<app>/` inneholder Nais-manifestene.
 
-- Kotlin (some Java), Java 25, Spring Boot 4, Maven
+Disse reglene gjelder for alle agenter, inkludert Copilot code review. En app kan legge til sin egen `AGENTS.md` med ekstra regler. Den nærmeste filen har forrang.
+
+## Teknologistack
+
+- Kotlin (noe Java), Java 25, Spring Boot 4, Maven
 - JPA/Hibernate, Flyway, PostgreSQL, Kafka, Caffeine, `RestTemplate`
-- Auth: Azure AD/TokenX through token-support (`@EnableJwtTokenValidation`, `@Protected`, `@ProtectedWithClaims`) and Texas
-- Code style: ktlint `intellij_idea` (see `.editorconfig`)
-- Domain terms are Norwegian: `stønad`, `vedtak`, `engangsbeløp`, `periode`
+- Autentisering: Azure AD og TokenX via token-support (`@EnableJwtTokenValidation`, `@Protected`, `@ProtectedWithClaims`) og Texas
+- Kodestil: ktlint `intellij_idea` (se `.editorconfig`). `mvn verify` feiler ved ktlint-feil.
+- Domeneord er på norsk. Behold dem i koden: `stønad`, `vedtak`, `engangsbeløp`, `periode`, `grunnlag`.
 
-## Build and test
+## Bygg, lint og test
 
-Run from the repo root with `-pl`, or from the app directory.
+Kjør disse fra roten av repoet. `-pl` tar en modulsti fra rot-`pom.xml`.
 
 ```bash
-mvn test -pl apps/<app> -am      # Test one app (and the modules it depends on)
-mvn verify -pl apps/<app> -am    # Build, ktlint and tests
+mvn test -pl apps/<app> -am                     # Tester for én app og modulene den avhenger av
+mvn verify -pl apps/<app> -am                   # Bygg, ktlint og tester
+mvn antrun:run@ktlint-format -pl apps/<app>     # Fiks ktlint-feil automatisk
+mvn antrun:run@ktlint -pl apps/<app>            # Kjør kun ktlint
 ```
 
-## Structure
+Kjør `ktlint-format` før `verify` hvis du har endret Kotlin-filer.
+
+## Struktur
 
 ```text
-apps/<app>/                # Spring Boot apps
-libs/bidrag-felles/        # Shared modules (bidrag-domene, bidrag-transport, feilhåndtering, etc.)
-libs/bidrag-beregn-felles/ # Shared calculation logic
-.nais/<app>/               # Nais manifests and environment config (q1, q2, prod)
-.github/workflows/         # One workflow per app: detect_changes → bygg_og_test → deploy_q1/q2/prod
+apps/<app>/                # Spring Boot-apper
+libs/bidrag-felles/        # Delte moduler (bidrag-domene, bidrag-transport, bidrag-commons, feilhåndtering, ...)
+libs/bidrag-beregn-felles/ # Delt beregningslogikk
+.nais/<app>/               # Nais-manifester og miljøkonfigurasjon (q1, q2, prod)
+.github/workflows/         # Én workflow per app: detect_changes → bygg_og_test → deploy_q1/q2/prod
 ```
 
-## Conventions
+## Konvensjoner
 
-- Keep changes small and focused. Don't rename, restructure or refactor working code outside the task.
-- Follow existing patterns in the app you are changing.
-- Use guard clauses and `require`/`check`. Prefer `val`, data classes and null-safety over `!!`.
-- No magic numbers or strings. Use constants or enums.
-- Reuse helpers from `bidrag-commons`/`bidrag-domene` instead of copying them.
-- No silent `catch (e: Exception) {}`. Use the shared exceptions in `bidrag-backend-feilhandtering`. Kafka listeners must not swallow errors.
-- No commented-out code and no TODO without a ticket.
-- Dependency versions are properties in the app's own `pom.xml`, not the root POM.
-- Flyway: never modify migrations that have already been applied, and follow the app's version format.
-
-## Security
-
-- No secrets, tokens or passwords in code, `application*.yaml`, tests or `.nais/*.yaml`. Secrets come from Nais/Azure.
-- Personal data (fnr, aktørId, names, addresses) goes only to `secureLogger` (team-logs), never to regular logs, exceptions or error responses.
-- Never log tokens, headers or full request/response bodies.
-- Every endpoint needs `@Protected` or `@ProtectedWithClaims`. `@Unprotected` requires justification. Access to person and case data goes through tilgangskontroll.
-- Validate input (`@Valid`, Jakarta constraints) on DTOs and Kafka payloads. Validation messages must not echo input (`${validatedValue}`).
-- SQL must use bind parameters, never string concatenation.
-- CodeQL fixes: a boolean `require()` or a denylist is not a sanitizer. Derive a new value, for example `Regex(...).matchEntire(value)?.value`.
-- GitHub Actions must be pinned to a SHA. Don't use `pull_request_target`.
+- Hold endringer små og avgrensede. Ikke endre navn på, omstrukturer eller reformater fungerende kode utenfor oppgaven.
+- Følg eksisterende mønstre i appen du endrer.
+- Bruk guard clauses og `require`/`check`. Foretrekk `val`, data classes og null-sikkerhet fremfor `!!`.
+- Bruk konstanter eller enums, ikke magiske tall eller strenger.
+- Gjenbruk hjelpefunksjoner fra `bidrag-commons` og `bidrag-domene` i stedet for å kopiere dem.
+- Ikke svelg feil. Kast et spesifikt unntak, bruk appens eksisterende feilhjelpere (for eksempel `ugyldigForespørsel(...)` i bidrag-behandling) eller `bidrag-backend-feilhandtering`. Kafka-lyttere må la feil propagere slik at retry fungerer.
+- Ikke commit utkommentert kode eller TODO-er uten et Favro-kort.
+- Legg avhengighetsversjoner som properties i appens egen `pom.xml`, ikke i rot-POM-en.
+- Flyway: endre aldri en migrasjon som allerede har kjørt. Følg appens eksisterende versjonsformat.
 
 ```kotlin
-// ❌ Personal data in the regular log, and SQL built from input
+// ❌ Svelger feilen, og kalleren ser ikke at noe gikk galt
+try {
+    vedtakConsumer.hentVedtak(vedtaksid)
+} catch (e: Exception) {
+    log.error(e) { "Feil" }
+    null
+}
+
+// ✅ Håndterer det forventede tilfellet og lar andre feil propagere
+try {
+    vedtakConsumer.hentVedtak(vedtaksid)
+} catch (e: HttpClientErrorException.NotFound) {
+    null
+}
+```
+
+## Perioder og beløp
+
+Feil i perioder og beløp endrer hva folk betaler eller mottar. Vær streng her.
+
+- Sjekk om `til`/`tom` er inklusiv eller eksklusiv der verdien kommer fra. Kildene varierer: en vedtaksperiodes `til` er eksklusiv (første måned etter perioden), mens en manuelt registrert `tom` er inklusiv (siste dag i perioden). Ikke sammenlign eller bland dem uten å konvertere.
+- Behandle `til = null` som en åpen periode. Håndter det eksplisitt ved sammenligning, overlapp og sortering.
+- Sammenlign `BigDecimal`-verdier med `compareTo`, ikke `==`. `BigDecimal("1.0") == BigDecimal("1.00")` gir `false`.
+- Angi alltid `RoundingMode` eksplisitt når du deler eller runder av.
+
+```kotlin
+// vedtaksperiode.til er eksklusiv: til = 2025-04 betyr at perioden slutter 2025-03-31
+
+// ❌ Gir 2025-04-30: perioden får én måned for mye
+val tom = vedtaksperiode.til?.atEndOfMonth()
+
+// ✅ Gir 2025-03-31
+val tom = vedtaksperiode.til?.minusMonths(1)?.atEndOfMonth()
+
+// ❌ Avhenger av skala
+if (beløp == BigDecimal.ZERO) return
+
+// ✅
+if (beløp.compareTo(BigDecimal.ZERO) == 0) return
+```
+
+## Sikkerhet
+
+- Ikke legg secrets, tokens eller passord i kode, `application*.yaml`, tester eller `.nais/*.yaml`. Secrets kommer fra Nais/Azure.
+- Personopplysninger (fnr, aktørId, navn, adresser) skal kun til `secureLogger` (team-logs). De må aldri havne i vanlige logger, unntaksmeldinger eller feilresponser.
+- Ikke logg tokens, headere eller hele request-/response-bodies.
+- Alle kontrollere skal ha `@Protected` eller `@ProtectedWithClaims`. Hvis du bruker `@Unprotected`, forklar hvorfor i en kommentar. Tilgang til person- og saksdata må gå gjennom tilgangskontroll (for eksempel `tilgangskontrollService.sjekkTilgangBehandling(...)`).
+- Valider inndata på DTO-er og Kafka-payloads med `@Valid` og Jakarta-constraints. Valideringsmeldinger må ikke gjenta inndataene (`${validatedValue}`).
+- SQL skal bruke bind-parametere, aldri strengkonkatenasjon.
+- CodeQL-fikser: en boolsk `require()` eller en nekteliste sanerer ikke inndata. Utled en ny verdi, for eksempel `Regex(...).matchEntire(value)?.value`.
+- Pinn GitHub Actions til en commit-SHA. Ikke bruk `pull_request_target`.
+
+```kotlin
+// ❌ fnr i vanlig logg, og SQL bygget fra inndata
 log.info { "Henter stønad for $fnr" }
 jdbcTemplate.query("SELECT * FROM stonad WHERE skyldner = '$fnr'", mapper)
 
 // ✅
+log.info { "Henter stønad for saksnummer=$saksnummer" }
 secureLogger.info { "Henter stønad for $fnr" }
 jdbcTemplate.query("SELECT * FROM stonad WHERE skyldner = ?", mapper, fnr)
 ```
 
-## Performance
+## Ytelse
 
-- Avoid N+1: don't call a repository or `RestTemplate` inside `map`/`forEach`. Use fetch joins, `@EntityGraph` or batch lookups. No new `FetchType.EAGER` on collections.
-- No remote calls or Kafka sends inside long `@Transactional` methods.
-- `@Transactional`, `@Cacheable` and `@Retryable` don't apply on self-invocation.
-- Large tables need paging or limits.
-- Check the key and TTL on `@Cacheable`, and never share user-specific data between users.
-- Close streams and responses. Avoid `runBlocking` on request threads.
+- Unngå N+1-spørringer: ikke kall et repository eller `RestTemplate` inne i `map`/`forEach`. Bruk fetch joins, `@EntityGraph` eller batch-oppslag. Ikke legg `FetchType.EAGER` på samlinger.
+- Ikke gjør eksterne kall eller send Kafka-meldinger inne i en lang `@Transactional`-metode.
+- `@Transactional`, `@Cacheable` og `@Retryable` har ingen effekt når en metode kaller en annen metode i samme klasse.
+- Bruk paginering eller en grense på spørringer mot store tabeller.
+- Sjekk nøkkel og TTL på `@Cacheable`. En cache må aldri dele én brukers data med en annen bruker.
+- Lukk strømmer og responser. Ikke bruk `runBlocking` på request-tråder.
+
+```kotlin
+// ❌ Én spørring per barn
+barn.map { grunnlagRepository.findByRolleId(it.id) }
+
+// ✅ Én spørring for alle barna
+grunnlagRepository.findAllByRolleIdIn(barn.map { it.id })
+```
 
 ## Testing
 
-- New logic and bug fixes need tests. Cover null, empty lists, overlapping or open periods (`til = null`) and boundary dates.
-- Use Norwegian backtick test names, for example ``fun `skal returnere tom liste når stønad mangler`()``, and Given/When/Then.
-- Use Kotest matchers (`shouldBe`), not `assertTrue(x != null)`.
-- Mock external services (WireMock/MockK), not domain logic.
-- Tests must be independent and deterministic. Don't use `LocalDate.now()` without a fixed clock or input.
-- Tools: JUnit 5, Kotest, MockK/mockito-kotlin, WireMock, H2/Testcontainers.
+- Ny logikk og bugfikser skal ha tester. Dekk `null`, tomme lister, overlappende og åpne perioder (`til = null`) og grensedatoer som første og siste dag i en måned.
+- Gi tester norske navn med backticks og strukturer dem som Given/When/Then.
+- Bruk Kotest-matchere (`shouldBe`, `shouldHaveSize`), ikke `assertTrue(x != null)`.
+- Mock eksterne tjenester (WireMock, MockK). Ikke mock domenelogikk.
+- Tester må være uavhengige og deterministiske. Ikke bruk `LocalDate.now()` uten en fast klokke eller en fast dato som inndata.
+- Verktøy: JUnit 5, Kotest, MockK/mockito-kotlin, WireMock, H2/Testcontainers.
 
-## Boundaries
+```kotlin
+@Test
+fun `skal returnere tom liste når stønad mangler`() {
+    // Given
+    every { stønadRepository.finnStønad(any()) } returns null
 
-### ✅ Always
+    // When
+    val perioder = stønadService.hentPerioder(saksnummer)
 
-- Run tests after changes
-- Validate all external input
+    // Then
+    perioder.shouldBeEmpty()
+}
+```
 
-### ⚠️ Ask first
+## Pull requests
 
-- Changing authentication mechanisms
-- Adding new dependencies
-- Modifying the database schema
+- Fyll ut alle seksjoner i `.github/pull_request_template.md`. Lenk til Favro-kortet og kryss av hvert punkt i sjekklisten, eller forklar hvorfor det ikke gjelder.
+- Skriv PR-tittel og beskrivelse på norsk bokmål. Beskriv hva endringen løser for brukeren, ikke bare hvilke filer som er endret.
+- Én PR per oppgave. Legg urelaterte fikser i en egen PR.
 
-### 🚫 Never
+## Grenser
 
-- Commit secrets or credentials
-- Skip input validation at external boundaries
+### ✅ Alltid
+
+- Kjør tester og ktlint for modulene du har endret
+- Valider all ekstern inndata
+
+### ⚠️ Spør først
+
+- Endre autentisering eller autorisasjon
+- Legge til en ny avhengighet
+- Endre databaseskjemaet
+- Endre en REST- eller Kafka-kontrakt (DTO-er i `bidrag-transport`/`bidrag-domene`)
+
+### 🚫 Aldri
+
+- Committe secrets eller påloggingsopplysninger
+- Hoppe over inndatavalidering ved eksterne grenser
+- Endre en Flyway-migrasjon som allerede har kjørt

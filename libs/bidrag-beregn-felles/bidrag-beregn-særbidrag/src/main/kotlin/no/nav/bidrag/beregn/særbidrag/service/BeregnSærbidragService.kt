@@ -6,6 +6,7 @@ import no.nav.bidrag.beregn.core.exception.UgyldigInputException
 import no.nav.bidrag.beregn.core.mapping.mapTilGrunnlag
 import no.nav.bidrag.beregn.core.service.BeregnService
 import no.nav.bidrag.beregn.core.service.ValutakursService
+import no.nav.bidrag.beregn.særbidrag.ManglerVurderingAvRimeligÅInnvilgeException
 import no.nav.bidrag.beregn.særbidrag.core.bidragsevne.BidragsevneCore
 import no.nav.bidrag.beregn.særbidrag.core.bidragsevne.dto.BeregnBidragsevneGrunnlagCore
 import no.nav.bidrag.beregn.særbidrag.core.bidragsevne.dto.BeregnBidragsevneResultatCore
@@ -170,6 +171,28 @@ internal class BeregnSærbidragService(
         null
     }
 
+    // Beregner bare BPs andel, uten saksbehandlers vurdering av om det er rimelig å innvilge særbidrag. Gir true hvis barnets inntekt er
+    // lik eller høyere enn 100 ganger forskuddssats. Løpende bidrag og bidragsevne trengs ikke i grunnlaget.
+    fun barnetsInntektErOverGrensenForSelvforsørget(grunnlag: BeregnGrunnlag, vedtakstype: Vedtakstype): Boolean {
+        // Sjekken bruker bare sjablontall
+        val sjablonListe = SjablonListe(sjablonSjablontallResponse = SjablonProvider.hentSjablontall())
+        val delberegningUtgift = grunnlag.grunnlagListe
+            .filtrerOgKonverterBasertPåEgenReferanse<DelberegningUtgift>(Grunnlagstype.DELBEREGNING_UTGIFT)
+            .first()
+        if (validerForBeregning(vedtakstype, delberegningUtgift.innhold, sjablonListe, grunnlag.periode) != null) return false
+
+        val bpAndelSærbidragGrunnlagTilCore =
+            BPAndelSærbidragCoreMapper.mapBPsAndelSærbidragGrunnlagTilCore(
+                beregnGrunnlag = grunnlag,
+                sjablontallMap = SjablonTallNavn.entries.associateBy { it.id },
+                sjablonListe = sjablonListe,
+                innslagKapitalinntekt =
+                finnInnslagKapitalinntektFraSjablontallListe(sjablonListe.sjablonSjablontallResponse)?.verdi ?: BigDecimal.ZERO,
+            ).copy(rimeligÅInnvilgeReferanse = null)
+
+        return beregnBPAndelSærbidrag(bpAndelSærbidragGrunnlagTilCore).resultatPeriodeListe.any { it.resultat.barnetErSelvforsørget }
+    }
+
     fun validerValutakode(løpendeBidragGrunnlag: LøpendeBidragGrunnlag): Boolean = løpendeBidragGrunnlag.løpendeBidragListe.all { it.valutakode == Valutakode.NOK }
 
     // ==================================================================================================================================================
@@ -261,6 +284,13 @@ internal class BeregnSærbidragService(
             )
 
         val bpAndelSærbidragResultatFraCore = beregnBPAndelSærbidrag(bpAndelSærbidragGrunnlagTilCore)
+
+        // Når barnets inntekt er lik eller høyere enn 100 ganger forskuddssats, må saksbehandler ha vurdert om det er rimelig å innvilge
+        // særbidrag
+        val barnetErSelvforsørget = bpAndelSærbidragResultatFraCore.resultatPeriodeListe.any { it.resultat.barnetErSelvforsørget }
+        if (barnetErSelvforsørget && beregnGrunnlag.grunnlagListe.none { it.type == Grunnlagstype.SÆRBIDRAG_RIMELIG_Å_INNVILGE }) {
+            throw ManglerVurderingAvRimeligÅInnvilgeException()
+        }
 
         grunnlagReferanseListe.addAll(
             lagGrunnlagslisteBpAndelSærbidrag(

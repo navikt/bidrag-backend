@@ -4,6 +4,8 @@ ingresses:
   - https://bidrag-grunnlag.intern.nav.no
 azure:
   tenant: nav.no
+  sidecar:
+    enabled: false
   familiebasak_url: familie-ba-sak.intern.nav.no
   familiebasak_scope: prod-gcp.teamfamilie.familie-ba-sak
   familieefsak_url: familie-ef-sak.intern.nav.no

@@ -94,10 +94,15 @@ mvn -pl apps/bidrag-grunnlag -am -Dtest=ValutakursgrunnlagMigrationTest -Dsurefi
 ```
 
 ## Testing i Swagger
-Applikasjonen testes enklest i Swagger (for generering av gyldig token, se over):
+Logg inn via Nais-sidecaren for å åpne Swagger i Nais:
 ```
-https://bidrag-grunnlag.intern.dev.nav.no/swagger-ui/index.html
+https://bidrag-grunnlag.intern.dev.nav.no/oauth2/login?redirect=/swagger-ui/index.html
 ```
+
+Nais-sidecaren logger deg inn med Entra ID (`trygdeetaten.no` i dev og `nav.no` i prod)
+og videresender brukerens eget token til applikasjonen, slik at kall fra Swagger blir
+utført som den innloggede brukeren. Automatisk innlogging (`autoLogin`) er skrudd av
+slik at tjenestekall over ingress med egne Entra ID-tokens ikke blir blokkert.
 
 ### Kjøre lokalt mot nais med lokal database
 ##### Start opp database

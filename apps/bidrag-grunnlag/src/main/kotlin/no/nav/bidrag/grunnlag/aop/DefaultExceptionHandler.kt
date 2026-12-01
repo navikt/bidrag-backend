@@ -3,6 +3,7 @@ package no.nav.bidrag.grunnlag.aop
 import com.fasterxml.jackson.databind.JsonMappingException
 import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.bidrag.commons.util.secureLogger
+import no.nav.security.token.support.spring.validation.interceptor.JwtTokenUnauthorizedException
 import org.hibernate.HibernateException
 import org.springframework.core.Ordered
 import org.springframework.core.annotation.Order
@@ -26,6 +27,17 @@ private val LOGGER = KotlinLogging.logger {}
 @ControllerAdvice
 @Suppress("unused")
 class DefaultExceptionHandler {
+
+    @ResponseBody
+    @ExceptionHandler(JwtTokenUnauthorizedException::class)
+    fun handleUnauthorizedException(): ResponseEntity<Void> {
+        val feilmelding = "Ugyldig eller manglende sikkerhetstoken"
+        LOGGER.warn { feilmelding }
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+            .header(HttpHeaders.WARNING, feilmelding)
+            .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+            .build()
+    }
 
     @ResponseBody
     @ExceptionHandler(HibernateException::class)

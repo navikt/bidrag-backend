@@ -1,10 +1,10 @@
 ---
-applyTo: "**/*.{kt,go,java,ts,tsx}"
+applyTo: "**/*.{kt,java,ts,tsx}"
 ---
 
 # Sikkerhetsprinsipper
 
-For detaljerte OWASP Top 10:2025-mønstre på kodenivå (Kotlin, Go, Java, Node.js), bruk `$security-owasp`-skillen.
+For detaljerte OWASP Top 10:2025-mønstre på kodenivå (Kotlin, Java, TypeScript), bruk `$security-owasp`-skillen.
 
 ## Kritiske regler (gjelder alltid)
 
@@ -13,8 +13,8 @@ For detaljerte OWASP Top 10:2025-mønstre på kodenivå (Kotlin, Go, Java, Node.
 - **Hemmeligheter fra environment** — hardkod aldri tokens, passord eller nøkler
 - **Verifiser eierskap til ressurs** — ikke bare "er autentisert", men "eier denne ressursen"
 - **Valider `azp` for M2M** — sjekk mot `AZURE_APP_PRE_AUTHORIZED_APPS`
-- **TLS 1.2+** — sett aldri `InsecureSkipVerify: true` eller deaktiver sertifikatvalidering
+- **TLS 1.2+** — deaktiver aldri sertifikat- eller vertsnavnsvalidering (f.eks. tillatende `TrustManager`/`HostnameVerifier`)
 
-For skanning-workflows (trivy, zizmor, govulncheck), bruk `$security-review`-skillen.
+For skanning-workflows (trivy, zizmor), bruk `$security-review`-skillen.
 For trusselmodellering på arkitekturnivå, bruk `$threat-model`-skillen.
 For å fikse CodeQL-/code-scanning-varsler korrekt, bruk `@codeql-fix`.
