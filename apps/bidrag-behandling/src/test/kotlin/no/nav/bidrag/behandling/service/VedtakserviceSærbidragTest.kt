@@ -11,14 +11,12 @@ import io.kotest.matchers.shouldNotBe
 import io.mockk.every
 import io.mockk.slot
 import io.mockk.verify
-import no.nav.bidrag.behandling.config.UnleashFeatures
 import no.nav.bidrag.behandling.database.datamodell.Behandling
 import no.nav.bidrag.behandling.database.datamodell.Inntekt
 import no.nav.bidrag.behandling.database.datamodell.Utgiftspost
 import no.nav.bidrag.behandling.database.datamodell.json.Omgjøringsdetaljer
 import no.nav.bidrag.behandling.service.NotatService.Companion.henteNotatinnhold
 import no.nav.bidrag.behandling.transformers.validering.virkningstidspunkt
-import no.nav.bidrag.behandling.utils.disableUnleashFeature
 import no.nav.bidrag.behandling.utils.hentGrunnlagstype
 import no.nav.bidrag.behandling.utils.hentGrunnlagstyper
 import no.nav.bidrag.behandling.utils.hentNotat
@@ -473,8 +471,6 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
     @Test
     @Transactional
     fun `Skal ta med vurdering om at det ikke er rimelig å innvilge særbidrag når barnets inntekt er over grensen`() {
-        disableUnleashFeature(UnleashFeatures.SPERR_SELVFORSØRGET_BARN_SÆRBIDRAG)
-
         val opprettVedtakRequest = fatteVedtakMedVurderingAvRimeligÅInnvilge(rimeligÅInnvilge = false, inntektBarn = BigDecimal(1000000))
 
         val vurdering = opprettVedtakRequest.grunnlagListe.filter { it.type == Grunnlagstype.SÆRBIDRAG_RIMELIG_Å_INNVILGE }
