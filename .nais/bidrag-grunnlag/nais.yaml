@@ -25,7 +25,7 @@ spec:
           - "azp_name"
     sidecar:
       enabled: true
-      autoLogin: true
+      autoLogin: false
   accessPolicy:
     inbound:
       rules:

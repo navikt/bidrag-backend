@@ -1,5 +1,6 @@
 package no.nav.bidrag.grunnlag
 
+import io.swagger.v3.oas.annotations.ExternalDocumentation
 import io.swagger.v3.oas.annotations.OpenAPIDefinition
 import io.swagger.v3.oas.annotations.enums.SecuritySchemeType
 import io.swagger.v3.oas.annotations.info.Info
@@ -31,7 +32,20 @@ const val LIVE_PROFILE = "live"
 
 @Configuration
 @OpenAPIDefinition(
-    info = Info(title = "bidrag-grunnlag", version = "v1"),
+    info = Info(
+        title = "bidrag-grunnlag",
+        version = "v1",
+        description = "API for innhenting og forvaltning av grunnlag i bidrag.\n\n" +
+            "### Innlogging\n" +
+            "- [Logg inn med Entra ID](/oauth2/login?redirect=/swagger-ui/index.html) – " +
+            "logger inn via Nais-sidecaren og videresender brukerens token automatisk på alle kall fra Swagger.\n" +
+            "- [Logg ut](/oauth2/logout?redirect=/swagger-ui/index.html)\n\n" +
+            "Alternativt kan du bruke **Authorize**-knappen for å legge inn et manuelt Bearer JWT-token.",
+    ),
+    externalDocs = ExternalDocumentation(
+        description = "Logg inn med Entra ID",
+        url = "/oauth2/login?redirect=/swagger-ui/index.html",
+    ),
     security = [SecurityRequirement(name = "bearer-key")],
 )
 @EnableJwtTokenValidation
@@ -40,6 +54,9 @@ const val LIVE_PROFILE = "live"
     name = "bearer-key",
     scheme = "bearer",
     type = SecuritySchemeType.HTTP,
+    description = "Lim inn et gyldig Entra ID Bearer-token, eller " +
+        "[logg inn med Entra ID](/oauth2/login?redirect=/swagger-ui/index.html) via Nais-sidecaren " +
+        "slik at token sendes automatisk uten å fylle inn feltet her.",
 )
 @EnableUserCache
 @EnableRetry
