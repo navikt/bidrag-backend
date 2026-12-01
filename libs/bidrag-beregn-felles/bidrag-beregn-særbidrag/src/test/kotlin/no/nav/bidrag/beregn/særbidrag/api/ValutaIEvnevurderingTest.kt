@@ -29,6 +29,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidrag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SjablonSamværsfradragPeriode
+import no.nav.bidrag.transport.behandling.felles.grunnlag.SærbidragRimeligÅInnvilgeGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutaPar
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutakursGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
@@ -194,7 +195,7 @@ internal class ValutaIEvnevurderingTest {
         )
 
         // When
-        val resultat = BeregnSærbidragApi(ValutakursService(consumer)).beregn(grunnlagForPeriode(periode, oppgitt), Vedtakstype.FASTSETTELSE)
+        val resultat = BeregnSærbidragApi(ValutakursService(consumer)).beregn(grunnlagForPeriode(periode, oppgitt, rimeligeÅInnvilgeGrunnlag()), Vedtakstype.FASTSETTELSE)
 
         // Then
         val totaler = resultat.grunnlagListe
@@ -516,7 +517,12 @@ internal class ValutaIEvnevurderingTest {
             },
         )
 
-        val resultat = api.beregn(grunnlag, Vedtakstype.FASTSETTELSE)
+        val resultat = api.beregn(
+            grunnlag.copy(
+                grunnlagListe = grunnlag.grunnlagListe + rimeligeÅInnvilgeGrunnlag(),
+            ),
+            Vedtakstype.FASTSETTELSE,
+        )
         val totaler = resultat.grunnlagListe
             .filter { it.type == Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_BEREGNEDE_TOTALBIDRAG }
             .map { it.innholdTilObjekt<DelberegningBidragspliktigesBeregnedeTotalbidrag>() }
@@ -541,7 +547,12 @@ internal class ValutaIEvnevurderingTest {
             valuta = Valutakode.NOK,
         )
 
-        val resultat = api.beregn(grunnlag, Vedtakstype.FASTSETTELSE)
+        val resultat = api.beregn(
+            grunnlag.copy(
+                grunnlagListe = grunnlag.grunnlagListe + rimeligeÅInnvilgeGrunnlag(),
+            ),
+            Vedtakstype.FASTSETTELSE,
+        )
         val totalgrunnlag = resultat.grunnlagListe.single {
             it.type == Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_BEREGNEDE_TOTALBIDRAG
         }
@@ -605,6 +616,14 @@ internal class ValutaIEvnevurderingTest {
         )
     }
 
+    private fun rimeligeÅInnvilgeGrunnlag(): GrunnlagDto = GrunnlagDto(
+        referanse = "særbidrag_rimelig_å_innvilge",
+        type = Grunnlagstype.SÆRBIDRAG_RIMELIG_Å_INNVILGE,
+        innhold =
+        POJONode(
+            SærbidragRimeligÅInnvilgeGrunnlag(rimeligÅInnvilge = true, begrunnelse = "<p>Særlige forhold</p>"),
+        ),
+    )
     private fun kursgrunnlag(periode: ÅrMånedsperiode, kurs: String) = GrunnlagDto(
         referanse = "kurs_${periode.fom}",
         type = Grunnlagstype.VALUTAKURS_GRUNNLAG,
