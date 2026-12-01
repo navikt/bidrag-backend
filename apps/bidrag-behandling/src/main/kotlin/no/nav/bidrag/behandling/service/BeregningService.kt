@@ -183,9 +183,9 @@ class BeregningService(
                     val beregningRequest =
                         mapper.byggGrunnlagForBeregning(behandling, søknasdbarn)
                     val beregnGrunnlag = beregningRequest.beregnGrunnlag
-                beregnSærbidragApi
-                    .beregn(
-                        beregnGrunnlag,
+                    beregnSærbidragApi
+                        .beregn(
+                            beregnGrunnlag,
                             behandling.omgjøringsdetaljer?.opprinneligVedtakstype ?: behandling.vedtakstype,
                         ).also { it.validerForSærbidrag() }
                 } catch (e: ManglerVurderingAvRimeligÅInnvilgeException) {
