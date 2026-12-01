@@ -44,6 +44,7 @@ import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
 import no.nav.bidrag.domene.enums.inntekt.Inntektstype
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.domene.util.trimToNull
 import no.nav.bidrag.transport.behandling.inntekt.response.SummertÅrsinntekt
 import no.nav.bidrag.transport.felles.ifTrue
 import no.nav.bidrag.transport.felles.toCompactString
@@ -70,109 +71,83 @@ class InntektService(
     fun justerInntektOffentligePerioderEtterSisteGrunnlag(behandling: Behandling) {
         val aktiveGrunnlag = behandling.grunnlag.hentAlleAktiv()
         behandling.roller.forEach { rolle ->
-            val inntekterRolle =
-                behandling.inntekter.filter {
-                    it.erSammeRolle(rolle) && it.kilde == Kilde.OFFENTLIG
-                }
+            val offentligeInntekterForRolle =
+                behandling.inntekter.filter { it.erSammeRolle(rolle) && it.kilde == Kilde.OFFENTLIG }
+
             eksplisitteYtelser.forEach { type ->
-                val summerteInntekter = aktiveGrunnlag.henteBearbeidaInntekterForType(type.tilGrunnlagsdataType(), rolle)
-                if (summerteInntekter != null) {
-                    val finnesMinstEnPeriodeSomManglerBasertPåInnhentet =
-                        summerteInntekter.inntekter.any { inntekt ->
-                            val finnesMatchendeInntekt =
-                                inntekterRolle.any {
-                                    it.type == type && it.opprinneligFom == inntekt.periode.fom.atDay(1) &&
-                                        it.opprinneligTom == inntekt.periode.til?.atEndOfMonth()
-                                }
-                            if (!finnesMatchendeInntekt) {
-                                secureLogger.warn {
-                                    "Avvikshåndtering!: Fant inntekter som ikke matcher med siste innhentet offentlige opplysninger for type=$type rolle=${rolle.ident}, inntekt=${inntekt.periode}. Justerer periodene"
-                                }
-                            }
-                            return@any !finnesMatchendeInntekt
+                val grunnlagsdatatype = type.tilGrunnlagsdataType()
+                val innhentedeInntekter =
+                    aktiveGrunnlag.henteBearbeidaInntekterForType(grunnlagsdatatype, rolle)?.inntekter
+                        ?: return@forEach
+                val lagredeInntekter = offentligeInntekterForRolle.filter { it.type == type }
+
+                synkroniserOffentligeInntekterVedAvvik(
+                    behandling = behandling,
+                    rolle = rolle,
+                    grunnlagsdatatype = grunnlagsdatatype,
+                    lagredeInntekter = lagredeInntekter,
+                    innhentedeInntekter = innhentedeInntekter,
+                    loggAvvik = { periode ->
+                        secureLogger.warn {
+                            "Avvikshåndtering!: Fant inntekter som ikke matcher med siste innhentet offentlige opplysninger for type=$type rolle=${rolle.ident}, inntekt=$periode. Justerer periodene"
                         }
-                    val finnesMinstEnPeriodeMedAvvik =
-                        inntekterRolle.filter { it.type == type }.any { inntekt ->
-                            val finnesMatchendeInntekt =
-                                summerteInntekter.inntekter.any {
-                                    inntekt.type == type && inntekt.opprinneligFom == it.periode.fom.atDay(1) &&
-                                        inntekt.opprinneligTom == it.periode.til?.atEndOfMonth()
-                                }
-                            if (!finnesMatchendeInntekt) {
-                                secureLogger.warn {
-                                    "Avvikshåndtering!: Fant inntekter som ikke matcher med siste innhentet offentlige opplysninger for type=$type rolle=${rolle.ident}, inntekt=${inntekt.periode}. Justerer periodene"
-                                }
-                            }
-                            return@any !finnesMatchendeInntekt
-                        }
-                    if (finnesMinstEnPeriodeMedAvvik || finnesMinstEnPeriodeSomManglerBasertPåInnhentet) {
-                        oppdatereAutomatiskInnhentaOffentligeInntekter(
-                            behandling,
-                            rolle,
-                            summerteInntekter.inntekter,
-                            type.tilGrunnlagsdataType(),
-                        )
-                        feilfiksOpprettOffentligeInntekterSomMangler(
-                            behandling,
-                            rolle,
-                            summerteInntekter.inntekter,
-                            type.tilGrunnlagsdataType(),
-                        )
-                    }
+                    },
+                ) { lagret, innhentet ->
+                    lagret.harSammeOpprinneligePeriode(innhentet.periode)
                 }
             }
 
-            val summerteSkatteplikigeInntekter =
-                aktiveGrunnlag.henteBearbeidaInntekterForType(
-                    Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER,
-                    rolle,
-                )
-            if (summerteSkatteplikigeInntekter != null) {
-                val inntekterSomIkkeErYtelser =
-                    inntekterRolle.filter { it.type !in eksplisitteYtelser }
+            aktiveGrunnlag
+                .henteBearbeidaInntekterForType(Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER, rolle)
+                ?.let { summerteSkattepliktigeInntekter ->
+                    val lagredeInntekter = offentligeInntekterForRolle.filter { it.type !in eksplisitteYtelser }
 
-                val finnesMinstEnPeriodeSomManglerBasertPåInnhentet =
-                    summerteSkatteplikigeInntekter.inntekter.any { grunnlagsinntekt ->
-                        val periode = grunnlagsinntekt.periode
-                        inntekterSomIkkeErYtelser.none {
-                            it.type == grunnlagsinntekt.inntektRapportering &&
-                                it.opprinneligFom == periode.fom.atDay(1) &&
-                                it.opprinneligTom == periode.til?.atEndOfMonth() &&
-                                (
-                                    it.gjelderBarnIdent.isNullOrEmpty() ||
-                                        it.gjelderBarnIdent == grunnlagsinntekt.gjelderBarnPersonId.trimToNull()
-                                    )
-                        }
+                    synkroniserOffentligeInntekterVedAvvik(
+                        behandling = behandling,
+                        rolle = rolle,
+                        grunnlagsdatatype = Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER,
+                        lagredeInntekter = lagredeInntekter,
+                        innhentedeInntekter = summerteSkattepliktigeInntekter.inntekter,
+                    ) { lagret, innhentet ->
+                        lagret.type == innhentet.inntektRapportering &&
+                            lagret.harSammeOpprinneligePeriode(innhentet.periode) &&
+                            lagret.matcherBarn(innhentet.gjelderBarnPersonId)
                     }
-                val finnesMinstEnPeriodeMedAvvik =
-                    inntekterSomIkkeErYtelser.any { inntekt ->
-                        summerteSkatteplikigeInntekter.inntekter.none { grunnlagsinntekt ->
-                            inntekt.type == grunnlagsinntekt.inntektRapportering &&
-                                inntekt.opprinneligFom == grunnlagsinntekt.periode.fom.atDay(1) &&
-                                inntekt.opprinneligTom == grunnlagsinntekt.periode.til?.atEndOfMonth() &&
-                                (
-                                    inntekt.gjelderBarnIdent.isNullOrEmpty() ||
-                                        inntekt.gjelderBarnIdent == grunnlagsinntekt.gjelderBarnPersonId.trimToNull()
-                                    )
-                        }
-                    }
-                if (finnesMinstEnPeriodeMedAvvik || finnesMinstEnPeriodeSomManglerBasertPåInnhentet) {
-                    oppdatereAutomatiskInnhentaOffentligeInntekter(
-                        behandling,
-                        rolle,
-                        summerteSkatteplikigeInntekter.inntekter,
-                        Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER,
-                    )
-                    feilfiksOpprettOffentligeInntekterSomMangler(
-                        behandling,
-                        rolle,
-                        summerteSkatteplikigeInntekter.inntekter,
-                        Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER,
-                    )
                 }
-            }
         }
     }
+
+    private fun synkroniserOffentligeInntekterVedAvvik(
+        behandling: Behandling,
+        rolle: Rolle,
+        grunnlagsdatatype: Grunnlagsdatatype,
+        lagredeInntekter: List<Inntekt>,
+        innhentedeInntekter: List<SummertÅrsinntekt>,
+        loggAvvik: ((Any?) -> Unit)? = null,
+        matcher: (Inntekt, SummertÅrsinntekt) -> Boolean,
+    ) {
+        val manglerLagretPeriode =
+            innhentedeInntekter.any { innhentet ->
+                val mangler = lagredeInntekter.none { lagret -> matcher(lagret, innhentet) }
+                if (mangler) loggAvvik?.invoke(innhentet.periode)
+                mangler
+            }
+        val harAvvikendeLagretPeriode =
+            lagredeInntekter.any { lagret ->
+                val avviker = innhentedeInntekter.none { innhentet -> matcher(lagret, innhentet) }
+                if (avviker) loggAvvik?.invoke(lagret.periode)
+                avviker
+            }
+
+        if (manglerLagretPeriode || harAvvikendeLagretPeriode) {
+            oppdatereAutomatiskInnhentaOffentligeInntekter(behandling, rolle, innhentedeInntekter, grunnlagsdatatype)
+            feilfiksOpprettOffentligeInntekterSomMangler(behandling, rolle, innhentedeInntekter, grunnlagsdatatype)
+        }
+    }
+
+    private fun Inntekt.harSammeOpprinneligePeriode(periode: ÅrMånedsperiode): Boolean = opprinneligFom == periode.fom.atDay(1) && opprinneligTom == periode.til?.atEndOfMonth()
+
+    private fun Inntekt.matcherBarn(gjelderBarnPersonId: String): Boolean = gjelderBarnIdent.isNullOrEmpty() || gjelderBarnIdent == gjelderBarnPersonId.trimToNull()
 
     @Transactional
     fun rekalkulerPerioderInntekter(
