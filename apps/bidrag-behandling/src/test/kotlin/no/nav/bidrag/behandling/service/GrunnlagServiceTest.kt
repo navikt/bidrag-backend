@@ -1266,6 +1266,10 @@ class GrunnlagServiceTest : TestContainerRunner() {
                     grunnlagListe.filter { it.aktiv == null } shouldHaveSize 3
                     grunnlagListe
                         .filter { it.type == Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER && !it.erBearbeidet } shouldHaveSize 2
+                    grunnlagListe
+                        .filter { it.type == Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER && !it.erBearbeidet }
+                        .maxBy { it.innhentet }
+                        .aktiv shouldNotBe null
                 }
             }
 
@@ -1632,7 +1636,7 @@ class GrunnlagServiceTest : TestContainerRunner() {
 
                 assertSoftly(småbarnstillegg) { sb ->
                     sb.size shouldBe 3
-                    sb.filter { it.aktiv != null } shouldHaveSize 3
+                    sb.filter { it.aktiv != null } shouldHaveSize 2
                     sb.filter { it.erBearbeidet } shouldHaveSize 1
                 }
             }
