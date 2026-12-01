@@ -12,6 +12,7 @@ import no.nav.bidrag.beregn.core.exception.UgyldigInputException
 import no.nav.bidrag.beregn.core.service.ValutakursService
 import no.nav.bidrag.beregn.særbidrag.BeregnSærbidragApi
 import no.nav.bidrag.beregn.særbidrag.testdata.SjablonApiStub
+import no.nav.bidrag.commons.service.sjablon.Samværsfradrag
 import no.nav.bidrag.commons.service.sjablon.SjablonProvider
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
@@ -27,6 +28,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBidragspli
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidrag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragGrunnlag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.SjablonSamværsfradragPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutaPar
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutakursGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
@@ -50,6 +52,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.LocalDate
 import java.time.YearMonth
 
 internal class ValutaIEvnevurderingTest {
@@ -428,6 +431,63 @@ internal class ValutaIEvnevurderingTest {
     }
 
     @Test
+    fun `skal referere til riktig samværsfradrag når valutakurs og fradrag endres første juli`() {
+        // Given
+        val førstePeriode = ÅrMånedsperiode("2021-06", "2021-07")
+        val andrePeriode = ÅrMånedsperiode("2021-07", "2021-08")
+        every { SjablonProvider.hentSjablonSamværsfradrag() } returns listOf(
+            Samværsfradrag(
+                samvaersklasse = Samværsklasse.SAMVÆRSKLASSE_1.bisysKode,
+                alderTom = 99,
+                datoFom = LocalDate.of(2020, 7, 1),
+                datoTom = LocalDate.of(2021, 6, 30),
+                belopFradrag = BigDecimal("500"),
+            ),
+            Samværsfradrag(
+                samvaersklasse = Samværsklasse.SAMVÆRSKLASSE_1.bisysKode,
+                alderTom = 99,
+                datoFom = LocalDate.of(2021, 7, 1),
+                datoTom = LocalDate.of(9999, 12, 31),
+                belopFradrag = BigDecimal("700"),
+            ),
+        )
+        val grunnlag = grunnlagForPeriode(
+            ÅrMånedsperiode(førstePeriode.fom, andrePeriode.til),
+            kursgrunnlag(førstePeriode, "6"),
+            kursgrunnlag(andrePeriode, "12"),
+            samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1,
+        )
+
+        // When
+        val resultat = api.beregn(grunnlag, Vedtakstype.FASTSETTELSE)
+
+        // Then
+        val totalgrunnlag = resultat.grunnlagListe
+            .filter { it.type == Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_BEREGNEDE_TOTALBIDRAG }
+            .sortedBy { it.innholdTilObjekt<DelberegningBidragspliktigesBeregnedeTotalbidrag>().periode.fom }
+        val totaler = totalgrunnlag.map { it.innholdTilObjekt<DelberegningBidragspliktigesBeregnedeTotalbidrag>() }
+        val sjablongrunnlag = resultat.grunnlagListe
+            .filter { it.type == Grunnlagstype.SJABLON_SAMVARSFRADRAG }
+            .sortedBy { it.innholdTilObjekt<SjablonSamværsfradragPeriode>().periode.fom }
+        val sjabloner = sjablongrunnlag.map { it.innholdTilObjekt<SjablonSamværsfradragPeriode>() }
+
+        assertThat(totaler.map { it.periode }).containsExactly(førstePeriode, andrePeriode)
+        assertThat(totaler.map { it.bidragspliktigesBeregnedeTotalbidrag }).containsExactly(BigDecimal("6500.00"), BigDecimal("12700.00"))
+        assertThat(totaler.map { it.beregnetBidragPerBarnListe.single().samværsfradrag })
+            .containsExactly(BigDecimal("500"), BigDecimal("700"))
+        assertThat(sjabloner.map { it.periode }).containsExactly(
+            ÅrMånedsperiode("2020-07", "2021-07"),
+            ÅrMånedsperiode(YearMonth.of(2021, 7), null),
+        )
+        assertThat(sjabloner.map { it.beløpFradrag }).containsExactly(BigDecimal("500"), BigDecimal("700"))
+        assertThat(sjablongrunnlag.map { it.referanse }).doesNotHaveDuplicates()
+        assertThat(totalgrunnlag[0].grunnlagsreferanseListe)
+            .contains(sjablongrunnlag[0].referanse).doesNotContain(sjablongrunnlag[1].referanse)
+        assertThat(totalgrunnlag[1].grunnlagsreferanseListe)
+            .contains(sjablongrunnlag[1].referanse).doesNotContain(sjablongrunnlag[0].referanse)
+    }
+
+    @Test
     fun `skal summere NOK og eurobidrag en gang per delperiode`() {
         val førstePeriode = ÅrMånedsperiode("2020-06", "2020-07")
         val andrePeriode = ÅrMånedsperiode("2020-07", "2020-08")
@@ -527,8 +587,9 @@ internal class ValutaIEvnevurderingTest {
         periode: ÅrMånedsperiode,
         vararg valutakurser: GrunnlagDto,
         valuta: Valutakode = Valutakode.EUR,
+        samværsklasse: Samværsklasse = Samværsklasse.SAMVÆRSKLASSE_0,
     ): BeregnGrunnlag {
-        val original = grunnlag(valuta)
+        val original = grunnlag(valuta, samværsklasse = samværsklasse)
         return original.copy(
             periode = periode,
             grunnlagListe = original.grunnlagListe.map {
