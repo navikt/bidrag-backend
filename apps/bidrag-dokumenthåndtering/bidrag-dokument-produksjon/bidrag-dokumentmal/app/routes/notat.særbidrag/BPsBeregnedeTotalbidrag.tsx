@@ -149,7 +149,10 @@ export const BPsBeregnedeTotalbidrag = ({
                     },
                     {
                       content: formatterBeløpForBeregning(
-                        row.beregnetBidragNOK,
+                        row.beregnetBidragNOK ??
+                          (row.valutakode === "NOK"
+                            ? row.beregnetBidrag
+                            : undefined),
                         true,
                       ),
                     },
