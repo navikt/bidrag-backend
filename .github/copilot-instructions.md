@@ -1,78 +1,78 @@
-# Copilot code review instructions for bidrag-backend
+# Copilot-instruksjoner for kodegjennomgang i bidrag-backend
 
-Copilot code review also reads `AGENTS.md`. It contains the shared rules for conventions, periods and amounts, security, performance and testing. This file only adds what is specific to review.
+Copilot code review leser også `AGENTS.md`. Den inneholder fellesregler for konvensjoner, perioder og beløp, sikkerhet, ytelse og testing. Denne filen legger bare til det som gjelder kodegjennomgang.
 
-## How to write comments
+## Hvordan skrive kommentarer
 
-- Write in clear, concise Norwegian bokmål. Keep code, identifiers, annotations and error messages unchanged.
-- State **what** is wrong, **why** it matters (give a concrete failure scenario or input example), and **how** to fix it.
-- Include a short code suggestion or `suggestion` block whenever the fix is concrete.
-- Reference exact `path:line` when pointing to related code outside the commented line (e.g. callers, contracts, or other occurrences of the same issue).
-- Avoid vague comments ("bør forbedres", "vurder å refaktorere") without a concrete reason and alternative.
+- Skriv på klart og konsist bokmål. Behold kode, identifikatorer, annotasjoner og feilmeldinger uendret.
+- Si **hva** som er feil, **hvorfor** det har betydning (gi et konkret feilscenario eller inndataeksempel), og **hvordan** det fikses.
+- Ta med et kort kodeforslag eller en `suggestion`-blokk når fiksen er konkret.
+- Referer til eksakt `path:line` når du peker til relatert kode utenfor den kommenterte linjen (for eksempel kallere, kontrakter eller andre forekomster av samme feil).
+- Unngå vage kommentarer («bør forbedres», «vurder å refaktorere») uten en konkret grunn og et alternativ.
 
-Example:
+Eksempel:
 
 > `vedtaksperiode.til` er eksklusiv, så `til.atEndOfMonth()` gir én måned for mye (f.eks. gir `til = 2025-04` sluttdato `2025-04-30` i stedet for `2025-03-31`).
 > Bruk `vedtaksperiode.til?.minusMonths(1)?.atEndOfMonth()`. Samme mønster finnes i `AnnenMapper.kt:84`.
 
-## What to look for, in priority order
+## Hva du skal se etter, i prioritert rekkefølge
 
-The bugs that matter most here change what people pay or receive, or expose personal data. Comment on these first.
+Feilene som betyr mest her, endrer hva folk betaler eller mottar, eller eksponerer personopplysninger. Kommenter disse først.
 
-### 1. Critical
+### 1. Kritisk
 
-- **Personal data leaks:** PII (fnr, aktørId, names, addresses) outside `secureLogger`, including exception messages, error responses, or `${validatedValue}` in validation messages.
-- **Missing access control:** missing `@Protected`/`@ProtectedWithClaims`, unjustified `@Unprotected`, or missing tilgangskontroll check on person/case data.
-- **Wrong periods or amounts:** inclusive/exclusive `til`/`tom` mix-up, unhandled `til = null`, `BigDecimal` compared with `==`, or missing `RoundingMode`.
-- **Secrets:** hardcoded credentials or committed `.env` files.
-- **Data loss:** edited Flyway migration that has already run, destructive migration, or unguarded bulk `UPDATE`/`DELETE`.
-- **Breaking contracts:** backward-incompatible REST or Kafka DTO changes in `bidrag-transport`/`bidrag-domene`.
-- **Kafka:** swallowed errors or non-idempotent consumers.
+- **Lekkasje av personopplysninger:** PII (fnr, aktørId, navn, adresser) utenfor `secureLogger`, inkludert i unntaksmeldinger, feilresponser eller `${validatedValue}` i valideringsmeldinger.
+- **Manglende tilgangskontroll:** manglende `@Protected`/`@ProtectedWithClaims`, ubegrunnet `@Unprotected`, eller manglende tilgangskontroll på person- eller saksdata.
+- **Feil i perioder eller beløp:** sammenblanding av inklusiv og eksklusiv `til`/`tom`, uhåndtert `til = null`, `BigDecimal` sammenlignet med `==`, eller manglende `RoundingMode`.
+- **Hemmeligheter:** hardkodede påloggingsopplysninger eller innsjekkede `.env`-filer.
+- **Datatap:** endret Flyway-migrasjon som allerede har kjørt, destruktiv migrasjon, eller usikret masse-`UPDATE`/`DELETE`.
+- **Brudd på kontrakter:** bakoverinkompatible REST- eller Kafka-DTO-endringer i `bidrag-transport`/`bidrag-domene`.
+- **Kafka:** svelgede feil eller ikke-idempotente konsumenter.
 
-### 2. Important
+### 2. Viktig
 
-- **Performance:** N+1 queries, unbounded queries on large tables, remote calls inside `@Transactional`, or self-invocation of `@Transactional`/`@Cacheable`/`@Retryable`.
-- **Tests:** new logic or bug fix without tests, deleted assertions, or `@Disabled`/`skipTests` without a reason.
-- **Error handling:** swallowed exceptions or background jobs that drop failures.
-- **Integrations:** new external clients, Kafka topic/serialization changes, or retry/circuit-breaker changes.
-- **Architecture:** business logic in controllers/repositories, or divergence from the app's existing patterns.
-- **Scope:** unrelated renames, refactoring, or reformatting outside the PR's goal.
+- **Ytelse:** N+1-spørringer, ubegrensede spørringer mot store tabeller, eksterne kall inne i `@Transactional`, eller selvkall til `@Transactional`/`@Cacheable`/`@Retryable`.
+- **Tester:** ny logikk eller bugfix uten tester, slettede assertions, eller `@Disabled`/`skipTests` uten begrunnelse.
+- **Feilhåndtering:** svelgede unntak eller bakgrunnsjobber som mister feil.
+- **Integrasjoner:** nye eksterne klienter, endringer i Kafka-topic eller serialisering, eller endringer i retry/circuit-breaker.
+- **Arkitektur:** forretningslogikk i kontrollere eller repositories, eller avvik fra eksisterende mønstre i appen.
+- **Omfang:** urelaterte navneendringer, refaktorering eller reformatering utenfor målet med PR-en.
 
-### 3. Suggestion
+### 3. Forslag
 
-- Only suggest readability or naming changes when they make the code clearly easier to understand or test. Show the rewritten code.
+- Foreslå bare endringer i lesbarhet eller navngiving når de gjør koden tydelig enklere å forstå eller teste. Vis den omskrevne koden.
 
-## Security fixes (CodeQL)
+## Sikkerhetsfikser (CodeQL)
 
-- Flag fixes that only add a boolean `require()`/`check()` or denylist without deriving a sanitized value (see `AGENTS.md`), or that silence an alert without addressing the untrusted input.
+- Flagg fikser som bare legger til en boolsk `require()`/`check()` eller en nekteliste uten å utlede en sanert verdi (se `AGENTS.md`), eller som demper et varsel uten å håndtere de upålitelige inndataene.
 
-## Infrastructure
+## Infrastruktur
 
-Flag these changes so a person checks them.
+Flagg disse endringene slik at en person sjekker dem.
 
 **Nais (`.nais/**/*.yaml`):**
 
-- `accessPolicy` inbound or outbound rules
-- New secrets, scopes, `envFrom` references or environment variables with `SECRET`, `TOKEN`, `CREDENTIAL` or `PASSWORD` in the name
-- `azure.application`, `tokenx` or `idporten` configuration
-- Lower CPU or memory limits, or fewer replicas
+- Innkommende eller utgående regler i `accessPolicy`
+- Nye secrets, scopes, `envFrom`-referanser eller miljøvariabler med `SECRET`, `TOKEN`, `CREDENTIAL` eller `PASSWORD` i navnet
+- Konfigurasjon av `azure.application`, `tokenx` eller `idporten`
+- Lavere CPU- eller minnegrenser, eller færre replikaer
 
 **GitHub Actions (`.github/workflows/`):**
 
-- Actions not pinned to a commit SHA (for example `@v4` or `@main`)
-- `pull_request_target` triggers
-- New `permissions`, or secrets used in new steps
-- Changed deploy targets or environments, or removed or weakened test steps
-- A new app workflow that doesn't follow `detect_changes` → `bygg_og_test` → `deploy_q1`/`deploy_q2`/`deploy_prod`
+- Actions som ikke er pinnet til en commit-SHA (for eksempel `@v4` eller `@main`)
+- `pull_request_target`-triggere
+- Nye `permissions`, eller secrets brukt i nye steg
+- Endrede deploy-mål eller miljøer, eller fjernede eller svekkede teststeg
+- En ny app-workflow som ikke følger `detect_changes` → `bygg_og_test` → `deploy_q1`/`deploy_q2`/`deploy_prod`
 
-**Other:**
+**Annet:**
 
-- CORS changes, especially `allowedOrigins` set to `*`
-- Changes to token handling (Azure AD, TokenX, ID-porten, Maskinporten)
+- CORS-endringer, spesielt `allowedOrigins` satt til `*`
+- Endringer i token-håndtering (Azure AD, TokenX, ID-porten, Maskinporten)
 
-## Don't comment on
+## Ikke kommenter på
 
-- Formatting or import order. ktlint checks this in `mvn verify`.
-- Norwegian domain terms in code (`stønad`, `vedtak`, `beløp`). Don't suggest translating them.
-- Personal style preferences that don't affect correctness, security or readability.
-- The same issue more than once. Comment on the first occurrence and mention that it happens elsewhere.
+- Formatering eller importrekkefølge. ktlint sjekker dette i `mvn verify`.
+- Norske domeneord i kode (`stønad`, `vedtak`, `beløp`). Ikke foreslå å oversette dem.
+- Personlige stilpreferanser som ikke påvirker korrekthet, sikkerhet eller lesbarhet.
+- Samme feil mer enn én gang. Kommenter første forekomst og nevn at det skjer flere steder.
