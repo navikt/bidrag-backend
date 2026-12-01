@@ -142,6 +142,7 @@ import no.nav.bidrag.domene.enums.diverse.Kilde
 import no.nav.bidrag.domene.enums.person.Bostatuskode
 import no.nav.bidrag.domene.enums.person.Familierelasjon
 import no.nav.bidrag.domene.enums.rolle.Rolletype
+import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.vedtak.BeregnTil
 import no.nav.bidrag.domene.enums.vedtak.Innkrevingstype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
@@ -1101,10 +1102,9 @@ class Dtomapper(
                 val privatAvtale = privatAvtale.find { it.person?.ident == barn.ident }
                 val beløpshistorikk = barn.finnBeløpshistorikk(privatAvtale?.stønadstype)
                 val sakForBarn =
-                    if (barn.saksnummer.isNullOrBlank() || barn.enhet.isNullOrBlank()) {
-                        bpsSaker.find { it.barn.any { it.fødselsnummer?.verdi == barn.ident } }
-                    } else {
-                        null
+                    bpsSaker.find {
+                        it.saksnummer.verdi == barn.saksnummer ||
+                            it.barn.any { barnISak -> barnISak.fødselsnummer?.verdi == barn.ident }
                     }
                 PrivatAvtaleAndreBarnDtoV2(
                     PersoninfoDto(
@@ -1121,6 +1121,7 @@ class Dtomapper(
                     perioderLøperBidrag = beløpshistorikk?.periodeListe?.map { it.periode } ?: emptyList(),
                     saksnummer = barn.saksnummer ?: sakForBarn?.saksnummer?.verdi,
                     enhet = barn.enhet ?: sakForBarn?.eierfogd?.verdi,
+                    erSakskategoriUtland = sakForBarn?.kategori == Sakskategori.UTLAND,
                 )
             }
 
