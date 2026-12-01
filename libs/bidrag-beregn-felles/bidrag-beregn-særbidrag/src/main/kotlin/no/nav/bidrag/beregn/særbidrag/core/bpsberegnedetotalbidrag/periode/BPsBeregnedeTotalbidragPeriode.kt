@@ -35,6 +35,9 @@ class BPsBeregnedeTotalbidragPeriode(
             val periodegrunnlag = grunnlag.copy(
                 beregnDatoFra = periode.datoFom,
                 beregnDatoTil = requireNotNull(periode.datoTil),
+                sjablonPeriodeListe = grunnlag.sjablonPeriodeListe.filter {
+                    it.getPeriode().overlapperMed(periode)
+                },
                 løpendeBidragCoreListe = grunnlag.løpendeBidragCoreListe.map { bidrag ->
                     finnKursForPeriode(bidrag, periode, valutakurser)
                 },

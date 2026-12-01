@@ -14,7 +14,8 @@ import no.nav.bidrag.behandling.dto.v1.beregning.`ResultatUtførBidragsberegning
 import no.nav.bidrag.behandling.dto.v1.beregning.UgyldigBeregningDto
 import no.nav.bidrag.behandling.dto.v1.beregning.opprettBegrunnelse
 import no.nav.bidrag.behandling.dto.v1.beregning.tilBeregningFeilmelding
-import no.nav.bidrag.behandling.transformers.beregning.sperrSærbidragNårBarnetErSelvforsørgetIfUnleashToggleIsOn
+import no.nav.bidrag.behandling.transformers.beregning.kastManglerBegrunnelseRimeligÅInnvilge
+import no.nav.bidrag.behandling.transformers.beregning.validerBegrunnelseRimeligÅInnvilge
 import no.nav.bidrag.behandling.transformers.beregning.validerForSærbidrag
 import no.nav.bidrag.behandling.transformers.erDirekteAvslag
 import no.nav.bidrag.behandling.transformers.finnDelberegningBPsBeregnedeTotalbidrag
@@ -56,10 +57,11 @@ import no.nav.bidrag.beregn.core.exception.BegrensetRevurderingLikEllerLavereEnn
 import no.nav.bidrag.beregn.core.exception.BegrensetRevurderingLøpendeForskuddManglerException
 import no.nav.bidrag.beregn.core.exception.BidragsberegningFeiletTekniskException
 import no.nav.bidrag.beregn.core.exception.IkkeFullBidragsevneOgUfullstendigeGrunnlagException
-import no.nav.bidrag.beregn.core.service.ValutakursService
+import no.nav.bidrag.beregn.core.exception.UgyldigInputException
 import no.nav.bidrag.beregn.core.service.mapper.CoreMapper
 import no.nav.bidrag.beregn.forskudd.BeregnForskuddApi
 import no.nav.bidrag.beregn.særbidrag.BeregnSærbidragApi
+import no.nav.bidrag.beregn.særbidrag.ManglerVurderingAvRimeligÅInnvilgeException
 import no.nav.bidrag.beregn.særbidrag.core.bidragsevne.beregning.BidragsevneBeregning
 import no.nav.bidrag.beregn.særbidrag.core.bidragsevne.bo.AntallBarnIHusstand
 import no.nav.bidrag.beregn.særbidrag.core.bidragsevne.bo.BostatusVoksneIHusstand
@@ -96,9 +98,11 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.personIdent
 import no.nav.bidrag.transport.behandling.felles.grunnlag.personObjekt
 import no.nav.bidrag.transport.felles.tilVisningsnavn
 import no.nav.bidrag.transport.felles.toYearMonth
+import org.springframework.context.annotation.Import
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.web.client.HttpClientErrorException
+import org.springframework.web.client.HttpServerErrorException
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.YearMonth
@@ -126,15 +130,15 @@ private fun Rolle.mapTilResultatBarn() = ResultatRolle(
 )
 
 @Service
+@Import(BeregnSærbidragApi::class)
 class BeregningService(
     private val behandlingService: BehandlingService,
     private val mapper: VedtakGrunnlagMapper,
     private val aldersjusteringOrchestrator: AldersjusteringOrchestrator,
     private val beregnBarnebidrag: BidragsberegningOrkestrator,
-    private val valutakursService: ValutakursService,
+    private val beregnSærbidragApi: BeregnSærbidragApi,
 ) {
     private val beregnApi = BeregnForskuddApi()
-    private val beregnSærbidragApi = BeregnSærbidragApi()
 
     fun beregneForskudd(behandling: Behandling): List<ResultatForskuddsberegningBarn> {
         behandling.run {
@@ -174,25 +178,65 @@ class BeregningService(
         return if (mapper.validering.run { behandling.erDirekteAvslagUtenBeregning() }) {
             behandling.tilResultatAvslagSærbidrag()
         } else {
-            try {
-                val beregningRequest =
-                    mapper.byggGrunnlagForBeregning(behandling, søknasdbarn)
-                val beregnGrunnlag = beregningRequest.beregnGrunnlag
-                val valutakurser = valutakursService.hentValutakursgrunnlag(listOf(beregnGrunnlag))
+            val resultat =
+                try {
+                    val beregningRequest =
+                        mapper.byggGrunnlagForBeregning(behandling, søknasdbarn)
+                    val beregnGrunnlag = beregningRequest.beregnGrunnlag
                 beregnSærbidragApi
                     .beregn(
-                        beregnGrunnlag.copy(grunnlagListe = beregnGrunnlag.grunnlagListe + valutakurser),
-                        behandling.omgjøringsdetaljer?.opprinneligVedtakstype ?: behandling.vedtakstype,
-                    ).let { resultat ->
-                        resultat.validerForSærbidrag()
-                        sperrSærbidragNårBarnetErSelvforsørgetIfUnleashToggleIsOn(resultat)
-                        resultat
-                    }
-            } catch (e: Exception) {
-                LOGGER.warn(e) { "Det skjedde en feil ved beregning av særbidrag: ${e.message}" }
-                throw HttpClientErrorException(HttpStatus.BAD_REQUEST, e.message!!)
-            }
+                        beregnGrunnlag,
+                            behandling.omgjøringsdetaljer?.opprinneligVedtakstype ?: behandling.vedtakstype,
+                        ).also { it.validerForSærbidrag() }
+                } catch (e: ManglerVurderingAvRimeligÅInnvilgeException) {
+                    // Saksbehandler har ikke vurdert om det er rimelig å innvilge særbidrag. Gir samme svar som når begrunnelsen mangler.
+                    behandling.kastManglerBegrunnelseRimeligÅInnvilge()
+                } catch (e: Exception) {
+                    LOGGER.warn(e) { "Det skjedde en feil ved beregning av særbidrag: ${e.message}" }
+                    throw HttpClientErrorException(HttpStatus.BAD_REQUEST, e.message!!)
+                }
+            behandling.validerBegrunnelseRimeligÅInnvilge(resultat)
+            resultat
         }
+    }
+
+    /**
+     * Beregner BPs andel uten saksbehandlers vurdering av om det er rimelig å innvilge særbidrag, for å finne ut om barnets inntekt er
+     * lik eller høyere enn 100 ganger forskuddssats. Henter ikke løpende bidrag. Gir false hvis grunnlaget ikke er komplett.
+     * Tekniske feil, for eksempel når sjablonene ikke kan hentes, kastes videre, slik at de ikke ser ut som en inntekt under grensen.
+     */
+    fun barnetsInntektErOverGrensenForSelvforsørget(behandling: Behandling): Boolean = try {
+        if (mapper.validering.run { behandling.erDirekteAvslagUtenBeregning() }) {
+            false
+        } else {
+            val beregnGrunnlag =
+                mapper
+                    .byggGrunnlagForBeregning(behandling, behandling.søknadsbarn.first(), inkluderLøpendeBidrag = false)
+                    .beregnGrunnlag!!
+            beregnSærbidragApi.barnetsInntektErOverGrensenForSelvforsørget(
+                beregnGrunnlag,
+                behandling.omgjøringsdetaljer?.opprinneligVedtakstype ?: behandling.vedtakstype,
+            )
+        }
+    } catch (e: Exception) {
+        if (!e.erUfullstendigGrunnlag()) throw e
+        // SjablonProvider gir en tom liste når sjablontallene ikke kan hentes. Feilen fra beregningen er da teknisk.
+        if (SjablonProvider.hentSjablontall().isEmpty()) {
+            throw HttpServerErrorException(HttpStatus.SERVICE_UNAVAILABLE, "Kunne ikke hente sjablontall: ${e.message}")
+        }
+        LOGGER.debug(e) { "Kunne ikke beregne om barnets inntekt er over grensen for selvforsørget: ${e.message}" }
+        false
+    }
+
+    // Feil fra mappingen av behandlingen og fra beregningen når grunnlaget mangler eller er ugyldig
+    private fun Exception.erUfullstendigGrunnlag(): Boolean = when (this) {
+        is HttpClientErrorException -> statusCode == HttpStatus.BAD_REQUEST
+
+        is UgyldigInputException, is IllegalArgumentException, is IllegalStateException, is NoSuchElementException,
+        is NullPointerException,
+        -> true
+
+        else -> false
     }
 
     fun beregneBidrag(

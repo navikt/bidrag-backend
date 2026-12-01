@@ -654,7 +654,6 @@ export const BpsPrivatAvtalerTabellIkkeTilFordeling = ({
               headers: [
                 {
                   name: "Barn",
-                  width: "500px",
                 },
                 finnesIndeksregulering && {
                   name: "Indeks",

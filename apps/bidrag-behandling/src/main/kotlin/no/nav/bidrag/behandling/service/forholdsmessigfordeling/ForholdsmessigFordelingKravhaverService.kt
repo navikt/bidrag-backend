@@ -216,7 +216,7 @@ class ForholdsmessigFordelingKravhaverService(
                 .filter { lb -> !kravhaverFraÅpneSaker.finnes(lb.kravhaver.verdi, lb.type) }
                 .filter { kanOppretteRevurderingssøknadForSak(it.sak.verdi) }
                 .mapNotNull {
-                    if (it.valutakode != Valutakode.NOK.name) return@mapNotNull null
+                    if (it.valutakode.isNotEmpty() && it.valutakode != Valutakode.NOK.name) return@mapNotNull null
                     // Det skal ikke opprettes revurderingssøknad for løpende oppfostringsbidrag. Dette blir tatt inn som prioritert bidrag i beregning
                     if (it.type == Stønadstype.OPPFOSTRINGSBIDRAG) return@mapNotNull null
                     val sak = sakConsumer.hentSak(it.sak.verdi)
