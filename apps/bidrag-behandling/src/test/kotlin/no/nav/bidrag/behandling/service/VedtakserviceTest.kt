@@ -69,6 +69,7 @@ import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.OmgjøringOrkestrat
 import no.nav.bidrag.beregn.core.consumer.ValutakursConsumer
 import no.nav.bidrag.beregn.core.consumer.ValutakursgrunnlagResponse
 import no.nav.bidrag.beregn.core.service.ValutakursService
+import no.nav.bidrag.beregn.særbidrag.BeregnSærbidragApi
 import no.nav.bidrag.commons.web.mock.stubKodeverkProvider
 import no.nav.bidrag.commons.web.mock.stubSjablonProvider
 import no.nav.bidrag.commons.web.mock.stubSjablonService
@@ -264,7 +265,7 @@ class VedtakserviceTest : TestContainerRunner() {
                 vedtakGrunnlagMapper,
                 aldersjusteringOrchestrator,
                 bidragsberegningOrkestrator,
-                valutakursService,
+                BeregnSærbidragApi(valutakursService),
             )
 
         val vedtakTilBehandlingMapping = VedtakTilBehandlingMapping(validerBeregning, underholdService, behandlingRepository)

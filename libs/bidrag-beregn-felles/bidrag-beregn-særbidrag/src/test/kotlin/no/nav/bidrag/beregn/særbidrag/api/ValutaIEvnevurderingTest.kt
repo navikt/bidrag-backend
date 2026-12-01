@@ -2,8 +2,14 @@ package no.nav.bidrag.beregn.særbidrag.api
 
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.databind.node.POJONode
+import io.mockk.every
+import io.mockk.mockk
 import io.mockk.unmockkObject
+import io.mockk.verify
+import no.nav.bidrag.beregn.core.consumer.ValutakursConsumer
+import no.nav.bidrag.beregn.core.consumer.ValutakursgrunnlagResponse
 import no.nav.bidrag.beregn.core.exception.UgyldigInputException
+import no.nav.bidrag.beregn.core.service.ValutakursService
 import no.nav.bidrag.beregn.særbidrag.BeregnSærbidragApi
 import no.nav.bidrag.beregn.særbidrag.testdata.SjablonApiStub
 import no.nav.bidrag.commons.service.sjablon.SjablonProvider
@@ -33,6 +39,13 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.springframework.context.annotation.AnnotationConfigApplicationContext
+import org.springframework.core.env.MapPropertySource
+import org.springframework.http.MediaType
+import org.springframework.test.web.client.MockRestServiceServer
+import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
+import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
+import org.springframework.web.client.RestTemplate
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.nio.file.Files
@@ -41,6 +54,168 @@ import java.time.YearMonth
 
 internal class ValutaIEvnevurderingTest {
     private val api = BeregnSærbidragApi()
+
+    @ParameterizedTest
+    @CsvSource("2021-01", "2021-07")
+    fun `skal hente tilgrensende halvår uten tomme eller dupliserte kursgrunnlag`(halvårsstart: YearMonth) {
+        // Given
+        val consumer = mockk<ValutakursConsumer>()
+        val førsteHalvårsstart = halvårsstart.minusMonths(6)
+        val oppgitt = kursgrunnlag(ÅrMånedsperiode(halvårsstart, halvårsstart.plusMonths(1)), "6")
+        every { consumer.hentValutakurs(Valutakode.EUR, any()) } answers {
+            val dato = secondArg<java.time.LocalDate>()
+            ValutakursgrunnlagResponse(
+                brukFra = dato.atStartOfDay(),
+                brukTil = dato.plusMonths(6).atStartOfDay(),
+                kurs = BigDecimal("8"),
+                multiplikator = 0,
+                basisvaluta = Valutakode.EUR,
+                kvoteringsvaluta = Valutakode.NOK,
+                feiletHenting = false,
+            )
+        }
+
+        // When
+        val resultat = BeregnSærbidragApi(ValutakursService(consumer)).beregn(
+            grunnlagForPeriode(ÅrMånedsperiode(halvårsstart.minusMonths(1), halvårsstart.plusMonths(2)), oppgitt),
+            Vedtakstype.FASTSETTELSE,
+        )
+
+        // Then
+        val kurser = resultat.grunnlagListe.filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }
+        val kursinnhold = kurser.filter { it.referanse != oppgitt.referanse }
+            .map { it.innholdTilObjekt<ValutakursGrunnlag>() }.sortedBy { it.periode!!.fom }
+        assertThat(kurser).hasSize(3)
+        assertThat(kurser).contains(oppgitt)
+        assertThat(kurser.map { it.referanse }).doesNotHaveDuplicates()
+        assertThat(kursinnhold.map { it.periode }).containsExactly(
+            ÅrMånedsperiode(halvårsstart.minusMonths(1), halvårsstart),
+            ÅrMånedsperiode(halvårsstart.plusMonths(1), halvårsstart.plusMonths(2)),
+        )
+        kursinnhold.forEach {
+            assertThat(it.periode!!.fom).isBefore(it.periode!!.til)
+            assertThat(it.valutakursListe).containsExactly(
+                ValutaPar(Valutakode.EUR, Valutakode.NOK, BigDecimal("8")),
+                ValutaPar(Valutakode.NOK, Valutakode.EUR, BigDecimal("0.125")),
+            )
+        }
+        verify(exactly = 1) { consumer.hentValutakurs(Valutakode.EUR, førsteHalvårsstart.atDay(1)) }
+        verify(exactly = 1) { consumer.hentValutakurs(Valutakode.EUR, halvårsstart.atDay(1)) }
+    }
+
+    @Test
+    fun `skal koble valutakurstjenesten gjennom import av API og hente kurs uten oppgitt grunnlag`() {
+        // Given
+        val restTemplate = RestTemplate()
+        val server = MockRestServiceServer.bindTo(restTemplate).build()
+        server.expect(requestTo("http://localhost/grunnlag/valutakursgrunnlag?valutakode=EUR&dato=2020-07-01"))
+            .andRespond(
+                withSuccess(
+                    """{"brukFra":"2020-07-01T00:00:00","brukTil":"2021-01-01T00:00:00","kurs":6,"multiplikator":0,"basisvaluta":"EUR","kvoteringsvaluta":"NOK","feiletHenting":false}""",
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+        AnnotationConfigApplicationContext().use { context ->
+            context.environment.propertySources.addFirst(
+                MapPropertySource(
+                    "test",
+                    mapOf("BIDRAG_GRUNNLAG_URL" to "http://localhost/grunnlag", "BIDRAG_SJABLON_URL" to "http://localhost/sjablon"),
+                ),
+            )
+            context.beanFactory.registerSingleton("azure", restTemplate)
+            context.register(BeregnSærbidragApi::class.java)
+            context.refresh()
+
+            // When
+            val resultat = context.getBean(BeregnSærbidragApi::class.java).beregn(
+                grunnlagForPeriode(ÅrMånedsperiode("2020-08", "2020-09")),
+                Vedtakstype.FASTSETTELSE,
+            )
+
+            // Then
+            val total = resultat.grunnlagListe.single { it.type == Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_BEREGNEDE_TOTALBIDRAG }
+                .innholdTilObjekt<DelberegningBidragspliktigesBeregnedeTotalbidrag>()
+            assertThat(total.bidragspliktigesBeregnedeTotalbidrag).isEqualByComparingTo("6000")
+            assertThat(resultat.grunnlagListe.filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }).hasSize(1)
+            server.verify()
+        }
+    }
+
+    @Test
+    fun `skal hente manglende kurser i biblioteket og bevare oppgitt kurs i samme halvår`() {
+        // Given
+        val periode = ÅrMånedsperiode("2020-07", "2020-10")
+        val oppgitt = kursgrunnlag(ÅrMånedsperiode("2020-08", "2020-09"), "6")
+        val grunnlag = grunnlagForPeriode(periode, oppgitt)
+        val consumer = mockk<ValutakursConsumer>()
+        every { consumer.hentValutakurs(Valutakode.EUR, YearMonth.of(2020, 7).atDay(1)) } returns ValutakursgrunnlagResponse(
+            brukFra = YearMonth.of(2020, 7).atDay(1).atStartOfDay(),
+            brukTil = YearMonth.of(2021, 1).atDay(1).atStartOfDay(),
+            kurs = BigDecimal("12"),
+            multiplikator = 0,
+            basisvaluta = Valutakode.EUR,
+            kvoteringsvaluta = Valutakode.NOK,
+            feiletHenting = false,
+        )
+
+        // When
+        val resultat = BeregnSærbidragApi(ValutakursService(consumer)).beregn(grunnlag, Vedtakstype.FASTSETTELSE)
+
+        // Then
+        val totaler = resultat.grunnlagListe
+            .filter { it.type == Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_BEREGNEDE_TOTALBIDRAG }
+            .map { it.innholdTilObjekt<DelberegningBidragspliktigesBeregnedeTotalbidrag>() }
+            .sortedBy { it.periode.fom }
+        assertThat(totaler.map { it.bidragspliktigesBeregnedeTotalbidrag }).containsExactly(BigDecimal("12000.00"), BigDecimal("6000.00"), BigDecimal("12000.00"))
+        assertThat(totaler[1].beregnetBidragPerBarnListe.single().valutakursGrunnlagsreferanse).isEqualTo(oppgitt.referanse)
+        assertThat(resultat.grunnlagListe.single { it.referanse == oppgitt.referanse }).isEqualTo(oppgitt)
+        assertThat(resultat.grunnlagListe.filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }).hasSize(3)
+        assertThat(grunnlag.grunnlagListe.filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }).containsExactly(oppgitt)
+        verify(exactly = 1) { consumer.hentValutakurs(any(), any()) }
+    }
+
+    @Test
+    fun `skal hente bare det manglende halvåret når en kurs er oppgitt`() {
+        // Given
+        val periode = ÅrMånedsperiode("2020-06", "2020-08")
+        val oppgitt = kursgrunnlag(ÅrMånedsperiode("2020-01", "2020-07"), "6")
+        val consumer = mockk<ValutakursConsumer>()
+        every { consumer.hentValutakurs(Valutakode.EUR, YearMonth.of(2020, 7).atDay(1)) } returns ValutakursgrunnlagResponse(
+            brukFra = YearMonth.of(2020, 7).atDay(1).atStartOfDay(),
+            brukTil = YearMonth.of(2021, 1).atDay(1).atStartOfDay(),
+            kurs = BigDecimal("12"),
+            multiplikator = 0,
+            basisvaluta = Valutakode.EUR,
+            kvoteringsvaluta = Valutakode.NOK,
+            feiletHenting = false,
+        )
+
+        // When
+        val resultat = BeregnSærbidragApi(ValutakursService(consumer)).beregn(grunnlagForPeriode(periode, oppgitt), Vedtakstype.FASTSETTELSE)
+
+        // Then
+        val totaler = resultat.grunnlagListe
+            .filter { it.type == Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_BEREGNEDE_TOTALBIDRAG }
+            .map { it.innholdTilObjekt<DelberegningBidragspliktigesBeregnedeTotalbidrag>() }.sortedBy { it.periode.fom }
+        assertThat(totaler.map { it.bidragspliktigesBeregnedeTotalbidrag }).containsExactly(BigDecimal("6000.00"), BigDecimal("12000.00"))
+        verify(exactly = 1) { consumer.hentValutakurs(any(), any()) }
+    }
+
+    @ParameterizedTest
+    @CsvSource("NOK", "EUR")
+    fun `skal ikke hente kurser når grunnlaget er komplett`(valuta: Valutakode) {
+        // Given
+        val consumer = mockk<ValutakursConsumer>()
+        val grunnlag = grunnlag(valuta, if (valuta == Valutakode.EUR) BigDecimal("6") else null)
+
+        // When
+        val resultat = BeregnSærbidragApi(ValutakursService(consumer)).beregn(grunnlag, Vedtakstype.FASTSETTELSE)
+
+        // Then
+        val oppgitteKurser = grunnlag.grunnlagListe.filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }
+        assertThat(resultat.grunnlagListe.filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }).isEqualTo(oppgitteKurser)
+        verify(exactly = 0) { consumer.hentValutakurs(any(), any()) }
+    }
 
     @BeforeEach
     fun settOppSjabloner() {
@@ -135,6 +310,7 @@ internal class ValutaIEvnevurderingTest {
             api.beregn(grunnlag, Vedtakstype.FASTSETTELSE)
         }
         assertThat(feil).hasMessageContaining("Kurs kreves for å regne ut bidrag i NOK")
+            .hasMessageContaining("Oppgi ValutakursService eller komplette valutakursgrunnlag")
     }
 
     @Test
