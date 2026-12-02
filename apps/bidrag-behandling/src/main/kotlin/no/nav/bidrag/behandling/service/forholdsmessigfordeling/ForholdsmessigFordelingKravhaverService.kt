@@ -284,15 +284,18 @@ class ForholdsmessigFordelingKravhaverService(
         omgjøringsdetaljer: Omgjøringsdetaljer?,
         erKlageEllerOmgjøring: Boolean = omgjøringsdetaljer != null,
         barnIdent: String? = null,
-    ) = hentÅpneSøknader(bidragspliktigFnr, behandlingstype, omgjøringsdetaljer, erKlageEllerOmgjøring)
-        .filter { it.behandlingstype.erForholdsmessigFordeling }
-        .find {
-            (it.innkreving == medInnkreving) &&
-                it.saksnummer == saksnummer &&
-                it.søknadFomDato == søktFomDato &&
-                it.behandlingstema.tilStønadstype() == stønadstype &&
-                (stønadstype != Stønadstype.BIDRAG18AAR || it.søknadGjelderKunBarn(barnIdent))
-        }
+    ): HentSøknad? {
+        val barnet = barnIdent?.takeIf { stønadstype == Stønadstype.BIDRAG18AAR }?.let { identConsumer.kanoniskPersonidentitet(it) }
+        return hentÅpneSøknader(bidragspliktigFnr, behandlingstype, omgjøringsdetaljer, erKlageEllerOmgjøring)
+            .filter { it.behandlingstype.erForholdsmessigFordeling }
+            .find {
+                (it.innkreving == medInnkreving) &&
+                    it.saksnummer == saksnummer &&
+                    it.søknadFomDato == søktFomDato &&
+                    it.behandlingstema.tilStønadstype() == stønadstype &&
+                    (stønadstype != Stønadstype.BIDRAG18AAR || it.søknadGjelderKunBarn(barnet))
+            }
+    }
 
     fun hentÅpneSøknaderRevurdering(bidragspliktigFnr: String): List<HentSøknad> = bbmConsumer
         .hentÅpneSøknaderForBp(bidragspliktigFnr)

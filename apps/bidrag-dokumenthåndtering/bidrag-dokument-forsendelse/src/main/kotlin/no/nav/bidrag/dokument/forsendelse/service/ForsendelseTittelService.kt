@@ -45,7 +45,7 @@ class ForsendelseTittelService(
         val dokumentMal = detaljer[dokumentMalId] ?: return null
         val erMottaker = identConsumer.sammePersonSom(forsendelse.mottaker?.ident)
         val rolleGjelder = sak?.roller?.find { erMottaker(it.fødselsnummer?.verdi) }
-        val gjelderRm = sak?.roller?.find { it.reellMottaker?.ident?.verdi == forsendelse.mottaker?.ident }?.reellMottaker
+        val gjelderRm = sak?.roller?.find { erMottaker(it.reellMottaker?.ident?.verdi) }?.reellMottaker
         val rolleNavn =
             when {
                 gjelderRm != null && gjelderRm.verge -> {

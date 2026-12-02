@@ -1,5 +1,6 @@
 package no.nav.bidrag.arbeidsflyt.service
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.micrometer.core.instrument.MeterRegistry
 import io.mockk.every
 import io.mockk.mockk
@@ -13,6 +14,8 @@ import no.nav.bidrag.arbeidsflyt.dto.OppgaveData
 import no.nav.bidrag.arbeidsflyt.dto.OppgaveStatus
 import no.nav.bidrag.arbeidsflyt.model.OppgaverForHendelse
 import no.nav.bidrag.arbeidsflyt.persistence.entity.Behandling
+import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.KanoniskPersonidentitetException
 import no.nav.bidrag.domene.enums.behandling.Behandlingstatus
 import no.nav.bidrag.domene.enums.behandling.Behandlingstema
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
@@ -38,6 +41,7 @@ class SøknadsoppgaveGjenopprettingTest {
     private val oppgaveService = mockk<OppgaveService>(relaxed = true)
     private val bbmConsumer = mockk<BidragBBMConsumer>()
     private val behandlingService = mockk<BehandlingService>(relaxed = true)
+    private val identConsumer = mockk<IdentConsumer>(relaxed = true)
     private val behandlingHendelseService =
         BehandleBehandlingHendelseService(
             oppgaveService = oppgaveService,
@@ -46,6 +50,7 @@ class SøknadsoppgaveGjenopprettingTest {
             behandlingConsumer = mockk<BidragBehandlingConsumer>(relaxed = true),
             persistenceService = mockk<PersistenceService>(relaxed = true),
             behandlingService = behandlingService,
+            identConsumer = identConsumer,
         )
     private val oppgaveHendelseService =
         BehandleOppgaveHendelseService(
@@ -103,6 +108,16 @@ class SøknadsoppgaveGjenopprettingTest {
         behandlingHendelseService.behandleHendelse(hendelse)
 
         verify(exactly = 0) { oppgaveService.oppdaterOppgave(any()) }
+    }
+
+    @Test
+    fun `lar hendelsen feile når identene til barnet ikke kan hentes`() {
+        every { behandlingService.finnForBehandlingsidEllerSøknadsid(123L, 456L) } returns null
+        every { bbmConsumer.hentSøknad(HentSøknadRequest(456L)) } returns HentSøknadResponse(søknad())
+        every { oppgaveService.finnOppgaverForSøknad(any(), any(), any(), any(), any()) } returns OppgaverForHendelse(emptyList())
+        every { identConsumer.hentPersonidenter(any()) } throws RuntimeException("bidrag-person svarer ikke")
+
+        shouldThrow<KanoniskPersonidentitetException> { behandlingHendelseService.behandleHendelse(behandlingHendelse()) }
     }
 
     private fun søknadsoppgave() = OppgaveData(

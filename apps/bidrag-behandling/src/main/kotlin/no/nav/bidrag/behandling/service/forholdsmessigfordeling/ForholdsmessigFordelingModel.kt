@@ -13,6 +13,7 @@ import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
 import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
+import no.nav.bidrag.domene.ident.KanoniskPersonidentitet
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
@@ -97,7 +98,7 @@ val behandlingstyperSomIkkeSkalInkluderesIFF =
 // region Extension functions — HentSøknad
 // ═══════════════════════════════════════════════════════════════════
 // FF-søknader for 18 år skal alltid gjelde ett barn, så en åpen søknad kan bare gjenbrukes hvis den kun gjelder samme barn
-fun HentSøknad.søknadGjelderKunBarn(barnIdent: String?) = barnIdent != null && barn.isNotEmpty() && barn.all { it.personident == barnIdent }
+fun HentSøknad.søknadGjelderKunBarn(barnet: KanoniskPersonidentitet?) = barnet != null && barn.isNotEmpty() && barn.all { it.personident?.let { ident -> ident in barnet } == true }
 val HentSøknad.bidragsmottaker get() = partISøknadListe.find { it.rolletype == Rolletype.BIDRAGSMOTTAKER }
 val HentSøknad.bidragspliktig get() = partISøknadListe.find { it.rolletype == Rolletype.BIDRAGSPLIKTIG }
 val HentSøknad.barn get() =

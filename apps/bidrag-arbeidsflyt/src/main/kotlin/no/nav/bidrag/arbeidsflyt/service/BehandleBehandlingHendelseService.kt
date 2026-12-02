@@ -19,6 +19,7 @@ import no.nav.bidrag.arbeidsflyt.persistence.entity.BehandlingOppgaveDetaljer
 import no.nav.bidrag.commons.service.forsendelse.bidragsmottaker
 import no.nav.bidrag.commons.service.forsendelse.bidragspliktig
 import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.KanoniskPersonidentitetException
 import no.nav.bidrag.commons.util.builder
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.behandling.Behandlingstatus
@@ -468,6 +469,9 @@ class BehandleBehandlingHendelseService(
                 behandling.hendelse!!.copy(
                     barn = barn,
                 )
+        } catch (e: KanoniskPersonidentitetException) {
+            // Uten alle identene til barnet kan statusen bli stående feil uten at noen merker det, så hendelsen må feile og prøves på nytt.
+            throw e
         } catch (e: Exception) {
             LOGGER.error(e) { "Feil ved oppdatering av behandling ${behandling.hendelse}" }
         }

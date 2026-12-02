@@ -76,8 +76,8 @@ public class BidragPersonkonsument {
 
   /**
    * Henter alle folkeregisteridentene og NPID-ene til personen, også historiske, slik at data som er lagret på en tidligere ident
-   * for samme person, også blir funnet. Svaret inneholder alltid den gitte identen. Kaster Persondatafeil når bidrag-person feiler,
-   * fordi et oppslag med bare den gitte identen kan gå glipp av data uten at noen merker det.
+   * for samme person, også blir funnet. Svaret inneholder alltid den gitte identen. Kaster Persondatafeil når bidrag-person feiler
+   * eller PDL ikke kjenner identen, fordi et oppslag med bare den gitte identen kan gå glipp av data uten at noen merker det.
    */
   @Retryable(value = Exception.class, backoff = @Backoff(delay = 1000, multiplier = 2.0))
   public Set<String> hentAlleIdenter(String personident) {
@@ -86,9 +86,15 @@ public class BidragPersonkonsument {
       var respons = clientCredentialsRestTemplate.exchange(BIDRAG_PERSON_KONTEKSTROT + ENDEPUNKT_PERSONIDENTER, HttpMethod.POST,
           new HttpEntity<>(forespørsel), new ParameterizedTypeReference<List<PersonidentDto>>() {
           });
+      var personidenter = respons.getBody();
+      if (personidenter == null || personidenter.isEmpty()) {
+        // bidrag-person svarer 204 når PDL ikke kjenner identen.
+        SIKKER_LOGG.warn("Fant ingen identer i bidrag-person for personident {}", sanitizeForLog(personident));
+        throw new Persondatafeil(PDL_PERSON_IKKE_FUNNET, respons.getStatusCode());
+      }
       var identer = new HashSet<String>();
       identer.add(personident);
-      Optional.ofNullable(respons.getBody()).ifPresent(liste -> liste.forEach(ident -> identer.add(ident.getIdent())));
+      personidenter.forEach(ident -> identer.add(ident.getIdent()));
       return identer;
     } catch (HttpStatusCodeException hsce) {
       SIKKER_LOGG.warn("Kall mot bidrag-person for henting av identer returnerte httpstatus {} for personident {}", hsce.getStatusCode(),
