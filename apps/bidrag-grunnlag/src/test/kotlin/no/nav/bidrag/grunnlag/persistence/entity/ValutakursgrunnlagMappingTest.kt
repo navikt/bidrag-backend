@@ -1,8 +1,8 @@
 package no.nav.bidrag.grunnlag.persistence.entity
 
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
-import no.nav.bidrag.grunnlag.bo.ValutakursgrunnlagBo
-import no.nav.bidrag.grunnlag.bo.toValutakursgrunnlagEntity
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagStatus
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -17,20 +17,20 @@ class ValutakursgrunnlagMappingTest {
 
     @Test
     fun `sluttidspunkt er ikke nullable og har seks måneders standardperiode`() {
-        val bo = ValutakursgrunnlagBo(brukFra = brukFra, kurs = null, multiplikator = null, basisvaluta = Valutakode.EUR)
+        val bo = ValutakursgrunnlagDto(brukFra = brukFra, kurs = null, multiplikator = null, basisvaluta = Valutakode.EUR)
         val entity = Valutakursgrunnlag(brukFra = brukFra, basisvaluta = Valutakode.EUR)
 
         assertEquals(brukTil, bo.brukTil)
         assertEquals(brukTil, entity.brukTil)
         assertEquals(brukTil, bo.toValutakursgrunnlagEntity().brukTil)
         assertEquals(brukTil, entity.toValutakursgrunnlagBo().brukTil)
-        assertEquals(false, requireNotNull(ValutakursgrunnlagBo::class.primaryConstructor).parameters.single { it.name == "brukTil" }.type.isMarkedNullable)
+        assertEquals(false, requireNotNull(ValutakursgrunnlagDto::class.primaryConstructor).parameters.single { it.name == "brukTil" }.type.isMarkedNullable)
         assertEquals(false, requireNotNull(Valutakursgrunnlag::class.primaryConstructor).parameters.single { it.name == "brukTil" }.type.isMarkedNullable)
     }
 
     @Test
     fun `feilet kurs kan mappes frem og tilbake uten kurs`() {
-        val bo = ValutakursgrunnlagBo(
+        val bo = ValutakursgrunnlagDto(
             brukFra = brukFra,
             brukTil = brukTil,
             kurs = null,
@@ -52,7 +52,7 @@ class ValutakursgrunnlagMappingTest {
 
     @Test
     fun `hentet og overstyrt kurs kan leses tilbake til bo`() {
-        val bo = ValutakursgrunnlagBo(
+        val bo = ValutakursgrunnlagDto(
             brukFra = brukFra,
             brukTil = brukTil,
             kurs = BigDecimal("12.1234567890123456"),

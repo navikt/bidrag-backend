@@ -56,7 +56,6 @@ import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.HentLøpendeBidragS
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.OmgjøringOrkestrator
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.OmgjøringOrkestratorV2
 import no.nav.bidrag.beregn.core.consumer.ValutakursConsumer
-import no.nav.bidrag.beregn.core.consumer.ValutakursgrunnlagResponse
 import no.nav.bidrag.beregn.core.service.ValutakursService
 import no.nav.bidrag.beregn.forskudd.BeregnForskuddApi
 import no.nav.bidrag.beregn.særbidrag.BeregnSærbidragApi
@@ -95,6 +94,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
 import no.nav.bidrag.transport.behandling.felles.grunnlag.søknadsbarn
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import no.nav.bidrag.transport.felles.toYearMonth
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -528,7 +528,7 @@ class BeregningServiceTest {
         every { evnevurderingService.hentLøpendeBidragForBehandling(any()) } returns evnevurdering.copy(
             løpendeBidragsaker = evnevurdering.løpendeBidragsaker.map { it.copy(valutakode = valuta) },
         )
-        every { valutakursConsumer.hentValutakurs(Valutakode.EUR, virkningstidspunkt) } returns ValutakursgrunnlagResponse(
+        every { valutakursConsumer.hentValutakurs(Valutakode.EUR, virkningstidspunkt) } returns ValutakursgrunnlagDto(
             brukFra = virkningstidspunkt.atStartOfDay(),
             brukTil = virkningstidspunkt.plusMonths(6).atStartOfDay(),
             kurs = BigDecimal("11.45"),

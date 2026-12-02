@@ -8,7 +8,6 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import no.nav.bidrag.beregn.core.consumer.ValutakursConsumer
-import no.nav.bidrag.beregn.core.consumer.ValutakursgrunnlagResponse
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
@@ -23,6 +22,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.PrivatAvtalePeriodeGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutakursGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -208,7 +208,7 @@ class ValutakursServiceTest {
         ),
     )
 
-    private fun kursgrunnlag(start: LocalDate, kurs: BigDecimal = BigDecimal("11.45")) = ValutakursgrunnlagResponse(
+    private fun kursgrunnlag(start: LocalDate, kurs: BigDecimal = BigDecimal("11.45")) = ValutakursgrunnlagDto(
         brukFra = start.atStartOfDay(),
         brukTil = start.plusMonths(6).atStartOfDay(),
         kurs = kurs,

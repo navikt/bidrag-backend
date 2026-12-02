@@ -67,7 +67,6 @@ import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.HentLøpendeBidragS
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.OmgjøringOrkestrator
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.OmgjøringOrkestratorV2
 import no.nav.bidrag.beregn.core.consumer.ValutakursConsumer
-import no.nav.bidrag.beregn.core.consumer.ValutakursgrunnlagResponse
 import no.nav.bidrag.beregn.core.service.ValutakursService
 import no.nav.bidrag.beregn.særbidrag.BeregnSærbidragApi
 import no.nav.bidrag.commons.web.mock.stubKodeverkProvider
@@ -85,6 +84,7 @@ import no.nav.bidrag.transport.behandling.belopshistorikk.response.LøpendeBidra
 import no.nav.bidrag.transport.behandling.felles.grunnlag.NotatGrunnlag
 import no.nav.bidrag.transport.behandling.vedtak.request.OpprettVedtakRequestDto
 import no.nav.bidrag.transport.behandling.vedtak.response.OpprettVedtakResponseDto
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -329,7 +329,7 @@ class VedtakserviceTest : TestContainerRunner() {
                 "USD" -> BigDecimal("9.60")
                 else -> error("Valuta er ikke stubbet")
             }
-            ValutakursgrunnlagResponse(
+            ValutakursgrunnlagDto(
                 brukFra = brukFra,
                 brukTil = brukTil,
                 kurs = kurs,
