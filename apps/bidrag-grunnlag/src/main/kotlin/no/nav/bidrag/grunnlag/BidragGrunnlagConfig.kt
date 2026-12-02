@@ -12,6 +12,7 @@ import no.nav.bidrag.commons.cache.EnableUserCache
 import no.nav.bidrag.commons.security.api.EnableSecurityConfiguration
 import no.nav.bidrag.commons.service.organisasjon.EnableSaksbehandlernavnProvider
 import no.nav.bidrag.commons.service.slack.SlackService
+import no.nav.bidrag.commons.tilgang.EnableAdministrasjonstilgang
 import no.nav.bidrag.commons.web.CorrelationIdFilter
 import no.nav.bidrag.commons.web.DefaultCorsFilter
 import no.nav.bidrag.commons.web.UserMdcFilter
@@ -62,6 +63,7 @@ const val LIVE_PROFILE = "live"
 @EnableRetry
 @EnableSecurityConfiguration
 @EnableSaksbehandlernavnProvider
+@EnableAdministrasjonstilgang
 @Import(CorrelationIdFilter::class, UserMdcFilter::class, DefaultCorsFilter::class, RestOperationsAzure::class, SlackService::class)
 class BidragGrunnlagConfig {
 
