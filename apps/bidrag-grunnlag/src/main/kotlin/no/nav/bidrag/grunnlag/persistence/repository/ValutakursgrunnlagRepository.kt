@@ -17,6 +17,13 @@ interface ValutakursgrunnlagRepository : JpaRepository<Valutakursgrunnlag, Int> 
     fun findFirstByOrderByBrukFraDesc(): Valutakursgrunnlag?
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    fun findFirstByBasisvalutaOrderByBrukFraDesc(basisvaluta: Valutakode): Valutakursgrunnlag?
+
+    fun findFirstByBasisvalutaAndBrukFraBeforeOrderByBrukFraDesc(basisvaluta: Valutakode, brukFra: LocalDateTime): Valutakursgrunnlag?
+
+    fun findFirstByBasisvalutaAndBrukFraAfterOrderByBrukFraAsc(basisvaluta: Valutakode, brukFra: LocalDateTime): Valutakursgrunnlag?
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     fun findByBasisvalutaAndBrukFra(basisvaluta: Valutakode, brukFra: LocalDateTime): Valutakursgrunnlag?
 
     @Query("SELECT vg FROM Valutakursgrunnlag vg WHERE vg.basisvaluta = :valutakode AND vg.brukFra <= :dato AND (vg.brukTil > :dato or vg.brukTil is null)")

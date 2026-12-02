@@ -166,7 +166,11 @@ class PersistenceService(
 
     @Transactional
     fun opprettValutakursgrunnlag(valutakursgrunnlagBo: ValutakursgrunnlagDto): Valutakursgrunnlag {
+        valutakursgrunnlagRepository.findFirstByBasisvalutaOrderByBrukFraDesc(valutakursgrunnlagBo.basisvaluta)?.let {
+            entityManager.refresh(it)
+        }
         val eksisterende = valutakursgrunnlagRepository.findByBasisvalutaAndBrukFra(valutakursgrunnlagBo.basisvaluta, valutakursgrunnlagBo.brukFra)
+        eksisterende?.let { entityManager.refresh(it) }
         if (eksisterende?.status == ValutakursgrunnlagStatus.OVERSTYRT) return eksisterende
         val eksisterendeKurs = eksisterende?.kurs
         if (valutakursgrunnlagBo.feiletHenting &&
@@ -179,7 +183,25 @@ class PersistenceService(
             }
             return eksisterende
         }
-        val nyValutakurs = valutakursgrunnlagBo.toValutakursgrunnlagEntity()
+        val forrige = valutakursgrunnlagRepository.findFirstByBasisvalutaAndBrukFraBeforeOrderByBrukFraDesc(
+            valutakursgrunnlagBo.basisvaluta,
+            valutakursgrunnlagBo.brukFra,
+        )
+        val neste = valutakursgrunnlagRepository.findFirstByBasisvalutaAndBrukFraAfterOrderByBrukFraAsc(
+            valutakursgrunnlagBo.basisvaluta,
+            valutakursgrunnlagBo.brukFra,
+        )
+        val nyValutakurs = valutakursgrunnlagBo.toValutakursgrunnlagEntity().apply {
+            brukTil = neste?.brukFra
+            validerPeriode()
+        }
+        if (forrige != null) {
+            entityManager.refresh(forrige)
+            if (forrige.brukTil != nyValutakurs.brukFra) {
+                forrige.brukTil = nyValutakurs.brukFra
+                valutakursgrunnlagRepository.flush()
+            }
+        }
         val lagret = valutakursgrunnlagRepository.saveAndFlush(
             if (eksisterende == null) nyValutakurs else nyValutakurs.copy(valutakursgrunnlagId = eksisterende.valutakursgrunnlagId),
         )

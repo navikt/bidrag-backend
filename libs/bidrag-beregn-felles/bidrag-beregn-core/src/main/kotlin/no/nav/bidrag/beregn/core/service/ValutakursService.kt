@@ -17,6 +17,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 import java.math.MathContext
+import java.time.LocalTime
 import java.time.YearMonth
 
 @Service
@@ -52,9 +53,13 @@ class ValutakursService(private val consumer: ValutakursConsumer) {
             require(kursgrunnlag.basisvaluta == valuta && kursgrunnlag.kvoteringsvaluta == Valutakode.NOK) {
                 "Valutakursgrunnlaget har feil valutapar"
             }
+            val brukTil = kursgrunnlag.brukTil
             require(
-                kursgrunnlag.brukFra == halvårsstart.atDay(1).atStartOfDay() &&
-                    kursgrunnlag.brukTil == halvårsstart.plusMonths(6).atDay(1).atStartOfDay(),
+                kursgrunnlag.brukFra <= halvårsstart.atDay(1).atStartOfDay() &&
+                    kursgrunnlag.brukFra.monthValue in listOf(1, 7) &&
+                    kursgrunnlag.brukFra.dayOfMonth == 1 &&
+                    kursgrunnlag.brukFra.toLocalTime() == LocalTime.MIDNIGHT &&
+                    (brukTil == null || brukTil >= halvårsstart.plusMonths(6).atDay(1).atStartOfDay()),
             ) { "Valutakursgrunnlaget må dekke det forespurte halvåret" }
             resultat.add(
                 GrunnlagDto(
