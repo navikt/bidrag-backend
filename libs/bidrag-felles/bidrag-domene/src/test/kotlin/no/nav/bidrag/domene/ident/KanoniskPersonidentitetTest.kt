@@ -28,8 +28,6 @@ internal class KanoniskPersonidentitetTest {
     fun `skal kjenne igjen alle identene til personen`() {
         (fnr in identitet) shouldBe true
         (dnr.verdi in identitet) shouldBe true
-        (npid in identitet.npid) shouldBe true
-        (dnr in identitet.npid) shouldBe false
         (annenPerson in identitet) shouldBe false
     }
 

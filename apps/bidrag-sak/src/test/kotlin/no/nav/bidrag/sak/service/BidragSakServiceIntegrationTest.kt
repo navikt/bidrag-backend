@@ -738,7 +738,6 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
         fun setUp() {
             clearMocks(identConsumer)
             every { identConsumer.hentAlleIdenter(any()) }.answers { listOf(firstArg()) }
-            every { identConsumer.hentPersonidenter(any()) }.answers { listOf(PersonidentDto(firstArg(), false, Identgruppe.FOLKEREGISTERIDENT)) }
             every { identConsumer.hentGjeldendeIdent(any()) }.answers { firstArg() }
         }
 
@@ -851,37 +850,20 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
             listOf(bpTidligere, bpNy, bmTidligere, bmNy).forEach { stubPerson(it, LocalDate.now().minusYears(30)) }
             stubPerson(ba, LocalDate.now().minusYears(3))
 
-            val eksisterendeSak =
-                bidragssakService.opprettSak(
-                    OpprettSakRequest(
-                        eierfogd = Enhetsnummer("1701"),
-                        kategori = Sakskategori.NASJONAL,
-                        konvensjon = Konvensjon.NI,
-                        roller =
-                        setOf(
-                            RolleDto(bmTidligere, Rolletype.BIDRAGSMOTTAKER),
-                            RolleDto(bpTidligere, Rolletype.BIDRAGSPLIKTIG),
-                            RolleDto(ba, Rolletype.BARN),
-                        ),
-                    ),
-                )
+            fun forespørsel(
+                bm: Personident,
+                bp: Personident,
+            ) = OpprettSakRequest(
+                eierfogd = Enhetsnummer("1701"),
+                kategori = Sakskategori.NASJONAL,
+                konvensjon = Konvensjon.NI,
+                roller = setOf(RolleDto(bm, Rolletype.BIDRAGSMOTTAKER), RolleDto(bp, Rolletype.BIDRAGSPLIKTIG), RolleDto(ba, Rolletype.BARN)),
+            )
+            val eksisterendeSak = bidragssakService.opprettSak(forespørsel(bmTidligere, bpTidligere))
 
             stubPersonidenter(historiske = mapOf(bpNy to bpTidligere, bmNy to bmTidligere))
 
-            val nySak =
-                bidragssakService.opprettSak(
-                    OpprettSakRequest(
-                        eierfogd = Enhetsnummer("1701"),
-                        kategori = Sakskategori.NASJONAL,
-                        konvensjon = Konvensjon.NI,
-                        roller =
-                        setOf(
-                            RolleDto(bmNy, Rolletype.BIDRAGSMOTTAKER),
-                            RolleDto(bpNy, Rolletype.BIDRAGSPLIKTIG),
-                            RolleDto(ba, Rolletype.BARN),
-                        ),
-                    ),
-                )
+            val nySak = bidragssakService.opprettSak(forespørsel(bmNy, bpNy))
 
             nySak.saksnummer shouldBe eksisterendeSak.saksnummer
         }

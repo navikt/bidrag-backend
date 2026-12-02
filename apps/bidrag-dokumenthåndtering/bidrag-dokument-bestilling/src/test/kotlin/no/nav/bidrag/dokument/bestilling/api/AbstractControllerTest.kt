@@ -118,7 +118,6 @@ abstract class AbstractControllerTest {
         stubUtils.stubHentPerson(ANNEN_MOTTAKER.ident.verdi, ANNEN_MOTTAKER)
         stubUtils.stubHentSak()
         stubUtils.stubHentPersonSpraak()
-        stubUtils.stubHentPersonidenter()
         stubUtils.stubHentAdresse(postAdresse = createPostAdresseResponse())
         stubUtils.stubEnhetKontaktInfo(createEnhetKontaktInformasjon())
     }

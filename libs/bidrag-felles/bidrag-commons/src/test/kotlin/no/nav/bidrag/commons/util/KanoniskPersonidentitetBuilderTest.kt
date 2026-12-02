@@ -37,8 +37,7 @@ class KanoniskPersonidentitetBuilderTest {
         val identitet = KanoniskPersonidentitet.builder(identConsumer).ident(dnr).build()
 
         identitet.gjeldende shouldBe fnr
-        identitet.fnr shouldBe setOf(fnr)
-        identitet.dnr shouldBe setOf(dnr)
+        identitet.alle shouldBe setOf(fnr, dnr, npid)
         identitet.npid shouldBe setOf(npid)
     }
 

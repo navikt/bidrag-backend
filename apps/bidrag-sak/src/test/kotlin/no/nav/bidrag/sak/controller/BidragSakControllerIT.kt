@@ -44,8 +44,6 @@ import no.nav.bidrag.sak.service.Tilgangskontroll
 import no.nav.bidrag.sak.service.ValideringsgrunnlagService
 import no.nav.bidrag.sak.util.FnrGenerator
 import no.nav.bidrag.sak.validering.BidragssakValidator
-import no.nav.bidrag.transport.person.Identgruppe
-import no.nav.bidrag.transport.person.PersonidentDto
 import no.nav.bidrag.transport.sak.OppdaterSakRequest
 import no.nav.bidrag.transport.sak.OppdaterSakResponse
 import no.nav.bidrag.transport.sak.OpprettSakRequest
@@ -95,7 +93,6 @@ internal class BidragSakControllerIT : SpringTestRunner() {
     @BeforeEach
     fun setUp() {
         every { identConsumer.hentAlleIdenter(any()) }.answers { listOf(firstArg()) }
-        every { identConsumer.hentPersonidenter(any()) }.answers { listOf(PersonidentDto(firstArg(), false, Identgruppe.FOLKEREGISTERIDENT)) }
         every { identConsumer.hentPersonInformasjon(any()) }.answers { null }
         every { identConsumer.hentGjeldendeIdent(any()) }.answers { firstArg() }
         MDC.put("callId", "NavCallId")
@@ -749,7 +746,6 @@ internal class BidragSakControllerIT : SpringTestRunner() {
         @Test
         fun `skal skjerme fodselsnummer i roller ved manglende rettigheter`() {
             every { identConsumer.hentAlleIdenter(any()) }.answers { listOf(firstArg()) }
-            every { identConsumer.hentPersonidenter(any()) }.answers { listOf(PersonidentDto(firstArg(), false, Identgruppe.FOLKEREGISTERIDENT)) }
             every { tilgangClientMock.harTilgangSaksnummer(Saksnummer("101")) }
                 .returns(false)
             val foedselsnummer = reelmottakerIdent
@@ -783,7 +779,6 @@ internal class BidragSakControllerIT : SpringTestRunner() {
         @Test
         fun `skal finne bidragssaker for gitt person`() {
             every { identConsumer.hentAlleIdenter(any()) }.answers { listOf(firstArg()) }
-            every { identConsumer.hentPersonidenter(any()) }.answers { listOf(PersonidentDto(firstArg(), false, Identgruppe.FOLKEREGISTERIDENT)) }
             every { bidragssakRepositoryMock.findByRoller(listOf(bidragspliktigIdent)) }
                 .returns(
                     listOf(

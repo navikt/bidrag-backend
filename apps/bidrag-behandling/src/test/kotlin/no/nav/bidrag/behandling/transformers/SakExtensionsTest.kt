@@ -31,18 +31,11 @@ class SakExtensionsTest {
     )
 
     @Test
-    fun `skal finne saken når BP har en annen ident i saken enn den det spørres med`() {
+    fun `skal finne sakene til BP uansett hvilken av identene til BP som er lagret i saken`() {
         val bp = KanoniskPersonidentitet(gjeldende = gjeldendeIdent, folkeregisteridenter = listOf(gjeldendeIdent, tidligereIdent))
 
-        listOf(sakMedBp(gjeldendeIdent), sakMedBp(annenPerson))
+        listOf(sakMedBp(gjeldendeIdent), sakMedBp(tidligereIdent), sakMedBp(annenPerson))
             .filtrerSakerHvorPersonErBP(bp)
-            .map { it.bidragspliktig?.fødselsnummer } shouldBe listOf(gjeldendeIdent)
-    }
-
-    @Test
-    fun `skal finne saken når BP er lagret med tidligere ident`() {
-        val bp = KanoniskPersonidentitet(gjeldende = gjeldendeIdent, folkeregisteridenter = listOf(gjeldendeIdent, tidligereIdent))
-
-        listOf(sakMedBp(tidligereIdent)).filtrerSakerHvorPersonErBP(bp).size shouldBe 1
+            .map { it.bidragspliktig?.fødselsnummer } shouldBe listOf(gjeldendeIdent, tidligereIdent)
     }
 }

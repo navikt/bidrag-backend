@@ -84,6 +84,7 @@ class BBMServiceTest : CommonTestRunner() {
 
         respons shouldHaveSize 1
         respons.first().personidentBarn shouldBe Personident(fnrBarn)
+        respons.first().samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_1
     }
 
     @Test

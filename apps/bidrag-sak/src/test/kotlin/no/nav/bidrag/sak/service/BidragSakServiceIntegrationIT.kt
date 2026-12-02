@@ -407,7 +407,6 @@ internal class BidragSakServiceIntegrationIT : SpringTestRunner() {
         fun setUp() {
             clearMocks(identConsumer)
             every { identConsumer.hentAlleIdenter(any()) }.answers { listOf(firstArg()) }
-            every { identConsumer.hentPersonidenter(any()) }.answers { listOf(PersonidentDto(firstArg(), false, Identgruppe.FOLKEREGISTERIDENT)) }
             every { identConsumer.hentGjeldendeIdent(any()) }.answers { firstArg() }
         }
 
