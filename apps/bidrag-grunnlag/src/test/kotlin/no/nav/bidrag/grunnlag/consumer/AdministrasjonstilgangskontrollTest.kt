@@ -1,6 +1,12 @@
 package no.nav.bidrag.grunnlag.consumer
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -21,6 +27,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import org.slf4j.LoggerFactory
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -42,9 +49,15 @@ class AdministrasjonstilgangskontrollTest {
     private val kontekst = mockk<TokenValidationContext>()
     private val claims = mockk<JwtTokenClaims>()
     private val endepunkt = "https://tilgangskontroll.example/v2/api/tilgang/brukertilganger"
+    private val logger = LoggerFactory.getLogger(Administrasjonstilgangskontroll::class.java) as Logger
+    private val opprinneligLoggnivaa = logger.level
+    private val logg = ListAppender<ILoggingEvent>()
 
     @BeforeEach
     fun oppsett() {
+        logger.level = Level.WARN
+        logg.start()
+        logger.addAppender(logg)
         mockkConstructor(SpringTokenValidationContextHolder::class)
         mockkStatic(TokenUtils::class)
         every { anyConstructed<SpringTokenValidationContextHolder>().getTokenValidationContext() } returns kontekst
@@ -60,6 +73,9 @@ class AdministrasjonstilgangskontrollTest {
 
     @AfterEach
     fun ryddOpp() {
+        logger.detachAppender(logg)
+        logger.level = opprinneligLoggnivaa
+        logg.stop()
         unmockkAll()
         server.verify()
     }
@@ -144,6 +160,38 @@ class AdministrasjonstilgangskontrollTest {
         feil.statusCode shouldBe HttpStatus.SERVICE_UNAVAILABLE
         feil.reason shouldBe "Kunne ikke hente brukertilganger"
         feil.cause shouldBe null
+        val melding = logg.list.single().formattedMessage
+        melding shouldContain "kategori=KLIENTKONFIGURASJON"
+        melding shouldContain "exceptionTyper=IllegalStateException"
+        melding shouldNotContain "sensitive konfigurasjonsdetaljer"
+        logg.list.single().throwableProxy shouldBe null
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["Received 400 BAD_REQUEST from https://entra.example", "Error response from token endpoint: 400"])
+    fun `skal logge status og bare avgrensede Entra-koder fra tokenfeil`(tokenmelding: String) {
+        restTemplate.interceptors.add { _, _, _ ->
+            throw OAuth2ClientException(
+                tokenmelding,
+                IllegalStateException("AADSTS65001: sensitive detaljer\nBearer sensitiv-token AADSTS123456789012"),
+            )
+        }
+
+        val feil = assertThrows<ResponseStatusException> { consumer.krevAdministrasjonstilgang() }
+
+        feil.statusCode shouldBe HttpStatus.SERVICE_UNAVAILABLE
+        feil.reason shouldBe "Kunne ikke hente brukertilganger"
+        feil.cause shouldBe null
+        val hendelse = logg.list.single()
+        hendelse.formattedMessage shouldContain "kategori=TOKENUTHENTING"
+        hendelse.formattedMessage shouldContain "exceptionTyper=OAuth2ClientException,IllegalStateException"
+        hendelse.formattedMessage shouldContain "httpStatus=400"
+        hendelse.formattedMessage shouldContain "entraFeilkoder=AADSTS65001"
+        hendelse.formattedMessage shouldNotContain "sensitive detaljer"
+        hendelse.formattedMessage shouldNotContain "sensitiv-token"
+        hendelse.formattedMessage shouldNotContain "AADSTS123456789012"
+        hendelse.formattedMessage shouldNotContain "\n"
+        hendelse.throwableProxy shouldBe null
     }
 
     @Test
@@ -157,6 +205,8 @@ class AdministrasjonstilgangskontrollTest {
         feil.statusCode shouldBe HttpStatus.SERVICE_UNAVAILABLE
         feil.reason shouldBe "Kunne ikke hente brukertilganger"
         feil.cause shouldBe null
+        logg.list.single().formattedMessage shouldContain "httpStatus=ukjent, entraFeilkoder=ukjent"
+        logg.list.single().formattedMessage shouldNotContain "sensitive detaljer fra tokenendepunkt"
     }
 
     @ParameterizedTest
@@ -173,6 +223,11 @@ class AdministrasjonstilgangskontrollTest {
         val respons = DefaultExceptionHandler().handleResponseStatusExceptions(feil)
         respons.statusCode shouldBe HttpStatus.SERVICE_UNAVAILABLE
         respons.toString().contains("sensitivt-downstream-innhold") shouldBe false
+        val hendelse = logg.list.single()
+        hendelse.formattedMessage shouldContain "kategori=HTTP_KALL"
+        hendelse.formattedMessage shouldContain "httpStatus=$status"
+        hendelse.formattedMessage shouldNotContain "sensitivt-downstream-innhold"
+        hendelse.throwableProxy shouldBe null
     }
 
     @ParameterizedTest
@@ -182,6 +237,9 @@ class AdministrasjonstilgangskontrollTest {
 
         assertThrows<ResponseStatusException> { consumer.krevAdministrasjonstilgang() }
             .statusCode shouldBe HttpStatus.SERVICE_UNAVAILABLE
+        if (body.isEmpty()) {
+            logg.list.single().formattedMessage shouldContain "kategori=TOM_RESPONS"
+        }
     }
 
     @Test
@@ -193,6 +251,8 @@ class AdministrasjonstilgangskontrollTest {
         feil.statusCode shouldBe HttpStatus.SERVICE_UNAVAILABLE
         feil.reason shouldBe "Kunne ikke hente brukertilganger"
         feil.cause shouldBe null
+        logg.list.single().formattedMessage shouldContain "ResourceAccessException,SocketTimeoutException"
+        logg.list.single().formattedMessage shouldNotContain "sensitive detaljer"
     }
 
     private fun brukertilganger(administrasjon: Boolean) = """
