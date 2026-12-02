@@ -55,10 +55,10 @@ class KanoniskPersonidentitetBuilder(
             try {
                 identConsumer.hentPersonidenter(ident.verdi)
             } catch (e: Exception) {
-                return reserveEllerFeil(ident, "Kunne ikke hente identene til personen fra bidrag-person", e)
+                return reserveEllerFeil(ident, KanoniskPersonidentitetException("Kunne ikke hente identene til personen fra bidrag-person", e))
             }
         return personidenter?.let { tilIdentitet(ident, it) }
-            ?: reserveEllerFeil(ident, "PDL kjenner ikke identen, så identene til personen kan ikke hentes")
+            ?: reserveEllerFeil(ident, IdentIkkeKjentIPdlException())
     }
 
     /** Henter identene til alle personene i ett kall. Svaret har én identitet for hver ident som ble gitt. */
@@ -68,21 +68,20 @@ class KanoniskPersonidentitetBuilder(
             try {
                 identConsumer.hentPersonidenterBulk(identer.map { it.verdi }.toSet())
             } catch (e: Exception) {
-                return identer.associateWith { reserveEllerFeil(it, "Kunne ikke hente identene til personene fra bidrag-person", e) }
+                return identer.associateWith { reserveEllerFeil(it, KanoniskPersonidentitetException("Kunne ikke hente identene til personene fra bidrag-person", e)) }
             }
         return identer.associateWith { ident ->
             personidenter[ident.verdi]?.takeIf { it.isNotEmpty() }?.let { tilIdentitet(ident, it) }
-                ?: reserveEllerFeil(ident, "PDL kjenner ikke identen, så identene til personen kan ikke hentes")
+                ?: reserveEllerFeil(ident, IdentIkkeKjentIPdlException())
         }
     }
 
     private fun reserveEllerFeil(
         ident: Personident,
-        melding: String,
-        årsak: Exception? = null,
+        feil: KanoniskPersonidentitetException,
     ): KanoniskPersonidentitet {
-        if (!brukGittIdentHvisBidragPersonFeiler) throw KanoniskPersonidentitetException(melding, årsak)
-        LOGGER.warn { "$melding. Bruker bare den gitte identen. Feil: ${årsak?.javaClass?.simpleName}" }
+        if (!brukGittIdentHvisBidragPersonFeiler) throw feil
+        LOGGER.warn { "${feil.message}. Bruker bare den gitte identen. Feil: ${feil.cause?.javaClass?.simpleName}" }
         return KanoniskPersonidentitet.kunGittIdent(ident)
     }
 
@@ -103,7 +102,13 @@ class KanoniskPersonidentitetBuilder(
     }
 }
 
-class KanoniskPersonidentitetException(
+open class KanoniskPersonidentitetException(
     message: String,
     cause: Throwable? = null,
 ) : RuntimeException(message, cause)
+
+/**
+ * Egen exception for tilfellet der PDL ikke kjenner identen, slik at kalleren kan håndtere det eksplisitt.
+ * Et nytt forsøk gir samme svar, i motsetning til når bidrag-person feiler, så kalleren bør ikke prøve på nytt.
+ */
+class IdentIkkeKjentIPdlException : KanoniskPersonidentitetException("PDL kjenner ikke identen, så identene til personen kan ikke hentes")

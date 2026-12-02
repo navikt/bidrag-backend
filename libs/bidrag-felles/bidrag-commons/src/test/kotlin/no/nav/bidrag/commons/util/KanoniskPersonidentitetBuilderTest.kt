@@ -1,6 +1,7 @@
 package no.nav.bidrag.commons.util
 
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.throwables.shouldThrowExactly
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -45,7 +46,7 @@ class KanoniskPersonidentitetBuilderTest {
     fun `skal kaste feil når bidrag-person feiler`() {
         every { identConsumer.hentPersonidenter(dnr.verdi) } throws bidragPersonNede
 
-        shouldThrow<KanoniskPersonidentitetException> {
+        shouldThrowExactly<KanoniskPersonidentitetException> {
             KanoniskPersonidentitet.builder(identConsumer).ident(dnr).build()
         }
     }
@@ -54,7 +55,7 @@ class KanoniskPersonidentitetBuilderTest {
     fun `skal kaste feil når PDL ikke kjenner identen`() {
         every { identConsumer.hentPersonidenter(dnr.verdi) } returns null
 
-        shouldThrow<KanoniskPersonidentitetException> {
+        shouldThrow<IdentIkkeKjentIPdlException> {
             KanoniskPersonidentitet.builder(identConsumer).ident(dnr).build()
         }
     }
@@ -86,7 +87,7 @@ class KanoniskPersonidentitetBuilderTest {
     fun `skal kaste feil i bulk når PDL ikke kjenner en av identene`() {
         every { identConsumer.hentPersonidenterBulk(setOf(dnr.verdi, annenPerson.verdi)) } returns mapOf(dnr.verdi to identerTilPersonen)
 
-        shouldThrow<KanoniskPersonidentitetException> {
+        shouldThrow<IdentIkkeKjentIPdlException> {
             KanoniskPersonidentitet.builder(identConsumer).identer(listOf(dnr, annenPerson)).buildBulk()
         }
     }
