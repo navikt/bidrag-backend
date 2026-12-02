@@ -1,9 +1,15 @@
 package no.nav.bidrag.grunnlag.controller
 
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import no.nav.bidrag.commons.tilgang.AdministrasjonstilgangConfiguration
+import no.nav.bidrag.commons.tilgang.Administrasjonstilgangskontroll
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.grunnlag.aop.DefaultExceptionHandler
 import no.nav.bidrag.grunnlag.bo.ValutakursgrunnlagBo
+import no.nav.bidrag.grunnlag.hendelse.schedule.valuta.HentValutaScheduler
+import no.nav.bidrag.grunnlag.hendelse.schedule.valuta.VALUTAKURS_TIDSSONE
+import no.nav.bidrag.grunnlag.hendelse.schedule.valuta.ValutakursKjøring
 import no.nav.bidrag.grunnlag.service.HentHistoriskeValutakurserService
 import no.nav.bidrag.grunnlag.service.Valutaberegning
 import no.nav.bidrag.grunnlag.service.ValutakursgrunnlagService
@@ -14,13 +20,15 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mockito
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.eq
+import org.springframework.aop.framework.ProxyFactory
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.PageRequest
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.converter.HttpMessageNotReadableException
-import org.springframework.mock.env.MockEnvironment
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
@@ -38,7 +46,12 @@ import java.time.LocalDate
 class ValutakursgrunnlagControllerTest {
     private val service = Mockito.mock(ValutakursgrunnlagService::class.java)
     private val historiskeValutakurserService = Mockito.mock(HentHistoriskeValutakurserService::class.java)
-    private val controller = ValutakursgrunnlagController(service, historiskeValutakurserService, MockEnvironment())
+    private val hentValutaScheduler = Mockito.mock(HentValutaScheduler::class.java)
+    private val tilgangskontrollConsumer = Mockito.mock(Administrasjonstilgangskontroll::class.java)
+    private val controller = ProxyFactory(ValutakursgrunnlagController(service, historiskeValutakurserService, hentValutaScheduler)).apply {
+        isProxyTargetClass = true
+        addAdvisor(AdministrasjonstilgangConfiguration().administrasjonstilgangAdvisor(tilgangskontrollConsumer))
+    }.proxy as ValutakursgrunnlagController
     private val mockMvc = MockMvcBuilders.standaloneSetup(controller)
         .setControllerAdvice(DefaultExceptionHandler())
         .build()
@@ -90,44 +103,176 @@ class ValutakursgrunnlagControllerTest {
     }
 
     @Test
-    fun `innhenting avvises inntil rettighet er avklart`() {
+    fun `innhenting avvises uten administrasjonstilgang`() {
+        Mockito.doThrow(ResponseStatusException(HttpStatus.FORBIDDEN))
+            .`when`(tilgangskontrollConsumer).krevAdministrasjonstilgang()
         val feil = assertThrows<ResponseStatusException> {
             controller.innhent(InnhentValutakursgrunnlagRequest(Valutakode.USD, dato))
         }
 
         assertEquals(HttpStatus.FORBIDDEN, feil.statusCode)
+        Mockito.verifyNoInteractions(service, historiskeValutakurserService)
     }
 
     @Test
-    fun `overstyring avvises inntil rettighet er avklart`() {
+    fun `planlagt valutainnhenting bruker seneste halvår uten år og måned`() {
+        val datoFør = LocalDate.now(VALUTAKURS_TIDSSONE)
+
+        mockMvc.perform(post("/valutakursgrunnlag/planlagt-innhenting"))
+            .andExpect(status().isOk)
+
+        val dato = argumentCaptor<LocalDate>()
+        Mockito.verify(hentValutaScheduler).hentValutakurs(dato.capture(), eq(ValutakursKjøring.MANUELL))
+        assertEquals(
+            if (datoFør.monthValue >= 7) LocalDate.of(datoFør.year, 7, 1) else LocalDate.of(datoFør.year, 1, 1),
+            dato.firstValue,
+        )
+    }
+
+    @Test
+    fun `planlagt valutainnhenting bruker valgt halvår`() {
+        mockMvc.perform(
+            post("/valutakursgrunnlag/planlagt-innhenting")
+                .param("aar", "2025")
+                .param("maaned", "7"),
+        )
+            .andExpect(status().isOk)
+
+        val rekkefølge = Mockito.inOrder(tilgangskontrollConsumer, hentValutaScheduler)
+        rekkefølge.verify(tilgangskontrollConsumer).krevAdministrasjonstilgang()
+        rekkefølge.verify(hentValutaScheduler).hentValutakurs(LocalDate.of(2025, 7, 1), ValutakursKjøring.MANUELL)
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [403, 503])
+    fun `skal stoppe planlagt innhenting uten periode ved avslag eller feil i tilgangskontroll`(statuskode: Int) {
+        Mockito.doThrow(ResponseStatusException(HttpStatus.valueOf(statuskode), "Kunne ikke godkjenne tilgang"))
+            .`when`(tilgangskontrollConsumer).krevAdministrasjonstilgang()
+
+        mockMvc.perform(post("/valutakursgrunnlag/planlagt-innhenting"))
+            .andExpect(status().`is`(statuskode))
+
+        Mockito.verifyNoInteractions(hentValutaScheduler, service, historiskeValutakurserService)
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [403, 503])
+    fun `skal stoppe planlagt innhenting med valgt periode ved avslag eller feil i tilgangskontroll`(statuskode: Int) {
+        Mockito.doThrow(ResponseStatusException(HttpStatus.valueOf(statuskode), "Kunne ikke godkjenne tilgang"))
+            .`when`(tilgangskontrollConsumer).krevAdministrasjonstilgang()
+
+        mockMvc.perform(
+            post("/valutakursgrunnlag/planlagt-innhenting")
+                .param("aar", "2025")
+                .param("maaned", "7"),
+        ).andExpect(status().`is`(statuskode))
+
+        Mockito.verifyNoInteractions(hentValutaScheduler, service, historiskeValutakurserService)
+    }
+
+    @Test
+    fun `planlagt valutainnhenting avviser måned utenfor januar og juli`() {
+        mockMvc.perform(
+            post("/valutakursgrunnlag/planlagt-innhenting")
+                .param("aar", "2025")
+                .param("maaned", "6"),
+        )
+            .andExpect(status().isBadRequest)
+
+        Mockito.verifyNoInteractions(hentValutaScheduler)
+    }
+
+    @Test
+    fun `planlagt valutainnhenting avviser fremtidig halvårsstart`() {
+        val nesteÅr = LocalDate.now(VALUTAKURS_TIDSSONE).year + 1
+
+        mockMvc.perform(
+            post("/valutakursgrunnlag/planlagt-innhenting")
+                .param("aar", "$nesteÅr")
+                .param("maaned", "1"),
+        )
+            .andExpect(status().isBadRequest)
+
+        Mockito.verifyNoInteractions(hentValutaScheduler)
+    }
+
+    @Test
+    fun `planlagt valutainnhenting krever både år og måned`() {
+        listOf("aar" to "2025", "maaned" to "7").forEach { (parameter, verdi) ->
+            mockMvc.perform(post("/valutakursgrunnlag/planlagt-innhenting").param(parameter, verdi))
+                .andExpect(status().isBadRequest)
+        }
+
+        Mockito.verifyNoInteractions(hentValutaScheduler)
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [403, 503])
+    fun `skal stoppe overstyring ved avslag eller feil i tilgangskontroll`(statuskode: Int) {
+        Mockito.doThrow(ResponseStatusException(HttpStatus.valueOf(statuskode), "Kunne ikke godkjenne tilgang"))
+            .`when`(tilgangskontrollConsumer).krevAdministrasjonstilgang()
+
         val feil = assertThrows<ResponseStatusException> {
             controller.overstyr(1, OverstyrValutakursgrunnlagRequest(BigDecimal("10.5")))
         }
 
-        assertEquals(HttpStatus.FORBIDDEN, feil.statusCode)
+        feil.statusCode.value() shouldBe statuskode
+        Mockito.verifyNoInteractions(service, historiskeValutakurserService)
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [403, 503])
+    fun `skal returnere tilgangsfeil ved HTTP-overstyring uten sideeffekter`(statuskode: Int) {
+        Mockito.doThrow(ResponseStatusException(HttpStatus.valueOf(statuskode), "Kunne ikke godkjenne tilgang"))
+            .`when`(tilgangskontrollConsumer).krevAdministrasjonstilgang()
+
+        mockMvc.perform(
+            put("/valutakursgrunnlag/1/kurs")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"kurs":11}"""),
+        ).andExpect(status().`is`(statuskode))
+
+        Mockito.verifyNoInteractions(service, historiskeValutakurserService)
     }
 
     @Test
-    fun `testflagget alene gir ikke skrivetilgang uten local-profil`() {
-        val testController = ValutakursgrunnlagController(service, historiskeValutakurserService, MockEnvironment(), true)
-
-        val feil = assertThrows<ResponseStatusException> {
-            testController.overstyr(1, OverstyrValutakursgrunnlagRequest(BigDecimal("10.5")))
-        }
-
-        assertEquals(HttpStatus.FORBIDDEN, feil.statusCode)
-    }
-
-    @Test
-    fun `lokal innhenting og overstyring kan testes med eksplisitt aktivering`() {
-        val lokal = ValutakursgrunnlagController(service, historiskeValutakurserService, MockEnvironment().apply { setActiveProfiles("local") }, true)
+    fun `skal tillate overstyring og innhenting for administrator uten lokalt skriveflagg`() {
         val request = InnhentValutakursgrunnlagRequest(Valutakode.USD, LocalDate.of(2025, 7, 1))
         val grunnlag = ValutakursgrunnlagBo(kurs = BigDecimal("10.5"), multiplikator = 0, basisvaluta = Valutakode.USD)
         Mockito.`when`(service.innhent(request.valutakode, request.gyldigFra)).thenReturn(grunnlag)
         Mockito.`when`(service.overstyr(1, BigDecimal("11"))).thenReturn(grunnlag)
 
-        assertSame(grunnlag, lokal.innhent(request))
-        assertSame(grunnlag, lokal.overstyr(1, OverstyrValutakursgrunnlagRequest(BigDecimal("11"))))
+        assertSame(grunnlag, controller.innhent(request))
+        assertSame(grunnlag, controller.overstyr(1, OverstyrValutakursgrunnlagRequest(BigDecimal("11"))))
+        Mockito.verify(tilgangskontrollConsumer, Mockito.times(2)).krevAdministrasjonstilgang()
+    }
+
+    @Test
+    fun `skal tillate begge innhentinger for administrator uten lokalt skriveflagg`() {
+        val grunnlag = ValutakursgrunnlagBo(kurs = BigDecimal("10.5"), multiplikator = 0, basisvaluta = Valutakode.USD)
+        val fra = LocalDate.of(2025, 1, 1)
+        val til = LocalDate.of(2025, 7, 1)
+        Mockito.`when`(service.innhent(Valutakode.USD, fra)).thenReturn(grunnlag)
+        Mockito.`when`(historiskeValutakurserService.hentHistoriskeValutakurser(fra, til)).thenReturn(listOf(grunnlag))
+
+        controller.innhent(InnhentValutakursgrunnlagRequest(Valutakode.USD, fra)) shouldBe grunnlag
+        controller.innhentHistoriskeValutakursgrunnlag(InnhentHistoriskeRequest(fra, til)) shouldBe listOf(grunnlag)
+        Mockito.verify(tilgangskontrollConsumer, Mockito.times(2)).krevAdministrasjonstilgang()
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [403, 503])
+    fun `skal stoppe begge innhentinger ved avslag eller feil i tilgangskontroll`(statuskode: Int) {
+        Mockito.doThrow(ResponseStatusException(HttpStatus.valueOf(statuskode), "Kunne ikke godkjenne tilgang"))
+            .`when`(tilgangskontrollConsumer).krevAdministrasjonstilgang()
+
+        assertThrows<ResponseStatusException> {
+            controller.innhent(InnhentValutakursgrunnlagRequest(Valutakode.USD, LocalDate.of(2025, 1, 1)))
+        }.statusCode.value() shouldBe statuskode
+        assertThrows<ResponseStatusException> {
+            controller.innhentHistoriskeValutakursgrunnlag(InnhentHistoriskeRequest(LocalDate.of(2025, 1, 1), LocalDate.of(2025, 7, 1)))
+        }.statusCode.value() shouldBe statuskode
+        Mockito.verifyNoInteractions(service, historiskeValutakurserService)
     }
 
     @Test
@@ -241,7 +386,9 @@ class ValutakursgrunnlagControllerTest {
     }
 
     @Test
-    fun `skal beholde 403 for gyldig HTTP-forespørsel uten lokal skrivetilgang`() {
+    fun `skal returnere 403 for gyldig HTTP-forespørsel uten administrasjonstilgang`() {
+        Mockito.doThrow(ResponseStatusException(HttpStatus.FORBIDDEN))
+            .`when`(tilgangskontrollConsumer).krevAdministrasjonstilgang()
         mockMvc.perform(
             post("/valutakursgrunnlag/innhentinger")
                 .contentType(MediaType.APPLICATION_JSON)

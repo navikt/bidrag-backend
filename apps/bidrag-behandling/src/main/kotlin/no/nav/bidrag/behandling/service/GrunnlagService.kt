@@ -2416,10 +2416,15 @@ class GrunnlagService(
         type: Grunnlagsdatatype,
         rolleInhentetFor: Rolle,
     ) {
-        val ikkeAktiveGrunnlag = behandling.grunnlag.hentAlleIkkeAktiv()
-        if (ikkeAktiveGrunnlag.isEmpty()) return
+        val rolleIdent = rolleInhentetFor.ident ?: return
+        val ikkeAktiveGrunnlagForTypeOgRolle =
+            behandling.grunnlag
+                .hentAlleIkkeAktiv()
+                .hentGrunnlagForType(type, rolleIdent)
+        if (ikkeAktiveGrunnlagForTypeOgRolle.isEmpty()) return
+        if (ikkeAktiveGrunnlagForTypeOgRolle.henteBearbeidaInntekterForType(type, rolleInhentetFor) == null) return
         val inneholderEndringerSomMåBekreftes =
-            ikkeAktiveGrunnlag
+            ikkeAktiveGrunnlagForTypeOgRolle
                 .hentEndringerInntekter(
                     rolleInhentetFor,
                     behandling.inntekter,
@@ -2431,9 +2436,7 @@ class GrunnlagService(
                     " i behandling ${behandling.id} har ingen endringer som må bekreftes av saksbehandler. " +
                     "Automatisk aktiverer ny innhentet grunnlag."
             }
-            ikkeAktiveGrunnlag
-                .hentGrunnlagForType(type, rolleInhentetFor.ident!!)
-                .oppdaterStatusTilAktiv(LocalDateTime.now())
+            ikkeAktiveGrunnlagForTypeOgRolle.oppdaterStatusTilAktiv(LocalDateTime.now())
 
             inntektService.justerInntektOffentligePerioderEtterSisteGrunnlag(behandling)
         }
@@ -2870,6 +2873,14 @@ class GrunnlagService(
             }
         } else {
             log.debug { "Ingen endringer i grunnlag $grunnlagstype for behandling med id ${behandling.id!!}." }
+            if (grunnlagstype.erBearbeidet &&
+                sistInnhentedeGrunnlagAvType != null &&
+                !erGrunnlagEndretSidenSistInnhentet &&
+                !tekniskFeilVedInnhenting &&
+                nyesteGrunnlag?.aktiv != null
+            ) {
+                aktivereSisteInnhentedeRådata(grunnlagstype.type, rolle, behandling)
+            }
         }
     }
 

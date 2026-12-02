@@ -65,6 +65,7 @@ import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.behandling.tilBehandlingstema
 import no.nav.bidrag.domene.enums.behandling.tilStønadstype
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
+import no.nav.bidrag.domene.enums.beregning.Resultatkode.Companion.erDirekteAvslag
 import no.nav.bidrag.domene.enums.diverse.Kilde
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
@@ -75,6 +76,8 @@ import no.nav.bidrag.domene.enums.vedtak.Beslutningstype
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
+import no.nav.bidrag.domene.enums.vedtak.VirkningstidspunktÅrsakstype
+import no.nav.bidrag.domene.enums.vedtak.konverterFraDeprekerteVerdier
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.AldersjusteringDetaljerGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.BaseGrunnlag
@@ -169,7 +172,7 @@ fun VedtakDto.tilBeregningResultatForskudd(): List<ResultatBeregningBarnDto> = s
             erRevurderingsbarn = !barn.delAvOpprinneligBehandling,
         ),
         perioder =
-        stønadsendring.periodeListe.map {
+        stønadsendring.periodeListe.filter { Resultatkode.fraKode(it.resultatkode) != Resultatkode.OPPHØR }.map {
             ResultatBeregningBarnDto.ResultatPeriodeDto(
                 periode = it.periode,
                 resultatKode = Resultatkode.fraKode(it.resultatkode)!!,
@@ -964,7 +967,7 @@ fun List<GrunnlagDto>.hentGrunnlagIkkeInntekt(
                 rolleStønadstype = gjelderGrunnlag.stønadstype,
             )
         },
-    if ((behandling.vedtakstype == Vedtakstype.KLAGE && !lesemodus) || lesemodus) {
+    if ((behandling.erKlageEllerOmgjøring && !lesemodus) || lesemodus) {
         behandling.stønadstyperForBeløpshistorikk().flatMap { stønadstype ->
             filtrerOgKonverterBasertPåEgenReferanse<BeløpshistorikkGrunnlag>(
                 grunnlagType = stønadstype.tilGrunnlagstypeBeløpshistorikk(),
@@ -989,6 +992,7 @@ fun List<GrunnlagDto>.hentGrunnlagIkkeInntekt(
                             ?: LocalDateTime.now(),
                         lesemodus = lesemodus,
                         rolleStønadstype = rolleBarn.stønadstype,
+                        grunnlagFraVedtakSomSkalOmgjøres = behandling.erKlageEllerOmgjøring,
                     )
                 }
         }
@@ -1320,6 +1324,7 @@ fun Behandling.opprettGrunnlag(
     gjelder: String? = null,
     rolleStønadstype: Stønadstype? = null,
     gjelderBarnRolle: Rolle? = null,
+    grunnlagFraVedtakSomSkalOmgjøres: Boolean = !lesemodus,
 ) = Grunnlag(
     behandling = this,
     id = if (lesemodus) 1 else null,
@@ -1329,7 +1334,7 @@ fun Behandling.opprettGrunnlag(
     erBearbeidet = erBearbeidet,
     gjelder = gjelder,
     gjelderBarnRolle = gjelderBarnRolle,
-    grunnlagFraVedtakSomSkalOmgjøres = !lesemodus,
+    grunnlagFraVedtakSomSkalOmgjøres = grunnlagFraVedtakSomSkalOmgjøres,
     aktiv = innhentetTidspunkt,
     rolle = roller.find { it.erSammeRolle(rolleIdent, rolleStønadstype) }!!,
 )
@@ -1352,9 +1357,15 @@ internal fun VedtakDto.notatMedType(
     .find { it.type == type && it.fraOmgjortVedtak == fraOmgjortVedtak }
     ?.innhold
 
+internal fun VedtakDto.resultatkodeSærbidrag(): Resultatkode? = if (engangsbeløpListe.isNotEmpty() && engangsbeløpListe.all { it.type.konverterFraDeprekerteVerdier() == Engangsbeløptype.SÆRBIDRAG }) {
+    Resultatkode.fraKode(engangsbeløpListe.first().resultatkode)
+} else {
+    null
+}
+
 internal fun VedtakDto.avslagskode(): Resultatkode? {
     val virkningstidspunkt = hentVirkningstidspunkt()
-    return if (virkningstidspunkt == null && stønadsendringListe.all { it.periodeListe.size == 1 }) {
+    return if (virkningstidspunkt == null && stønadsendringListe.isNotEmpty() && stønadsendringListe.all { it.periodeListe.size == 1 }) {
         Resultatkode.fraKode(
             stønadsendringListe
                 .first()
@@ -1362,7 +1373,11 @@ internal fun VedtakDto.avslagskode(): Resultatkode? {
                 .first()
                 .resultatkode,
         )
-    } else if (virkningstidspunkt?.avslag != null) {
+    } else if ((virkningstidspunkt == null || virkningstidspunkt.årsak == VirkningstidspunktÅrsakstype.ANNET) &&
+        engangsbeløpListe.isNotEmpty() && engangsbeløpListe.all { it.type.konverterFraDeprekerteVerdier() == Engangsbeløptype.SÆRBIDRAG }
+    ) {
+        Resultatkode.fraKode(engangsbeløpListe.first().resultatkode)?.takeIf { it.erDirekteAvslag() }
+    } else if (virkningstidspunkt?.avslag != null && virkningstidspunkt.avslag != Resultatkode.INNVILGET_VEDTAK) {
         virkningstidspunkt.avslag
     } else {
         null

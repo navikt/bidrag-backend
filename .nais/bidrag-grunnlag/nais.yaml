@@ -23,6 +23,9 @@ spec:
         extra:
           - "NAVident"
           - "azp_name"
+    sidecar:
+      enabled: {{ azure.sidecar.enabled }}
+      autoLogin: false
   accessPolicy:
     inbound:
       rules:
@@ -33,6 +36,7 @@ spec:
       {{/each}}
     outbound:
       external:
+        - host: {{ azure.unsecure.frankfurter_url }}
         - host: {{ azure.familiebasak_url }}
         - host: {{ azure.familieefsak_url }}
         - host: {{ azure.bidragperson_base_url }}
@@ -42,6 +46,7 @@ spec:
         - host: {{ azure.pensjon_url }}
         - host: {{ azure.aareg_url }}
         - host: {{ azure.bidrag_organisasjon_url }}
+        - host: {{ azure.bidrag_tilgangskontroll_url }}
         - host: {{ azure.tilleggsstonadersak_url }}
         - host: {{ azure.unsecure.ereg_url }}
         - host: {{ azure.unsecure.norgesbank_url }}
@@ -92,6 +97,10 @@ spec:
   envFrom:
     - secret: bidrag-bot-slack-oauth-token
   env:
+    - name: VALUTAKURS_HENT_CRON
+      value: "0 0 5 1 1,7 *"
+    - name: VALUTAKURS_SJEKK_CRON
+      value: "0 0 6 * * *"
     - name: SLACK_CHANNEL_ID
       value: {{ slackChannelId }}
     - name: FAMILIEBASAK_URL
@@ -132,6 +141,10 @@ spec:
       value: https://{{ azure.bidrag_organisasjon_url }}/bidrag-organisasjon
     - name: BIDRAG_ORGANISASJON_SCOPE
       value: {{ azure.bidrag_organisasjon_scope }}
+    - name: BIDRAG_TILGANGSKONTROLL_URL
+      value: https://{{ azure.bidrag_tilgangskontroll_url }}
+    - name: BIDRAG_TILGANGSKONTROLL_SCOPE
+      value: {{ azure.bidrag_tilgangskontroll_scope }}
     - name: TILLEGGSSTONADERSAK_URL
       value: https://{{ azure.tilleggsstonadersak_url }}
     - name: TILLEGGSSTONADERSAK_SCOPE
@@ -140,6 +153,8 @@ spec:
       value: https://{{ azure.unsecure.norgesbank_url }}
     - name: ECB_URL
       value: https://{{ azure.unsecure.ecb_url }}
+    - name: FRANKFURTER_URL
+      value: https://{{ azure.unsecure.frankfurter_url }}
   gcp:
     sqlInstances:
       - name: {{ dbinstancename }}

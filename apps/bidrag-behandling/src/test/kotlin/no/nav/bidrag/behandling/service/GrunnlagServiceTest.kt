@@ -1266,6 +1266,10 @@ class GrunnlagServiceTest : TestContainerRunner() {
                     grunnlagListe.filter { it.aktiv == null } shouldHaveSize 3
                     grunnlagListe
                         .filter { it.type == Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER && !it.erBearbeidet } shouldHaveSize 2
+                    grunnlagListe
+                        .filter { it.type == Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER && !it.erBearbeidet }
+                        .maxBy { it.innhentet }
+                        .aktiv shouldNotBe null
                 }
             }
 
@@ -1512,15 +1516,15 @@ class GrunnlagServiceTest : TestContainerRunner() {
                 grunnlagService.oppdatereGrunnlagForBehandling(behandling)
 
                 // så
-                behandling.grunnlag.size shouldBe 4
+                behandling.grunnlag
+                    .filter { it.type == Grunnlagsdatatype.SMÅBARNSTILLEGG }
+                    .shouldHaveSize(2)
 
-                val alleAktiveGrunnlag = behandling.grunnlag.filter { it.aktiv != null }
-                alleAktiveGrunnlag.size shouldBe 4
                 val sistInnhentaSmåbarnstillegg =
                     behandling.grunnlag
                         .filter { Grunnlagsdatatype.SMÅBARNSTILLEGG == it.type }
                         .maxBy { it.innhentet }
-                sistInnhentaSmåbarnstillegg.aktiv.shouldNotBeNull()
+                sistInnhentaSmåbarnstillegg.aktiv shouldBe null
 
                 val gjeldendeSmåbarnstillegg =
                     behandling.grunnlag
@@ -1529,9 +1533,9 @@ class GrunnlagServiceTest : TestContainerRunner() {
                 gjeldendeSmåbarnstillegg.shouldNotBeNull()
 
                 assertSoftly(jsonListeTilObjekt<SmåbarnstilleggGrunnlagDto>(gjeldendeSmåbarnstillegg.data)) {
-                    it shouldHaveSize 0
-                    it.filter { sbt -> sbt.personId == behandling.bidragsmottaker!!.ident!! } shouldHaveSize 0
-                    it.filter { sbt -> sbt.beløp == småbarnstillegg.beløp } shouldHaveSize 0
+                    it shouldHaveSize 1
+                    it.filter { sbt -> sbt.personId == behandling.bidragsmottaker!!.ident!! } shouldHaveSize 1
+                    it.filter { sbt -> sbt.beløp == småbarnstillegg.beløp } shouldHaveSize 1
                 }
             }
 
@@ -1632,7 +1636,7 @@ class GrunnlagServiceTest : TestContainerRunner() {
 
                 assertSoftly(småbarnstillegg) { sb ->
                     sb.size shouldBe 3
-                    sb.filter { it.aktiv != null } shouldHaveSize 3
+                    sb.filter { it.aktiv != null } shouldHaveSize 2
                     sb.filter { it.erBearbeidet } shouldHaveSize 1
                 }
             }

@@ -1,9 +1,11 @@
 name: bidrag-grunnlag
-slackChannelId: CGVH3MV47
+slackChannelId: C0ATAUAJ38Q
 ingresses:
   - https://bidrag-grunnlag.intern.nav.no
 azure:
   tenant: nav.no
+  sidecar:
+    enabled: false
   familiebasak_url: familie-ba-sak.intern.nav.no
   familiebasak_scope: prod-gcp.teamfamilie.familie-ba-sak
   familieefsak_url: familie-ef-sak.intern.nav.no
@@ -29,20 +31,20 @@ azure:
   aareg_cluster: prod-fss
   bidrag_organisasjon_url: bidrag-organisasjon.prod-fss-pub.nais.io
   bidrag_organisasjon_scope: prod-fss.bidrag.bidrag-organisasjon
+  bidrag_tilgangskontroll_url: bidrag-tilgangskontroll.intern.nav.no
+  bidrag_tilgangskontroll_scope: prod-gcp.bidrag.bidrag-tilgangskontroll
   tilleggsstonadersak_url: tilleggsstonader-sak.intern.nav.no
   tilleggsstonadersak_scope: prod-gcp.tilleggsstonader.tilleggsstonader-sak
   unsecure:
     ereg_url: ereg-services.prod-fss-pub.nais.io
     norgesbank_url: data.norges-bank.no
     ecb_url: data-api.ecb.europa.eu
+    frankfurter_url: api.frankfurter.dev
 dbname: bidrag-grunnlag-prod-4
 dbinstancename: bidrag-grunnlag-prod-4
 dbauditlog: "on"
 azureAccessInbound:
   - application: bisys
-    namespace: bidrag
-    cluster: prod-fss
-  - application: bidrag-ui
     namespace: bidrag
     cluster: prod-fss
   - application: bidrag-behandling
