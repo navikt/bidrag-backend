@@ -7,9 +7,11 @@ import io.mockk.mockkConstructor
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import no.nav.bidrag.commons.security.utils.TokenUtils
+import no.nav.bidrag.commons.tilgang.Administrasjonstilgangskontroll
 import no.nav.bidrag.commons.util.CustomJacksonHttpMessageConverter
 import no.nav.bidrag.grunnlag.aop.DefaultExceptionHandler
 import no.nav.bidrag.transport.felles.commonObjectmapper
+import no.nav.security.token.support.client.core.OAuth2ClientException
 import no.nav.security.token.support.core.context.TokenValidationContext
 import no.nav.security.token.support.core.jwt.JwtTokenClaims
 import no.nav.security.token.support.spring.SpringTokenValidationContextHolder
@@ -33,10 +35,10 @@ import org.springframework.web.server.ResponseStatusException
 import java.net.SocketTimeoutException
 import java.net.URI
 
-class TilgangskontrollConsumerTest {
+class AdministrasjonstilgangskontrollTest {
     private val restTemplate = RestTemplate(listOf(CustomJacksonHttpMessageConverter(commonObjectmapper)))
     private val server = MockRestServiceServer.bindTo(restTemplate).build()
-    private val consumer = TilgangskontrollConsumer(restTemplate, URI("https://tilgangskontroll.example"))
+    private val consumer = Administrasjonstilgangskontroll(restTemplate, URI("https://tilgangskontroll.example"))
     private val kontekst = mockk<TokenValidationContext>()
     private val claims = mockk<JwtTokenClaims>()
     private val endepunkt = "https://tilgangskontroll.example/v2/api/tilgang/brukertilganger"
@@ -110,6 +112,51 @@ class TilgangskontrollConsumerTest {
 
         assertThrows<ResponseStatusException> { consumer.krevAdministrasjonstilgang() }
             .statusCode shouldBe HttpStatus.FORBIDDEN
+    }
+
+    @Test
+    fun `skal avvise manglende validert token uten kall til tilgangskontroll`() {
+        every { kontekst.hasValidToken() } returns false
+
+        assertThrows<ResponseStatusException> { consumer.krevAdministrasjonstilgang() }
+            .statusCode shouldBe HttpStatus.FORBIDDEN
+    }
+
+    @Test
+    fun `skal avvise feil ved tokenklassifisering uten å eksponere detaljer`() {
+        every { TokenUtils.erApplikasjonsbruker() } throws IllegalStateException("sensitive tokendetaljer")
+
+        val feil = assertThrows<ResponseStatusException> { consumer.krevAdministrasjonstilgang() }
+
+        feil.statusCode shouldBe HttpStatus.FORBIDDEN
+        feil.reason shouldBe "Krever administrasjonstilgang for innlogget bruker"
+        feil.cause shouldBe null
+    }
+
+    @Test
+    fun `skal sanitere feil ved klientregistrering og tokenuthenting`() {
+        restTemplate.interceptors.add { _, _, _ ->
+            throw IllegalStateException("sensitive konfigurasjonsdetaljer")
+        }
+
+        val feil = assertThrows<ResponseStatusException> { consumer.krevAdministrasjonstilgang() }
+
+        feil.statusCode shouldBe HttpStatus.SERVICE_UNAVAILABLE
+        feil.reason shouldBe "Kunne ikke hente brukertilganger"
+        feil.cause shouldBe null
+    }
+
+    @Test
+    fun `skal sanitere feil fra OBO-tokenendepunktet`() {
+        restTemplate.interceptors.add { _, _, _ ->
+            throw OAuth2ClientException("sensitive detaljer fra tokenendepunkt")
+        }
+
+        val feil = assertThrows<ResponseStatusException> { consumer.krevAdministrasjonstilgang() }
+
+        feil.statusCode shouldBe HttpStatus.SERVICE_UNAVAILABLE
+        feil.reason shouldBe "Kunne ikke hente brukertilganger"
+        feil.cause shouldBe null
     }
 
     @ParameterizedTest

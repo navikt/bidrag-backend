@@ -6,10 +6,10 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
+import no.nav.bidrag.commons.tilgang.KreverAdministrasjonstilgang
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.grunnlag.ISSUER
 import no.nav.bidrag.grunnlag.bo.ValutakursgrunnlagBo
-import no.nav.bidrag.grunnlag.consumer.TilgangskontrollConsumer
 import no.nav.bidrag.grunnlag.hendelse.schedule.valuta.HentValutaScheduler
 import no.nav.bidrag.grunnlag.hendelse.schedule.valuta.VALUTAKURS_TIDSSONE
 import no.nav.bidrag.grunnlag.hendelse.schedule.valuta.ValutakursKjøring
@@ -74,7 +74,6 @@ class ValutakursgrunnlagController(
     private val valutakursgrunnlagService: ValutakursgrunnlagService,
     private val historiskeValutakurserService: HentHistoriskeValutakurserService,
     private val hentValutaScheduler: HentValutaScheduler,
-    private val tilgangskontrollConsumer: TilgangskontrollConsumer,
 ) {
     @GetMapping("/valutakursgrunnlag", params = ["valutakode", "dato"])
     @Operation(security = [SecurityRequirement(name = "bearer-key")], summary = "Hent valutakursgrunnlag", description = OPPSLAG_BESKRIVELSE)
@@ -120,6 +119,7 @@ class ValutakursgrunnlagController(
     }
 
     @PostMapping("/valutakursgrunnlag/innhentinger")
+    @KreverAdministrasjonstilgang
     @Operation(
         security = [SecurityRequirement(name = "bearer-key")],
         summary = "Hent og lagre kurs for én valuta og ett halvår",
@@ -139,7 +139,6 @@ class ValutakursgrunnlagController(
         ],
     )
     fun innhent(@RequestBody request: InnhentValutakursgrunnlagRequest): ValutakursgrunnlagBo {
-        tilgangskontrollConsumer.krevAdministrasjonstilgang()
         if (request.valutakode == Valutakode.NOK || request.gyldigFra.dayOfMonth != 1 ||
             request.gyldigFra.monthValue !in listOf(1, 7) || request.gyldigFra.isAfter(LocalDate.now())
         ) {
@@ -149,6 +148,7 @@ class ValutakursgrunnlagController(
     }
 
     @PostMapping("/valutakursgrunnlag/planlagt-innhenting")
+    @KreverAdministrasjonstilgang
     @Operation(
         security = [SecurityRequirement(name = "bearer-key")],
         summary = "Kjør planlagt innhenting av valutakurser",
@@ -160,6 +160,7 @@ class ValutakursgrunnlagController(
             ApiResponse(responseCode = "200", description = "Planlagt innhenting fullført"),
             ApiResponse(responseCode = "400", description = "År og måned mangler en del, måneden er ikke 1 eller 7, eller perioden ligger i fremtiden"),
             ApiResponse(responseCode = "401", description = "Sikkerhetstoken mangler eller er ugyldig"),
+            ApiResponse(responseCode = "403", description = "Krever administrasjonstilgang for innlogget bruker"),
             ApiResponse(responseCode = "503", description = "Kunne ikke hente brukertilganger"),
         ],
     )
@@ -169,7 +170,6 @@ class ValutakursgrunnlagController(
         @Parameter(description = "Halvårets startmåned. Tillatte verdier er 1 og 7. Må oppgis sammen med år.", example = "7")
         @RequestParam(required = false) maaned: Int?,
     ) {
-        tilgangskontrollConsumer.krevAdministrasjonstilgang()
         val dagensDato = LocalDate.now(VALUTAKURS_TIDSSONE)
         if ((aar == null) != (maaned == null)) {
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Oppgi både år og måned, eller utelat begge")
@@ -192,6 +192,7 @@ class ValutakursgrunnlagController(
     }
 
     @PostMapping("/valutakursgrunnlag/historisk")
+    @KreverAdministrasjonstilgang
     @Operation(
         security = [SecurityRequirement(name = "bearer-key")],
         summary = "Hent og lagre historiske halvårskurser",
@@ -211,12 +212,10 @@ class ValutakursgrunnlagController(
             ApiResponse(responseCode = "503", description = "Kunne ikke hente brukertilganger"),
         ],
     )
-    fun innhentHistoriskeValutakursgrunnlag(@RequestBody request: InnhentHistoriskeRequest): List<ValutakursgrunnlagBo> {
-        tilgangskontrollConsumer.krevAdministrasjonstilgang()
-        return historiskeValutakurserService.hentHistoriskeValutakurser(request.fra, request.til)
-    }
+    fun innhentHistoriskeValutakursgrunnlag(@RequestBody request: InnhentHistoriskeRequest): List<ValutakursgrunnlagBo> = historiskeValutakurserService.hentHistoriskeValutakurser(request.fra, request.til)
 
     @PutMapping("/valutakursgrunnlag/{id}/kurs")
+    @KreverAdministrasjonstilgang
     @Operation(
         security = [SecurityRequirement(name = "bearer-key")],
         summary = "Overstyr en lagret valutakurs",
@@ -238,10 +237,7 @@ class ValutakursgrunnlagController(
         @Parameter(description = "ID til det lagrede valutakursgrunnlaget som skal overstyres.", example = "42")
         @PathVariable id: Int,
         @RequestBody request: OverstyrValutakursgrunnlagRequest,
-    ): ValutakursgrunnlagBo {
-        tilgangskontrollConsumer.krevAdministrasjonstilgang()
-        return valutakursgrunnlagService.overstyr(id, request.kurs)
-    }
+    ): ValutakursgrunnlagBo = valutakursgrunnlagService.overstyr(id, request.kurs)
 
     @PostMapping("/valutakursberegninger")
     @Operation(

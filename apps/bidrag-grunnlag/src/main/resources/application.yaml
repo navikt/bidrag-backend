@@ -13,6 +13,7 @@ management:
       exposure:
         include: "*"
 bidrag.rest.connect.timeout.seconds: 5
+bidrag.tilgangskontroll.url: ${BIDRAG_TILGANGSKONTROLL_URL}
 ---
 ####################################################################
 # Profile: live

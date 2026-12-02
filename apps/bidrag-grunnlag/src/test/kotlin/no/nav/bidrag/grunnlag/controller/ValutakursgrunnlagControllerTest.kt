@@ -2,10 +2,11 @@ package no.nav.bidrag.grunnlag.controller
 
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import no.nav.bidrag.commons.tilgang.AdministrasjonstilgangConfiguration
+import no.nav.bidrag.commons.tilgang.Administrasjonstilgangskontroll
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.grunnlag.aop.DefaultExceptionHandler
 import no.nav.bidrag.grunnlag.bo.ValutakursgrunnlagBo
-import no.nav.bidrag.grunnlag.consumer.TilgangskontrollConsumer
 import no.nav.bidrag.grunnlag.hendelse.schedule.valuta.HentValutaScheduler
 import no.nav.bidrag.grunnlag.hendelse.schedule.valuta.VALUTAKURS_TIDSSONE
 import no.nav.bidrag.grunnlag.hendelse.schedule.valuta.ValutakursKjøring
@@ -21,6 +22,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mockito
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
+import org.springframework.aop.framework.ProxyFactory
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.PageRequest
 import org.springframework.http.HttpHeaders
@@ -45,8 +47,11 @@ class ValutakursgrunnlagControllerTest {
     private val service = Mockito.mock(ValutakursgrunnlagService::class.java)
     private val historiskeValutakurserService = Mockito.mock(HentHistoriskeValutakurserService::class.java)
     private val hentValutaScheduler = Mockito.mock(HentValutaScheduler::class.java)
-    private val tilgangskontrollConsumer = Mockito.mock(TilgangskontrollConsumer::class.java)
-    private val controller = ValutakursgrunnlagController(service, historiskeValutakurserService, hentValutaScheduler, tilgangskontrollConsumer)
+    private val tilgangskontrollConsumer = Mockito.mock(Administrasjonstilgangskontroll::class.java)
+    private val controller = ProxyFactory(ValutakursgrunnlagController(service, historiskeValutakurserService, hentValutaScheduler)).apply {
+        isProxyTargetClass = true
+        addAdvisor(AdministrasjonstilgangConfiguration().administrasjonstilgangAdvisor(tilgangskontrollConsumer))
+    }.proxy as ValutakursgrunnlagController
     private val mockMvc = MockMvcBuilders.standaloneSetup(controller)
         .setControllerAdvice(DefaultExceptionHandler())
         .build()
