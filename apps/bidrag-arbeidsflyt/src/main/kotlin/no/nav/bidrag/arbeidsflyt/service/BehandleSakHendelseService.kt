@@ -2,11 +2,9 @@ package no.nav.bidrag.arbeidsflyt.service
 
 import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.bidrag.arbeidsflyt.UnleashFeatures
-import no.nav.bidrag.arbeidsflyt.consumer.BidragOrganisasjonConsumer
+import no.nav.bidrag.arbeidsflyt.consumer.BidragOppgaveConsumer
 import no.nav.bidrag.arbeidsflyt.consumer.BidragSakConsumer
-import no.nav.bidrag.arbeidsflyt.consumer.OppgaveConsumer
-import no.nav.bidrag.arbeidsflyt.dto.FlyttOppgaveVedEnhetsbytteRequest
-import no.nav.bidrag.arbeidsflyt.dto.OppgaveData
+import no.nav.bidrag.arbeidsflyt.consumer.FlyttOppgaverVedEnhetsbytteRequest
 import no.nav.bidrag.arbeidsflyt.persistence.entity.Sak
 import no.nav.bidrag.arbeidsflyt.persistence.repository.SakRepository
 import no.nav.bidrag.domene.enums.sak.Tilgangstype
@@ -22,8 +20,7 @@ private val LOGGER = KotlinLogging.logger {}
 @Service
 class BehandleSakHendelseService(
     private val sakConsumer: BidragSakConsumer,
-    private val oppgaveConsumer: OppgaveConsumer,
-    private val organisasjonConsumer: BidragOrganisasjonConsumer,
+    private val bidragOppgaveConsumer: BidragOppgaveConsumer,
     private val sakRepository: SakRepository,
 ) {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -43,10 +40,8 @@ class BehandleSakHendelseService(
         val flytterFraEierfogder = lagretSak.flytterFraEierfogder + lagretSak.eierfogd - eierfogd
         if (flytterFraEierfogder.isEmpty()) return
         val sak = lagre(lagretSak.copy(eierfogd = eierfogd, flytterFraEierfogder = flytterFraEierfogder))
-        oppgaveConsumer.hentÅpneOppgaverForSak(saksnummer)
-            .filter { it.tildeltEnhetsnr in flytterFraEierfogder }
-            .distinctBy { it.id }
-            .forEach { flytt(saksnummer, it, eierfogd) }
+        bidragOppgaveConsumer.flyttOppgaverVedEnhetsbytte(FlyttOppgaverVedEnhetsbytteRequest(saksnummer, flytterFraEierfogder, eierfogd))
+        LOGGER.info { "Flyttet oppgaver i sak $saksnummer fra enhetene $flytterFraEierfogder til $eierfogd" }
         lagre(sak.copy(flytterFraEierfogder = emptySet()))
     }
 
@@ -67,27 +62,4 @@ class BehandleSakHendelseService(
     }
 
     private fun lagre(sak: Sak): Sak = sakRepository.save(sak.copy(endretTidspunkt = LocalDateTime.now()))
-
-    private fun flytt(saksnummer: String, oppgave: OppgaveData, nyEnhet: String) {
-        val mappeNavn = oppgave.mappeId?.let { requireNotNull(oppgaveConsumer.hentMappe(it).navn) { "Mappen mangler navn" } }
-        oppgaveConsumer.endreOppgave(
-            FlyttOppgaveVedEnhetsbytteRequest(
-                oppgave = oppgave,
-                nyEnhet = nyEnhet,
-                beholdSaksbehandler = saksbehandlerTilhørerEnhet(oppgave, nyEnhet),
-                mappeNavn = mappeNavn,
-                nyMappeId = mappeNavn?.let { tilsvarendeMappe(oppgave, nyEnhet, it) },
-            ),
-        )
-        LOGGER.info { "Flyttet oppgave ${oppgave.id} i sak $saksnummer fra enhet ${oppgave.tildeltEnhetsnr} til $nyEnhet" }
-    }
-
-    private fun saksbehandlerTilhørerEnhet(oppgave: OppgaveData, enhet: String): Boolean = oppgave.tilordnetRessurs
-        ?.takeIf(String::isNotBlank)
-        ?.let { ident -> organisasjonConsumer.hentSaksbehandlerEnheter(ident).any { it.nummer.verdi == enhet } } == true
-
-    private fun tilsvarendeMappe(oppgave: OppgaveData, enhet: String, mappeNavn: String): Long? {
-        val tema = requireNotNull(oppgave.tema) { "Oppgaven mangler tema" }
-        return oppgaveConsumer.hentMapper(enhet, tema).firstOrNull { it.navn == mappeNavn }?.id
-    }
 }

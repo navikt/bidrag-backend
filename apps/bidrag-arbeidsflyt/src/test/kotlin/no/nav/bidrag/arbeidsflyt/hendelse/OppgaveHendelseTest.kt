@@ -10,6 +10,7 @@ import no.nav.bidrag.arbeidsflyt.dto.OppgaveStatus
 import no.nav.bidrag.arbeidsflyt.dto.Oppgavestatuskategori
 import no.nav.bidrag.arbeidsflyt.dto.formatterDatoForOppgave
 import no.nav.bidrag.arbeidsflyt.hendelse.dto.OppgaveKafkaHendelse
+import no.nav.bidrag.arbeidsflyt.persistence.entity.Behandling
 import no.nav.bidrag.arbeidsflyt.service.BehandleOppgaveHendelseService
 import no.nav.bidrag.arbeidsflyt.utils.aktørId
 import no.nav.bidrag.arbeidsflyt.utils.bidJournalpostId1
@@ -23,6 +24,7 @@ import no.nav.bidrag.arbeidsflyt.utils.oppgaveId3
 import no.nav.bidrag.arbeidsflyt.utils.oppgavetypeJfr
 import no.nav.bidrag.arbeidsflyt.utils.toHendelse
 import no.nav.bidrag.commons.util.VirkedagerProvider
+import no.nav.bidrag.transport.behandling.hendelse.BehandlingStatusType
 import no.nav.bidrag.transport.dokument.JournalpostStatus
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -110,9 +112,11 @@ class OppgaveHendelseTest : AbstractBehandleHendelseTest() {
     private fun lagreSøknadsoppgave(
         id: Long,
         tilordnetRessurs: String?,
+        tildeltEnhetsnr: String? = null,
     ) {
         testDataGenerator.opprettOppgave(
-            createOppgave(id, journalpostId = "", oppgaveType = "BEH_SAK").copy(søknadsoppgave = true, tilordnetRessurs = tilordnetRessurs),
+            createOppgave(id, journalpostId = "", oppgaveType = "BEH_SAK")
+                .copy(søknadsoppgave = true, tilordnetRessurs = tilordnetRessurs, tildeltEnhetsnr = tildeltEnhetsnr),
         )
     }
 
@@ -156,6 +160,63 @@ class OppgaveHendelseTest : AbstractBehandleHendelseTest() {
         behandleOppgaveHendelseService.behandleOppgaveHendelse(oppgaveData.toHendelse())
 
         verify(0, patchRequestedFor(urlEqualTo("/oppgave/api/v1/oppgaver/20006")))
+    }
+
+    @Test
+    fun `skal ikke overføre saksbehandler til andre søknadsoppgaver når oppgaven er flyttet av bidrag-oppgave`() {
+        lagreSøknadsoppgave(20007L, tilordnetRessurs = "Z111111")
+        val oppgaveData = søknadsoppgave(20007L, tilordnetRessurs = null, endretAv = "bidrag-oppgave")
+        stubHentOppgave(oppgaveData.id, oppgaveData)
+        stubHentOppgaveContaining(listOf(oppgaveData, søknadsoppgave(20008L, tilordnetRessurs = "Z111111")), "metadataverdi" to "1234")
+
+        behandleOppgaveHendelseService.behandleOppgaveHendelse(oppgaveData.toHendelse(OppgaveKafkaHendelse.Hendelse.Hendelsestype.OPPGAVE_ENDRET))
+
+        verify(0, patchRequestedFor(urlEqualTo("/oppgave/api/v1/oppgaver/20008")))
+        assertThat(testDataGenerator.hentOppgave(20007L).get().tilordnetRessurs).isNull()
+    }
+
+    @Test
+    fun `skal oppdatere enhet på behandling uten å flytte andre søknadsoppgaver når oppgaven er flyttet av bidrag-oppgave`() {
+        lagreSøknadsoppgave(20009L, tilordnetRessurs = null, tildeltEnhetsnr = "4806")
+        testDataGenerator.behandlingRepository.save(
+            Behandling(
+                behandlingsid = 1234,
+                søknadsid = 4321,
+                status = BehandlingStatusType.UNDER_BEHANDLING,
+                mottattDato = LocalDate.now(),
+                enhet = "4806",
+            ),
+        )
+        val oppgaveData = søknadsoppgave(20009L, tilordnetRessurs = null, endretAv = "bidrag-oppgave").copy(tildeltEnhetsnr = "4812")
+        stubHentOppgave(oppgaveData.id, oppgaveData)
+        stubHentOppgaveContaining(listOf(oppgaveData, søknadsoppgave(20010L, tilordnetRessurs = null)), "metadataverdi" to "1234")
+
+        behandleOppgaveHendelseService.behandleOppgaveHendelse(oppgaveData.toHendelse(OppgaveKafkaHendelse.Hendelse.Hendelsestype.OPPGAVE_ENDRET))
+
+        verify(0, patchRequestedFor(urlEqualTo("/oppgave/api/v1/oppgaver/20010")))
+        assertThat(testDataGenerator.behandlingRepository.finnForBehandlingId(1234)!!.enhet).isEqualTo("4812")
+    }
+
+    @Test
+    fun `skal ikke overføre journalforingsoppgave til journalforende enhet når oppgaven er flyttet av bidrag-oppgave`() {
+        stubHentOppgaveSok(emptyList())
+        stubHentJournalpost()
+        stubHentGeografiskEnhet("4806")
+        val oppgaveData =
+            createOppgaveData(
+                12323214,
+                journalpostId = journalpostId1,
+                aktoerId = aktørId,
+                oppgavetype = "JFR",
+                tildeltEnhetsnr = "9999",
+                statuskategori = Oppgavestatuskategori.AAPEN,
+            ).copy(endretAv = "bidrag-oppgave")
+        stubHentOppgave(oppgaveData.id, oppgaveData)
+
+        behandleOppgaveHendelseService.behandleOppgaveHendelse(oppgaveData.toHendelse(OppgaveKafkaHendelse.Hendelse.Hendelsestype.OPPGAVE_ENDRET))
+
+        verify(0, patchRequestedFor(urlEqualTo("/oppgave/api/v1/oppgaver/${oppgaveData.id}")))
+        verifyOppgaveNotOpprettet()
     }
 
     @Test
@@ -853,6 +914,29 @@ class OppgaveHendelseTest : AbstractBehandleHendelseTest() {
         verifyOppgaveEndretWith(null, "Oppgavetype endret fra Vurder dokument til Journalføring")
         verifyDokumentHentet()
         verifyOppgaveNotOpprettet()
+    }
+
+    @Test
+    fun `Skal endre vurderdokument til journalforing uten å flytte enhet når oppgaven er flyttet av bidrag-oppgave`() {
+        stubHentOppgaveSok(emptyList())
+        stubHentGeografiskEnhet("4806")
+        stubHentJournalpost(journalpostResponse(journalStatus = JournalpostStatus.MOTTATT))
+        val oppgaveData =
+            createOppgaveData(
+                12323215,
+                journalpostId = journalpostId1,
+                aktoerId = aktørId,
+                oppgavetype = "VUR",
+                tildeltEnhetsnr = "9999",
+                statuskategori = Oppgavestatuskategori.AAPEN,
+            ).copy(endretAv = "bidrag-oppgave")
+        stubHentOppgave(oppgaveData.id, oppgaveData)
+
+        behandleOppgaveHendelseService.behandleOppgaveHendelse(oppgaveData.toHendelse(OppgaveKafkaHendelse.Hendelse.Hendelsestype.OPPGAVE_ENDRET))
+
+        verifyHentJournalforendeEnheterKalt(0)
+        verifyOppgaveEndretWith(1, "Oppgavetype endret fra Vurder dokument til Journalføring")
+        assertThat(getOppgaveEndretRequest(oppgaveData.id)!!.tildeltEnhetsnr).isNull()
     }
 
     @Test

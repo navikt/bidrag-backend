@@ -1,12 +1,14 @@
 
 BIDRAG_PERSON_URL: https://bidrag-person-q2.dev.intern.nav.no/bidrag-sak
 BIDRAG_BEHANDLING_URL: https://bidrag-behandling-q2.intern.dev.nav.no
+BIDRAG_OPPGAVE_URL: https://bidrag-oppgave-q2.intern.dev.nav.no
 BIDRAG_PERSON_SCOPE: dev-fss.bidrag.bidrag-person-q2
 BIDRAG_SAK_URL: https://bidrag-sak-q2.dev.intern.nav.no/bidrag-sak
 BIDRAG_BBM_URL: https://bidrag-bbm.intern.dev.nav.no
 BIDRAG_BBM_SCOPE: dev-fss.bidrag.bidrag-bbm
 BIDRAG_SAK_SCOPE: dev-fss.bidrag.bidrag-sak-q2
 BIDRAG_BEHANDLING_SCOPE: dev-gcp.bidrag.bidrag-behandling-q2
+BIDRAG_OPPGAVE_SCOPE: dev-gcp.bidrag.bidrag-oppgave-q2
 BIDRAG_TILGANGSKONTROLL_URL: https://bidrag-tilgangskontroll.intern.dev.nav.no
 TILGANGSKONTROLL_SCOPE: dev-gcp.bidrag.bidrag-tilgangskontroll
 KAFKA_MAX_RETRY: 1

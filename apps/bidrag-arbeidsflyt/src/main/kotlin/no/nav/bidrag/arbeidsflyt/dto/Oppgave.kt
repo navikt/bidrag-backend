@@ -96,25 +96,11 @@ data class OppgaveSokRequest(
         return this
     }
 
-    fun medOffset(offset: Int): OppgaveSokRequest {
-        parametreMap.set("offset", offset.toString())
-        return this
-    }
-
-    fun utenFagomrade(): OppgaveSokRequest = fjernParameter(PARAMETER_TEMA)
-
     private fun harJournalpostIdPrefiks(journalpostId: String) = journalpostId.contains("-")
 
     private fun hentJournalpostIdUtenPrefiks(journalpostId: String) = if (harJournalpostIdPrefiks(journalpostId)) journalpostId.split('-')[1] else journalpostId
 
     private fun hentPrefiks(journalpostId: String) = journalpostId.split('-')[0]
-
-    private fun fjernParameter(
-        navn: String,
-    ): OppgaveSokRequest {
-        parametreMap.remove(navn)
-        return this
-    }
 
     private fun leggTilParameter(
         navn: String,
@@ -186,6 +172,8 @@ data class OppgaveData(
     val behandlingsid get() = metadata?.get(METADATA_NØKKEL_BEHANDLING_ID)
 
     fun endretAvArbeidsflyt(): Boolean = endretAv?.startsWith("bidrag-arbeidsflyt") == true
+
+    fun endretVedEnhetsbytte(): Boolean = endretAv?.startsWith("bidrag-oppgave") == true
 
     fun erTemaBIDEllerFAR(): Boolean = tema == "BID" || tema == "FAR"
 
@@ -452,40 +440,6 @@ data class MappeDto(
     val enhetsnr: String? = null,
     val navn: String? = null,
 )
-
-data class MapperResponse(
-    val antallTreffTotalt: Int,
-    val mapper: List<MappeDto>,
-)
-
-class FlyttOppgaveVedEnhetsbytteRequest(
-    oppgave: OppgaveData,
-    nyEnhet: String,
-    beholdSaksbehandler: Boolean,
-    mappeNavn: String?,
-    nyMappeId: Long?,
-) : PatchOppgaveRequest(
-    id = oppgave.id,
-    versjon = oppgave.versjon,
-    tildeltEnhetsnr = nyEnhet,
-    tilordnetRessurs = if (beholdSaksbehandler) null else "",
-    status = OppgaveStatus.OPPRETTET.name,
-    mappeId = nyMappeId,
-) {
-    init {
-        nullstillMappe = oppgave.mappeId != null && nyMappeId == null
-        val endringer = buildString {
-            append("\u00B7 Ansvarlig enhet endret fra ${oppgave.tildeltEnhetsnr} til $nyEnhet\r\n")
-            if (nullstillMappe) {
-                append("\u00B7 Mappe endret fra $mappeNavn til ikke valgt\r\n")
-            }
-            if (!beholdSaksbehandler && !oppgave.tilordnetRessurs.isNullOrEmpty()) {
-                append("\u00B7 Saksbehandler endret fra ${lagSaksbehandlerInfo(oppgave.tilordnetRessurs)} til ikke valgt\r\n")
-            }
-        }
-        beskrivelse = lagBeskrivelseHeader(AUTOMATISK_JOBB) + "$endringer\r\n\r\n" + (oppgave.beskrivelse ?: "")
-    }
-}
 
 class OppdaterOppgave() : PatchOppgaveRequest() {
     @Suppress("ktlint:standard:backing-property-naming")

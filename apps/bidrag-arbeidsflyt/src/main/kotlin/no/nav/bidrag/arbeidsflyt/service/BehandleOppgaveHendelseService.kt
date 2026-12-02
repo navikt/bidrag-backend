@@ -11,7 +11,6 @@ import no.nav.bidrag.arbeidsflyt.model.erAvsluttet
 import no.nav.bidrag.arbeidsflyt.model.kreverSøknadsoppgave
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.transport.behandling.beregning.felles.HentSøknadRequest
-import no.nav.bidrag.transport.behandling.hendelse.BehandlingStatusType
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import org.springframework.context.ApplicationContext
 import org.springframework.stereotype.Service
@@ -34,7 +33,7 @@ class BehandleOppgaveHendelseService(
     @Transactional
     fun behandleOppgaveHendelse(oppgaveHendelse: OppgaveKafkaHendelse) {
         val oppgave = oppgaveService.hentOppgave(oppgaveHendelse.oppgaveId)
-        logHendelse(oppgaveHendelse, oppgave)
+        logHendelse(oppgaveHendelse)
         if (oppgaveHendelse.erOppgaveOpprettetHendelse) {
             behandleOpprettOppgave(oppgave)
             measureOppgaveOpprettetHendelse(oppgave)
@@ -179,7 +178,7 @@ class BehandleOppgaveHendelseService(
         }
     }
     fun overførSøknadsoppgaverTilSammeSaksbehandler(oppgave: OppgaveData) {
-        if (oppgave.endretAvArbeidsflyt()) return
+        if (oppgave.endretAvArbeidsflyt() || oppgave.endretVedEnhetsbytte()) return
         if (!erSøknadsoppgaveSaksbehandlerEndretTilNoeAnnet(oppgave)) return
 
         oppgaveService.oppdaterSaksbehandlerPåAlleOppgaverSomTilhørerSammeBehandling(oppgave)
@@ -188,7 +187,7 @@ class BehandleOppgaveHendelseService(
         if (oppgave.endretAvArbeidsflyt()) return
         if (!erSøknadsoppgaveEnhetEndretTilNoeAnnet(oppgave)) return
 
-        oppgaveService.oppdaterAlleOppgaverSomTilhørerSammeBehandling(oppgave)
+        if (!oppgave.endretVedEnhetsbytte()) oppgaveService.oppdaterAlleOppgaverSomTilhørerSammeBehandling(oppgave)
         behandlingService.oppdaterBehandlingEnhet(oppgave)
     }
     fun erSøknadsoppgaveSaksbehandlerEndretTilNoeAnnet(oppgave: OppgaveData): Boolean {
@@ -244,10 +243,7 @@ class BehandleOppgaveHendelseService(
         }
     }
 
-    private fun logHendelse(
-        oppgaveHendelse: OppgaveKafkaHendelse,
-        oppgave: OppgaveData,
-    ) {
+    private fun logHendelse(oppgaveHendelse: OppgaveKafkaHendelse) {
         try {
             secureLogger.info {
                 "Mottatt oppgave ${oppgaveHendelse.hendelse.hendelsestype} med ${commonObjectmapper.writeValueAsString(oppgaveHendelse)} "

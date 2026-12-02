@@ -19,7 +19,7 @@ private val LOGGER = KotlinLogging.logger { }
 @Service
 class BidragBehandlingConsumer(
     @param:Value($$"${BIDRAG_BEHANDLING_URL}") val url: URI,
-    @param:Qualifier("azure") private val restTemplate: RestOperations,
+    @Qualifier("azure") restTemplate: RestOperations,
 ) : AbstractRestClient(restTemplate, "bidrag-behandling") {
     private fun createUri(path: String?) = UriComponentsBuilder
         .fromUri(url)

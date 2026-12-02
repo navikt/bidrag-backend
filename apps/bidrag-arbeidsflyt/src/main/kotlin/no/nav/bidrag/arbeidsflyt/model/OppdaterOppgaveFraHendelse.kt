@@ -34,6 +34,7 @@ class OppdaterOppgaveFraHendelse(
     }
 
     fun overforOppgaveTilJournalforendeEnhetHvisTilhorerJournalforende(): OppdaterOppgaveFraHendelse {
+        if (oppgave.endretVedEnhetsbytte()) return this
         val tildeltEnhetErIkkeEnJournalforendeEnhet = !erJournalforendeEnhet(oppgave.tildeltEnhetsnr)
         val tilhorerOppgaveTypeJournalforendeEnhet =
             oppgave.erAapenVurderDokumentOppgave() || oppgave.erAapenJournalforingsoppgave()

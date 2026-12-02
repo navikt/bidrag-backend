@@ -1,17 +1,13 @@
 package no.nav.bidrag.arbeidsflyt.hendelse
 
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
-import com.github.tomakehurst.wiremock.client.WireMock.get
-import com.github.tomakehurst.wiremock.client.WireMock.patchRequestedFor
+import com.github.tomakehurst.wiremock.client.WireMock.post
+import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.stubFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
-import com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo
 import com.github.tomakehurst.wiremock.client.WireMock.verify
 import io.kotest.matchers.nulls.shouldNotBeNull
 import no.nav.bidrag.arbeidsflyt.UnleashFeatures
-import no.nav.bidrag.arbeidsflyt.dto.OppgaveData
-import no.nav.bidrag.arbeidsflyt.dto.OppgaveSokResponse
-import no.nav.bidrag.arbeidsflyt.dto.OppgaveStatus
 import no.nav.bidrag.arbeidsflyt.utils.enableUnleashFeature
 import no.nav.bidrag.domene.enums.sak.Bidragssakstatus
 import no.nav.bidrag.domene.enums.sak.Sakskategori
@@ -36,6 +32,8 @@ internal class SakHendelseListenerTest : AbstractKafkaHendelseTest() {
         @JvmStatic
         @DynamicPropertySource
         fun postgresProperties(registry: DynamicPropertyRegistry) = BehandlingRepositoryPostgresTest.postgresProperties(registry)
+
+        private const val FLYTT_URL = "/bidrag-oppgave/api/oppgaver/enhetsbytte"
     }
 
     @Test
@@ -52,17 +50,7 @@ internal class SakHendelseListenerTest : AbstractKafkaHendelseTest() {
         stubHentSak(sak)
         testDataGenerator.opprettSak("1234567", "4833")
         enableUnleashFeature(UnleashFeatures.FLYTT_OPPGAVER_VED_ENHETSBYTTE)
-        stubFor(
-            get(urlPathEqualTo("/oppgave/api/v1/oppgaver/")).willReturn(
-                aResponse()
-                    .withHeader("Content-Type", "application/json")
-                    .withBody(
-                        objectMapper.writeValueAsString(
-                            OppgaveSokResponse(1, listOf(OppgaveData(id = 1001, versjon = 3, tildeltEnhetsnr = "4833", tema = "BID", status = OppgaveStatus.AAPNET))),
-                        ),
-                    ),
-            ),
-        )
+        stubFor(post(FLYTT_URL).willReturn(aResponse().withStatus(204)))
         val hendelse = SakHendelse(sak.saksnummer, SakKafkaHendelsestype.ENDRING)
 
         configureProducer().shouldNotBeNull().use { producer ->
@@ -70,7 +58,7 @@ internal class SakHendelseListenerTest : AbstractKafkaHendelseTest() {
         }
 
         await().atMost(Duration.ofSeconds(15)).untilAsserted {
-            verify(1, patchRequestedFor(urlEqualTo("/oppgave/api/v1/oppgaver/1001")))
+            verify(1, postRequestedFor(urlEqualTo(FLYTT_URL)))
         }
     }
 }
