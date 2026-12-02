@@ -4,12 +4,12 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.tid.Datoperiode
 import no.nav.bidrag.domene.tid.Periode
-import no.nav.bidrag.grunnlag.bo.ValutakursgrunnlagBo
 import no.nav.bidrag.grunnlag.comparator.isAfterOrEqual
 import no.nav.bidrag.grunnlag.comparator.isBeforeOrEqual
 import no.nav.bidrag.grunnlag.consumer.valutakurser.dto.HentValutakurs
 import no.nav.bidrag.grunnlag.consumer.valutakurser.dto.HentValutakursRequest
 import no.nav.bidrag.grunnlag.persistence.entity.toValutakursgrunnlagBo
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.web.client.HttpStatusCodeException
@@ -25,7 +25,7 @@ class HentHistoriskeValutakurserService(
     private val valutakursgrunnlagService: ValutakursgrunnlagService,
     private val hentValutakursService: HentValutakursService,
 ) {
-    fun hentHistoriskeValutakurser(fra: LocalDate, til: LocalDate): List<ValutakursgrunnlagBo> {
+    fun hentHistoriskeValutakurser(fra: LocalDate, til: LocalDate): List<ValutakursgrunnlagDto> {
         validerTidligsteDato(fra)
         if (fra.dayOfMonth != 1 || fra.month !in listOf(Month.JANUARY, Month.JULY)) {
             throw UgyldigDatoException("Kan ikke hente valutakurser med fra-dato $fra. Dato må være 1. januar eller 1. juli.")
@@ -59,11 +59,11 @@ class HentHistoriskeValutakurserService(
         return hentHistoriskeValutakurser(perioder)
     }
 
-    fun hentHistoriskeValutakurser(perioder: List<Periode<LocalDate>>): List<ValutakursgrunnlagBo> {
+    fun hentHistoriskeValutakurser(perioder: List<Periode<LocalDate>>): List<ValutakursgrunnlagDto> {
         perioder.forEach { validerTidligsteDato(it.fom) }
         validerAntallPerioder(perioder.size.toLong())
         val utenlandskeValutakoder = Valutakode.entries.toTypedArray().filter { it != Valutakode.NOK }
-        val valutakursgrunnlag = mutableListOf<ValutakursgrunnlagBo>()
+        val valutakursgrunnlag = mutableListOf<ValutakursgrunnlagDto>()
         try {
             val grunnlagPerDato = perioder.map { it.fom }.distinct().associateWith { dato ->
                 valutakursgrunnlagService.hentValutakursgrunnlagForDato(dato).associateBy { it.basisvaluta }

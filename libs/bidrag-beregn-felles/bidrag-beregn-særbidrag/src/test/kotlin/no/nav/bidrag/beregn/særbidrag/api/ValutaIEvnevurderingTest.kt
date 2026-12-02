@@ -7,7 +7,6 @@ import io.mockk.mockk
 import io.mockk.unmockkObject
 import io.mockk.verify
 import no.nav.bidrag.beregn.core.consumer.ValutakursConsumer
-import no.nav.bidrag.beregn.core.consumer.ValutakursgrunnlagResponse
 import no.nav.bidrag.beregn.core.exception.UgyldigInputException
 import no.nav.bidrag.beregn.core.service.ValutakursService
 import no.nav.bidrag.beregn.særbidrag.BeregnSærbidragApi
@@ -34,6 +33,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutaPar
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutakursGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
 import no.nav.bidrag.transport.felles.commonObjectmapper
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.SoftAssertions.assertSoftly
 import org.junit.jupiter.api.AfterEach
@@ -68,7 +68,7 @@ internal class ValutaIEvnevurderingTest {
         val oppgitt = kursgrunnlag(ÅrMånedsperiode(halvårsstart, halvårsstart.plusMonths(1)), "6")
         every { consumer.hentValutakurs(Valutakode.EUR, any()) } answers {
             val dato = secondArg<java.time.LocalDate>()
-            ValutakursgrunnlagResponse(
+            ValutakursgrunnlagDto(
                 brukFra = dato.atStartOfDay(),
                 brukTil = dato.plusMonths(6).atStartOfDay(),
                 kurs = BigDecimal("8"),
@@ -152,7 +152,7 @@ internal class ValutaIEvnevurderingTest {
         val oppgitt = kursgrunnlag(ÅrMånedsperiode("2020-08", "2020-09"), "6")
         val grunnlag = grunnlagForPeriode(periode, oppgitt)
         val consumer = mockk<ValutakursConsumer>()
-        every { consumer.hentValutakurs(Valutakode.EUR, YearMonth.of(2020, 7).atDay(1)) } returns ValutakursgrunnlagResponse(
+        every { consumer.hentValutakurs(Valutakode.EUR, YearMonth.of(2020, 7).atDay(1)) } returns ValutakursgrunnlagDto(
             brukFra = YearMonth.of(2020, 7).atDay(1).atStartOfDay(),
             brukTil = YearMonth.of(2021, 1).atDay(1).atStartOfDay(),
             kurs = BigDecimal("12"),
@@ -184,7 +184,7 @@ internal class ValutaIEvnevurderingTest {
         val periode = ÅrMånedsperiode("2020-06", "2020-08")
         val oppgitt = kursgrunnlag(ÅrMånedsperiode("2020-01", "2020-07"), "6")
         val consumer = mockk<ValutakursConsumer>()
-        every { consumer.hentValutakurs(Valutakode.EUR, YearMonth.of(2020, 7).atDay(1)) } returns ValutakursgrunnlagResponse(
+        every { consumer.hentValutakurs(Valutakode.EUR, YearMonth.of(2020, 7).atDay(1)) } returns ValutakursgrunnlagDto(
             brukFra = YearMonth.of(2020, 7).atDay(1).atStartOfDay(),
             brukTil = YearMonth.of(2021, 1).atDay(1).atStartOfDay(),
             kurs = BigDecimal("12"),

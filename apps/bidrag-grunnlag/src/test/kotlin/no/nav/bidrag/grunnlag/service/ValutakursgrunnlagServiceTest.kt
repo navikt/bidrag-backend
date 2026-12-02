@@ -2,14 +2,14 @@ package no.nav.bidrag.grunnlag.service
 
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.tid.Datoperiode
-import no.nav.bidrag.grunnlag.bo.ValutakursgrunnlagBo
-import no.nav.bidrag.grunnlag.bo.toValutakursgrunnlagEntity
 import no.nav.bidrag.grunnlag.consumer.valutakurser.dto.HentValutakurs
 import no.nav.bidrag.grunnlag.consumer.valutakurser.dto.HentValutakursRequest
 import no.nav.bidrag.grunnlag.consumer.valutakurser.dto.HentValutakursResponse
 import no.nav.bidrag.grunnlag.consumer.valutakurser.dto.HentetValutakursResultat
 import no.nav.bidrag.grunnlag.persistence.entity.Valutakursgrunnlag
-import no.nav.bidrag.grunnlag.persistence.entity.ValutakursgrunnlagKilde
+import no.nav.bidrag.grunnlag.persistence.entity.toValutakursgrunnlagEntity
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagKilde
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -47,7 +47,7 @@ class ValutakursgrunnlagServiceTest {
             )
         val repository = Mockito.mock(PersistenceService::class.java) { kall ->
             if (kall.method.name == "opprettValutakursgrunnlag") {
-                val grunnlag = kall.getArgument<ValutakursgrunnlagBo>(0)
+                val grunnlag = kall.getArgument<ValutakursgrunnlagDto>(0)
                 grunnlag.toValutakursgrunnlagEntity()
             } else {
                 null
@@ -222,7 +222,7 @@ class ValutakursgrunnlagServiceTest {
             multiplikator = 0,
         )
         var forsøk = 0
-        var lagringsgrunnlag: ValutakursgrunnlagBo? = null
+        var lagringsgrunnlag: ValutakursgrunnlagDto? = null
         val repository = Mockito.mock(PersistenceService::class.java) { kall ->
             if (kall.method.name == "opprettValutakursgrunnlag") {
                 lagringsgrunnlag = kall.getArgument(0)

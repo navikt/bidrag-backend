@@ -5,11 +5,11 @@ import jakarta.annotation.PostConstruct
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.tid.Datoperiode
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
-import no.nav.bidrag.grunnlag.bo.ValutakursgrunnlagBo
 import no.nav.bidrag.grunnlag.consumer.valutakurser.dto.HentValutakursRequest
 import no.nav.bidrag.grunnlag.consumer.valutakurser.dto.HentValutakursResponse
 import no.nav.bidrag.grunnlag.consumer.valutakurser.dto.HentetValutakursResultat
 import no.nav.bidrag.grunnlag.persistence.entity.Valutakursgrunnlag
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -283,7 +283,7 @@ class HentHistoriskeValutakurserServiceTest {
             Valutakode.entries
                 .filter { it != Valutakode.NOK && it.aktiv(fra) }
                 .map {
-                    ValutakursgrunnlagBo(
+                    ValutakursgrunnlagDto(
                         brukFra = fra.atStartOfDay(),
                         brukTil = til.atStartOfDay(),
                         kurs = BigDecimal.TEN,
@@ -306,7 +306,7 @@ class HentHistoriskeValutakurserServiceTest {
         whenever(grunnlag.hentValutakursgrunnlagForDato(fra))
             .thenReturn(
                 listOf(
-                    ValutakursgrunnlagBo(
+                    ValutakursgrunnlagDto(
                         brukFra = fra.atStartOfDay(),
                         brukTil = til.atStartOfDay(),
                         kurs = BigDecimal.TEN,
@@ -338,7 +338,7 @@ class HentHistoriskeValutakurserServiceTest {
                 Valutakode.entries
                     .filter { it != Valutakode.NOK && it.aktiv(periode.fom) }
                     .map {
-                        ValutakursgrunnlagBo(
+                        ValutakursgrunnlagDto(
                             basisvaluta = it,
                             feiletHenting = false,
                             brukFra = periode.fom.atStartOfDay(),
@@ -365,7 +365,7 @@ class HentHistoriskeValutakurserServiceTest {
         val til = fra.plusMonths(6)
         whenever(grunnlag.hentValutakursgrunnlagForDato(fra)).thenReturn(
             listOf(
-                ValutakursgrunnlagBo(
+                ValutakursgrunnlagDto(
                     brukFra = fra.atStartOfDay(),
                     brukTil = til.atStartOfDay(),
                     kurs = BigDecimal.TEN,
@@ -373,7 +373,7 @@ class HentHistoriskeValutakurserServiceTest {
                     basisvaluta = Valutakode.USD,
                     feiletHenting = false,
                 ),
-                ValutakursgrunnlagBo(
+                ValutakursgrunnlagDto(
                     brukFra = fra.atStartOfDay(),
                     brukTil = til.atStartOfDay(),
                     kurs = null,
@@ -410,7 +410,7 @@ class HentHistoriskeValutakurserServiceTest {
         val andreFra = førsteFra.plusMonths(6)
         whenever(grunnlag.hentValutakursgrunnlagForDato(førsteFra)).thenReturn(
             listOf(
-                ValutakursgrunnlagBo(
+                ValutakursgrunnlagDto(
                     brukFra = førsteFra.atStartOfDay(),
                     brukTil = andreFra.atStartOfDay(),
                     kurs = BigDecimal.TEN,
@@ -445,7 +445,7 @@ class HentHistoriskeValutakurserServiceTest {
             Valutakode.entries
                 .filter { it != Valutakode.NOK && it.aktiv(fra) }
                 .map {
-                    ValutakursgrunnlagBo(
+                    ValutakursgrunnlagDto(
                         brukFra = fra.atStartOfDay(),
                         brukTil = til.atStartOfDay(),
                         kurs = BigDecimal.TEN,

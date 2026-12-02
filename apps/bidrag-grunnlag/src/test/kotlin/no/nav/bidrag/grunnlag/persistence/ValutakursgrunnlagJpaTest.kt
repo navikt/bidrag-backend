@@ -5,19 +5,19 @@ import jakarta.persistence.EntityManager
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.grunnlag.BidragGrunnlag
-import no.nav.bidrag.grunnlag.bo.ValutakursgrunnlagBo
 import no.nav.bidrag.grunnlag.consumer.valutakurser.dto.HentValutakurs
 import no.nav.bidrag.grunnlag.consumer.valutakurser.dto.HentValutakursRequest
 import no.nav.bidrag.grunnlag.consumer.valutakurser.dto.HentValutakursResponse
 import no.nav.bidrag.grunnlag.consumer.valutakurser.dto.HentetValutakursResultat
 import no.nav.bidrag.grunnlag.persistence.entity.Valutakursgrunnlag
-import no.nav.bidrag.grunnlag.persistence.entity.ValutakursgrunnlagKilde
-import no.nav.bidrag.grunnlag.persistence.entity.ValutakursgrunnlagStatus
 import no.nav.bidrag.grunnlag.persistence.entity.toValutakursgrunnlagBo
 import no.nav.bidrag.grunnlag.persistence.repository.ValutakursgrunnlagRepository
 import no.nav.bidrag.grunnlag.service.HentValutakursService
 import no.nav.bidrag.grunnlag.service.PersistenceService
 import no.nav.bidrag.grunnlag.service.ValutakursgrunnlagService
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagKilde
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagStatus
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Test
@@ -139,7 +139,7 @@ class ValutakursgrunnlagJpaTest(
     fun `mislykket gjeninnhenting bevarer HENTET-kurs og tillater fortsatt omregning`() {
         val dato = LocalDate.of(2025, 7, 1)
         val lagret = persistenceService.opprettValutakursgrunnlag(
-            ValutakursgrunnlagBo(
+            ValutakursgrunnlagDto(
                 brukFra = dato.atStartOfDay(),
                 brukTil = dato.plusMonths(6).atStartOfDay(),
                 kurs = BigDecimal("10.125"),
@@ -200,7 +200,7 @@ class ValutakursgrunnlagJpaTest(
     @Test
     fun `gjenforsøk og overstyring bruker samme rad og bevarer manuell kurs`() {
         val dato = LocalDate.of(2024, 1, 1)
-        val grunnlag = ValutakursgrunnlagBo(
+        val grunnlag = ValutakursgrunnlagDto(
             brukFra = dato.atStartOfDay(),
             brukTil = dato.plusMonths(6).atStartOfDay(),
             kurs = null,
@@ -239,7 +239,7 @@ class ValutakursgrunnlagJpaTest(
     fun `ECB-krysskurs beholder presisjonen i kursgrunnlaget`() {
         val dato = LocalDate.of(2025, 7, 1)
         val lagret = persistenceService.opprettValutakursgrunnlag(
-            ValutakursgrunnlagBo(
+            ValutakursgrunnlagDto(
                 brukFra = dato.atStartOfDay(),
                 brukTil = dato.plusMonths(6).atStartOfDay(),
                 kurs = BigDecimal("10.0574173757"),

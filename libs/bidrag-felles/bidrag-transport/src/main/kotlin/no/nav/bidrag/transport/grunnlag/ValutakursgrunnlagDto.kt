@@ -1,16 +1,12 @@
-package no.nav.bidrag.grunnlag.bo
+package no.nav.bidrag.transport.grunnlag
 
 import io.swagger.v3.oas.annotations.media.Schema
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
-import no.nav.bidrag.grunnlag.persistence.entity.Valutakursgrunnlag
-import no.nav.bidrag.grunnlag.persistence.entity.ValutakursgrunnlagKilde
-import no.nav.bidrag.grunnlag.persistence.entity.ValutakursgrunnlagStatus
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
-import kotlin.reflect.full.memberProperties
 
-data class ValutakursgrunnlagBo(
+data class ValutakursgrunnlagDto(
     @Schema(description = "Valutakursgrunnlag-id")
     val valutakursgrunnlagId: Int = 0,
 
@@ -53,13 +49,15 @@ data class ValutakursgrunnlagBo(
     @Schema(description = "Første dag i måneden kursen er hentet fra, eller null hvis ingen kurs ble funnet")
     val observasjonsdato: LocalDate? = null,
 )
+enum class ValutakursgrunnlagStatus {
+    FEILET,
+    HENTET,
+    OVERSTYRT,
+}
 
-fun ValutakursgrunnlagBo.toValutakursgrunnlagEntity() = with(::Valutakursgrunnlag) {
-    val propertiesByName = ValutakursgrunnlagBo::class.memberProperties.associateBy { it.name }
-    callBy(
-        parameters.mapNotNull { parameter ->
-            val name = parameter.name ?: return@mapNotNull null
-            propertiesByName[name]?.let { parameter to it.get(this@toValutakursgrunnlagEntity) }
-        }.toMap(),
-    ).also { it.status = status }
+enum class ValutakursgrunnlagKilde {
+    ECB,
+    NORGES_BANK,
+    FRANKFURTER,
+    MANUELL,
 }

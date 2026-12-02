@@ -3,13 +3,13 @@ package no.nav.bidrag.grunnlag.controller
 import io.kotest.matchers.types.shouldBeInstanceOf
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.grunnlag.aop.DefaultExceptionHandler
-import no.nav.bidrag.grunnlag.bo.ValutakursgrunnlagBo
 import no.nav.bidrag.grunnlag.hendelse.schedule.valuta.HentValutaScheduler
 import no.nav.bidrag.grunnlag.hendelse.schedule.valuta.VALUTAKURS_TIDSSONE
 import no.nav.bidrag.grunnlag.hendelse.schedule.valuta.ValutakursKjøring
 import no.nav.bidrag.grunnlag.service.HentHistoriskeValutakurserService
 import no.nav.bidrag.grunnlag.service.Valutaberegning
 import no.nav.bidrag.grunnlag.service.ValutakursgrunnlagService
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
@@ -52,7 +52,7 @@ class ValutakursgrunnlagControllerTest {
 
     @Test
     fun `henter gyldig kursgrunnlag`() {
-        val grunnlag = ValutakursgrunnlagBo(
+        val grunnlag = ValutakursgrunnlagDto(
             kurs = BigDecimal("10.5"),
             multiplikator = 0,
             basisvaluta = Valutakode.USD,
@@ -72,7 +72,7 @@ class ValutakursgrunnlagControllerTest {
     @Test
     fun `feilet henting kan ikke brukes som kurs`() {
         Mockito.`when`(service.hentValutakursgrunnlag(Valutakode.USD, dato))
-            .thenReturn(ValutakursgrunnlagBo(kurs = null, multiplikator = null, basisvaluta = Valutakode.USD, feiletHenting = true))
+            .thenReturn(ValutakursgrunnlagDto(kurs = null, multiplikator = null, basisvaluta = Valutakode.USD, feiletHenting = true))
 
         val feil = assertThrows<ResponseStatusException> { controller.hent(Valutakode.USD, dato) }
 
@@ -82,7 +82,7 @@ class ValutakursgrunnlagControllerTest {
     @Test
     fun `feilede kursgrunnlag kan listes`() {
         val pageable = PageRequest.of(0, 50)
-        val feilGrunnlag = ValutakursgrunnlagBo(kurs = null, multiplikator = null, basisvaluta = Valutakode.USD, feiletHenting = true)
+        val feilGrunnlag = ValutakursgrunnlagDto(kurs = null, multiplikator = null, basisvaluta = Valutakode.USD, feiletHenting = true)
         Mockito.`when`(service.hentFeiledeValutakursgrunnlag(pageable)).thenReturn(PageImpl(listOf(feilGrunnlag)))
 
         assertEquals(listOf(feilGrunnlag), controller.hentFeilede(pageable).content)
@@ -197,7 +197,7 @@ class ValutakursgrunnlagControllerTest {
             true,
         )
         val request = InnhentValutakursgrunnlagRequest(Valutakode.USD, LocalDate.of(2025, 7, 1))
-        val grunnlag = ValutakursgrunnlagBo(kurs = BigDecimal("10.5"), multiplikator = 0, basisvaluta = Valutakode.USD)
+        val grunnlag = ValutakursgrunnlagDto(kurs = BigDecimal("10.5"), multiplikator = 0, basisvaluta = Valutakode.USD)
         Mockito.`when`(service.innhent(request.valutakode, request.gyldigFra)).thenReturn(grunnlag)
         Mockito.`when`(service.overstyr(1, BigDecimal("11"))).thenReturn(grunnlag)
 

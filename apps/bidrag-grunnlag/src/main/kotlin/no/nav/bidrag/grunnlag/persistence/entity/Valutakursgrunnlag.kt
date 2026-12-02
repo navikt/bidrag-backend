@@ -12,7 +12,9 @@ import jakarta.persistence.PreUpdate
 import jakarta.persistence.Table
 import jakarta.persistence.Transient
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
-import no.nav.bidrag.grunnlag.bo.ValutakursgrunnlagBo
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagKilde
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagStatus
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -92,20 +94,17 @@ data class Valutakursgrunnlag(
     }
 }
 
-enum class ValutakursgrunnlagStatus {
-    FEILET,
-    HENTET,
-    OVERSTYRT,
+fun ValutakursgrunnlagDto.toValutakursgrunnlagEntity() = with(::Valutakursgrunnlag) {
+    val propertiesByName = ValutakursgrunnlagDto::class.memberProperties.associateBy { it.name }
+    callBy(
+        parameters.mapNotNull { parameter ->
+            val name = parameter.name ?: return@mapNotNull null
+            propertiesByName[name]?.let { parameter to it.get(this@toValutakursgrunnlagEntity) }
+        }.toMap(),
+    ).also { it.status = status }
 }
 
-enum class ValutakursgrunnlagKilde {
-    ECB,
-    NORGES_BANK,
-    FRANKFURTER,
-    MANUELL,
-}
-
-fun Valutakursgrunnlag.toValutakursgrunnlagBo() = with(::ValutakursgrunnlagBo) {
+fun Valutakursgrunnlag.toValutakursgrunnlagBo() = with(::ValutakursgrunnlagDto) {
     val propertiesByName = Valutakursgrunnlag::class.memberProperties.associateBy { it.name }
     callBy(
         parameters.mapNotNull { parameter ->
