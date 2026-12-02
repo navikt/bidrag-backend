@@ -1118,10 +1118,10 @@ class Dtomapper(
                 val privatAvtale = privatAvtale.find { it.person?.ident == barn.ident }
                 val beløpshistorikk = barn.finnBeløpshistorikk(privatAvtale?.stønadstype)
                 val sakForBarn =
-                    bpsSaker.find {
-                        it.saksnummer.verdi == barn.saksnummer ||
+                    bpsSaker.find { it.saksnummer.verdi == barn.saksnummer }
+                        ?: bpsSaker.find {
                             it.barn.any { barnISak -> barnISak.fødselsnummer?.verdi == barn.ident }
-                    }
+                        }
                 PrivatAvtaleAndreBarnDtoV2(
                     PersoninfoDto(
                         null,
