@@ -138,7 +138,7 @@ class ValutakursgrunnlagController(
             ApiResponse(responseCode = "503", description = "Kunne ikke hente brukertilganger"),
         ],
     )
-    fun innhent(@RequestBody request: InnhentValutakursgrunnlagRequest): ValutakursgrunnlagBo {
+    fun innhent(@RequestBody request: InnhentValutakursgrunnlagRequest): ValutakursgrunnlagDto {
         if (request.valutakode == Valutakode.NOK || request.gyldigFra.dayOfMonth != 1 ||
             request.gyldigFra.monthValue !in listOf(1, 7) || request.gyldigFra.isAfter(LocalDate.now())
         ) {
@@ -212,7 +212,7 @@ class ValutakursgrunnlagController(
             ApiResponse(responseCode = "503", description = "Kunne ikke hente brukertilganger"),
         ],
     )
-    fun innhentHistoriskeValutakursgrunnlag(@RequestBody request: InnhentHistoriskeRequest): List<ValutakursgrunnlagBo> = historiskeValutakurserService.hentHistoriskeValutakurser(request.fra, request.til)
+    fun innhentHistoriskeValutakursgrunnlag(@RequestBody request: InnhentHistoriskeRequest): List<ValutakursgrunnlagDto> = historiskeValutakurserService.hentHistoriskeValutakurser(request.fra, request.til)
 
     @PutMapping("/valutakursgrunnlag/{id}/kurs")
     @KreverAdministrasjonstilgang
@@ -237,7 +237,7 @@ class ValutakursgrunnlagController(
         @Parameter(description = "ID til det lagrede valutakursgrunnlaget som skal overstyres.", example = "42")
         @PathVariable id: Int,
         @RequestBody request: OverstyrValutakursgrunnlagRequest,
-    ): ValutakursgrunnlagBo = valutakursgrunnlagService.overstyr(id, request.kurs)
+    ): ValutakursgrunnlagDto = valutakursgrunnlagService.overstyr(id, request.kurs)
 
     @PostMapping("/valutakursberegninger")
     @Operation(

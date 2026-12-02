@@ -249,7 +249,7 @@ class ValutakursgrunnlagControllerTest {
 
     @Test
     fun `skal tillate begge innhentinger for administrator uten lokalt skriveflagg`() {
-        val grunnlag = ValutakursgrunnlagBo(kurs = BigDecimal("10.5"), multiplikator = 0, basisvaluta = Valutakode.USD)
+        val grunnlag = ValutakursgrunnlagDto(kurs = BigDecimal("10.5"), multiplikator = 0, basisvaluta = Valutakode.USD)
         val fra = LocalDate.of(2025, 1, 1)
         val til = LocalDate.of(2025, 7, 1)
         Mockito.`when`(service.innhent(Valutakode.USD, fra)).thenReturn(grunnlag)

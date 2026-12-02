@@ -29,7 +29,6 @@ import no.nav.bidrag.beregn.barnebidrag.testdata.opprettVedtakForStønadBidragsb
 import no.nav.bidrag.beregn.barnebidrag.utils.OmgjøringOrkestratorHelpers
 import no.nav.bidrag.beregn.barnebidrag.utils.OmgjøringOrkestratorHelpersV2
 import no.nav.bidrag.beregn.core.consumer.ValutakursConsumer
-import no.nav.bidrag.beregn.core.consumer.ValutakursgrunnlagResponse
 import no.nav.bidrag.beregn.core.exception.IkkeFullBidragsevneOgUfullstendigeGrunnlagException
 import no.nav.bidrag.beregn.core.service.ValutakursService
 import no.nav.bidrag.beregn.indeksregulering.BeregnIndeksreguleringApi
@@ -52,6 +51,7 @@ import no.nav.bidrag.transport.behandling.beregning.barnebidrag.Bidragsberegning
 import no.nav.bidrag.transport.behandling.felles.grunnlag.Person
 import no.nav.bidrag.transport.behandling.felles.grunnlag.PrivatAvtaleGrunnlagV2
 import no.nav.bidrag.transport.behandling.felles.grunnlag.filtrerOgKonverterBasertPåEgenReferanse
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
@@ -154,7 +154,7 @@ internal class BidragsberegningOrkestratorTest : FellesTest() {
         valutakode: Valutakode,
         dato: LocalDate,
         feiletHenting: Boolean = false,
-    ): ValutakursgrunnlagResponse {
+    ): ValutakursgrunnlagDto {
         val brukFra = dato.atStartOfDay()
         val brukTil = brukFra.plusMonths(6)
         val kurs = when (valutakode.name) {
@@ -165,7 +165,7 @@ internal class BidragsberegningOrkestratorTest : FellesTest() {
             "USD" -> BigDecimal("9.60")
             else -> error("Valuta er ikke stubbet")
         }
-        return ValutakursgrunnlagResponse(
+        return ValutakursgrunnlagDto(
             brukFra = brukFra,
             brukTil = brukTil,
             kurs = if (feiletHenting) null else kurs,

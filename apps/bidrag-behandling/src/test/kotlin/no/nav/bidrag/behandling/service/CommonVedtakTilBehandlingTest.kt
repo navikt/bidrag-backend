@@ -39,7 +39,6 @@ import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.HentLøpendeBidragS
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.OmgjøringOrkestrator
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.OmgjøringOrkestratorV2
 import no.nav.bidrag.beregn.core.consumer.ValutakursConsumer
-import no.nav.bidrag.beregn.core.consumer.ValutakursgrunnlagResponse
 import no.nav.bidrag.beregn.core.service.ValutakursService
 import no.nav.bidrag.beregn.særbidrag.BeregnSærbidragApi
 import no.nav.bidrag.beregn.vedtak.Vedtaksfiltrering
@@ -52,6 +51,7 @@ import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.LøpendeBidragPeriodeResponse
 import no.nav.bidrag.transport.behandling.vedtak.response.OpprettVedtakResponseDto
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.extension.ExtendWith
 import java.math.BigDecimal
@@ -242,7 +242,7 @@ private fun lagValutakursService(): ValutakursService {
             "USD" -> BigDecimal("9.60")
             else -> error("Valuta er ikke stubbet")
         }
-        ValutakursgrunnlagResponse(
+        ValutakursgrunnlagDto(
             brukFra = brukFra,
             brukTil = brukTil,
             kurs = kurs,
