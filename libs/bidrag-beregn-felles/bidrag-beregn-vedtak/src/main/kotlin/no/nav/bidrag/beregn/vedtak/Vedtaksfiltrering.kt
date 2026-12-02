@@ -5,6 +5,7 @@ import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.vedtak.Vedtakskilde
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.ident.Personident
+import no.nav.bidrag.domene.sak.Stønadsid
 import no.nav.bidrag.transport.behandling.vedtak.response.VedtakForStønad
 import no.nav.bidrag.transport.behandling.vedtak.response.søknadKlageRefId
 import org.springframework.stereotype.Service
@@ -58,11 +59,23 @@ class Vedtaksfiltrering {
     }
 
     /**
-     * Finner alle manuelle vedtak for en stønad
-     * @param vedtak samling vedtak for stønad som sendes inn til metoden
+     * Finner alle manuelle vedtak per stønad
+     * @param vedtak samling vedtak som sendes inn til metoden
      * @return Alle manuelle vedtak
      */
-    fun finneAlleManuelleVedtak(vedtak: Collection<VedtakForStønad>): List<VedtakForStønad> {
+    fun finneAlleManuelleVedtak(vedtak: Collection<VedtakForStønad>): List<VedtakForStønad> = vedtak
+        .groupBy {
+            Stønadsid(
+                type = it.stønadsendring.type,
+                kravhaver = it.stønadsendring.kravhaver,
+                skyldner = it.stønadsendring.skyldner,
+                sak = it.stønadsendring.sak,
+            )
+        }
+        .values
+        .flatMap { finneAlleManuelleVedtakForStønad(it) }
+
+    private fun finneAlleManuelleVedtakForStønad(vedtak: Collection<VedtakForStønad>): List<VedtakForStønad> {
         val iterator =
             Vedtaksiterator(
                 vedtak.filter { it.filtrereBortIrrelevanteVedtak() }
@@ -94,7 +107,7 @@ class Vedtaksfiltrering {
             secureLogger.warn { "Fant ingen tidligere vedtak for barn med personident ${vedtak.firstOrNull()?.stønadsendring?.kravhaver?.verdi}" }
         }
 
-        return vedtaksdetaljerListe
+        return vedtaksdetaljerListe.distinctBy { it.vedtaksid }
     }
 
     private fun VedtakForStønad.erOpprettetAvBatchEllerAldersjusteringIndeksregulering(): Boolean = kilde == Vedtakskilde.AUTOMATISK || type == Vedtakstype.INDEKSREGULERING || type == Vedtakstype.ALDERSJUSTERING
