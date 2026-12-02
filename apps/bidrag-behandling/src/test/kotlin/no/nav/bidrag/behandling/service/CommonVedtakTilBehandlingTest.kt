@@ -41,6 +41,7 @@ import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.OmgjøringOrkestrat
 import no.nav.bidrag.beregn.core.consumer.ValutakursConsumer
 import no.nav.bidrag.beregn.core.consumer.ValutakursgrunnlagResponse
 import no.nav.bidrag.beregn.core.service.ValutakursService
+import no.nav.bidrag.beregn.særbidrag.BeregnSærbidragApi
 import no.nav.bidrag.beregn.vedtak.Vedtaksfiltrering
 import no.nav.bidrag.commons.util.IdentUtils
 import no.nav.bidrag.commons.web.mock.stubKodeverkProvider
@@ -154,7 +155,7 @@ abstract class CommonVedtakTilBehandlingTest : CommonMockServiceTest() {
                 vedtakGrunnlagMapper,
                 aldersjusteringOrchestrator,
                 bidragsberegningOrkestrator,
-                valutakursService,
+                BeregnSærbidragApi(valutakursService),
             )
         behandlingTilVedtakMapping =
             BehandlingTilVedtakMapping(

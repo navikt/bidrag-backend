@@ -47,7 +47,7 @@ import no.nav.bidrag.behandling.utils.testdata.testdataBarn1
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.BidragsberegningOrkestrator
 import no.nav.bidrag.beregn.barnebidrag.utils.tilDto
 import no.nav.bidrag.beregn.barnebidrag.utils.toYearMonth
-import no.nav.bidrag.beregn.core.service.ValutakursService
+import no.nav.bidrag.beregn.særbidrag.BeregnSærbidragApi
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
@@ -118,7 +118,7 @@ class VedtakserviceBidragKlageTest : CommonVedtakTilBehandlingTest() {
                 vedtakGrunnlagMapper,
                 aldersjusteringOrchestrator,
                 bidragsberegningOrkestrator,
-                ValutakursService(mockk()),
+                BeregnSærbidragApi(),
             )
         behandlingTilVedtakMapping =
             BehandlingTilVedtakMapping(

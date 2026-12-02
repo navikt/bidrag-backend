@@ -197,7 +197,7 @@ class BeregningServiceTest {
         val beregnCapture = mutableListOf<BeregnGrunnlag>()
         mockkConstructor(BeregnForskuddApi::class)
         every { BeregnForskuddApi().beregn(capture(beregnCapture)) } answers { callOriginal() }
-        val resultat = BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, valutakursService).beregneForskudd(1)
+        val resultat = BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, BeregnSærbidragApi(valutakursService)).beregneForskudd(1)
         val beregnGrunnlagList: List<BeregnGrunnlag> = beregnCapture
 
         verify(exactly = 2) {
@@ -271,7 +271,7 @@ class BeregningServiceTest {
             ).toMutableSet()
 
         every { behandlingService.hentBehandlingById(any()) } returns behandling
-        val resultat = BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, valutakursService).beregneBidrag(1).resultatBarn
+        val resultat = BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, BeregnSærbidragApi(valutakursService)).beregneBidrag(1).resultatBarn
 
         verify(exactly = 1) {
             bidragsberegningOrkestrator.utførBidragsberegningV3(any())
@@ -302,7 +302,7 @@ class BeregningServiceTest {
         behandling.finnBeregnTilDatoBehandling(barnMedAvslag).toYearMonth() shouldBeLessThan beregnFra
 
         val request =
-            BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, valutakursService)
+            BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, BeregnSærbidragApi(valutakursService))
                 .opprettGrunnlagBeregningBidragV2(behandling)
 
         val beregningBarnMedAvslag = request.beregningBarn.find { it.søknadsbarnreferanse == barnMedAvslag.tilGrunnlagsreferanse() }!!
@@ -350,7 +350,7 @@ class BeregningServiceTest {
         )
         behandling.grunnlagsinnhentingFeilet = commonObjectmapper.writeValueAsString(mapOf(Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG to GrunnlagFeilDto(grunnlagstype = null, feilmelding = "", personId = "", feiltype = HentGrunnlagFeiltype.TEKNISK_FEIL)))
         every { behandlingService.hentBehandlingById(any()) } returns behandling
-        val resultat = BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, valutakursService).beregneBidrag(1).resultatBarn
+        val resultat = BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, BeregnSærbidragApi(valutakursService)).beregneBidrag(1).resultatBarn
 
         verify(exactly = 1) {
             bidragsberegningOrkestrator.utførBidragsberegningV3(any())
@@ -404,7 +404,7 @@ class BeregningServiceTest {
             ),
         )
         every { behandlingService.hentBehandlingById(any()) } returns behandling
-        val resultat = BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, valutakursService).beregneBidrag(1).resultatBarn
+        val resultat = BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, BeregnSærbidragApi(valutakursService)).beregneBidrag(1).resultatBarn
 
         verify(exactly = 1) {
             bidragsberegningOrkestrator.utførBidragsberegningV3(any())
@@ -461,7 +461,7 @@ class BeregningServiceTest {
         )
         every { behandlingService.hentBehandlingById(any()) } returns behandling
 
-        val resultat = BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, valutakursService).beregneBidrag(1).resultatBarn
+        val resultat = BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, BeregnSærbidragApi(valutakursService)).beregneBidrag(1).resultatBarn
 
         verify(exactly = 1) {
             bidragsberegningOrkestrator.utførBidragsberegningV3(any())
@@ -540,7 +540,7 @@ class BeregningServiceTest {
         val vedtaksTypeCapture = CapturingSlot<Vedtakstype>()
         mockkConstructor(BeregnSærbidragApi::class)
         every { BeregnSærbidragApi().beregn(capture(beregnCapture), capture(vedtaksTypeCapture)) } answers { callOriginal() }
-        val resultat = BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, valutakursService).beregneSærbidrag(1)
+        val resultat = BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, BeregnSærbidragApi(valutakursService)).beregneSærbidrag(1)
         val beregnGrunnlagList: List<BeregnGrunnlag> = beregnCapture
 
         verify(exactly = 1) {
@@ -552,6 +552,7 @@ class BeregningServiceTest {
         assertSoftly(beregnGrunnlagList[0]) {
             it.periode.fom shouldBe YearMonth.from(behandling.virkningstidspunkt)
             it.periode.til shouldBe YearMonth.of(2024, 8)
+            it.grunnlagListe.filter { grunnlag -> grunnlag.type == Grunnlagstype.VALUTAKURS_GRUNNLAG } shouldHaveSize 0
 
             val personer =
                 it.grunnlagListe.hentAllePersoner() as Collection<GrunnlagDto>
@@ -590,7 +591,7 @@ class BeregningServiceTest {
         val kurser = resultat.grunnlagListe.filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }
         if (valuta == Valutakode.EUR) {
             val kursgrunnlag = kurser.single()
-            kursgrunnlag.innholdTilObjekt<ValutakursGrunnlag>().periode shouldBe ÅrMånedsperiode("2024-07", "2025-01")
+            kursgrunnlag.innholdTilObjekt<ValutakursGrunnlag>().periode shouldBe ÅrMånedsperiode("2024-07", "2024-08")
             resultat.grunnlagListe.any { kursgrunnlag.referanse in it.grunnlagsreferanseListe } shouldBe true
             verify(exactly = 1) { valutakursConsumer.hentValutakurs(Valutakode.EUR, virkningstidspunkt) }
         } else {
@@ -629,7 +630,7 @@ class BeregningServiceTest {
         val vedtaksTypeCapture = CapturingSlot<Vedtakstype>()
         mockkConstructor(BeregnSærbidragApi::class)
         every { BeregnSærbidragApi().beregn(capture(beregnCapture), capture(vedtaksTypeCapture)) } answers { callOriginal() }
-        val resultat = BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, valutakursService).beregneSærbidrag(1)
+        val resultat = BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, BeregnSærbidragApi(valutakursService)).beregneSærbidrag(1)
         val beregnGrunnlagList: List<BeregnGrunnlag> = beregnCapture
 
         verify(exactly = 1) {
@@ -666,7 +667,7 @@ class BeregningServiceTest {
         val vedtaksTypeCapture = CapturingSlot<Vedtakstype>()
         mockkConstructor(BeregnSærbidragApi::class)
         every { BeregnSærbidragApi().beregn(capture(beregnCapture), capture(vedtaksTypeCapture)) } answers { callOriginal() }
-        val resultat = BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, valutakursService).beregneSærbidrag(1)
+        val resultat = BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, BeregnSærbidragApi(valutakursService)).beregneSærbidrag(1)
 
         verify(exactly = 1) {
             BeregnSærbidragApi().beregn(any(), any())
@@ -695,7 +696,7 @@ class BeregningServiceTest {
         every { BeregnSærbidragApi().beregn(capture(beregnCapture), capture(vedtaksTypeCapture)) } answers { callOriginal() }
 
         val exception =
-            assertThrows<HttpClientErrorException> { BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, valutakursService).beregneSærbidrag(1) }
+            assertThrows<HttpClientErrorException> { BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, BeregnSærbidragApi(valutakursService)).beregneSærbidrag(1) }
         verify(exactly = 0) {
             BeregnSærbidragApi().beregn(any(), any())
         }
@@ -712,7 +713,7 @@ class BeregningServiceTest {
 
             val exception =
                 assertThrows<HttpClientErrorException> {
-                    BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, valutakursService)
+                    BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, BeregnSærbidragApi(valutakursService))
                         .beregneSærbidrag(1)
                 }
             exception.statusCode shouldBe HttpStatus.BAD_REQUEST
@@ -732,14 +733,14 @@ class BeregningServiceTest {
 
             val exception =
                 assertThrows<HttpClientErrorException> {
-                    BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, valutakursService)
+                    BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, BeregnSærbidragApi(valutakursService))
                         .beregneSærbidrag(1)
                 }
             exception.message shouldContain FEILMELDING_SELVFORSØRGET_BARN_SÆRBIDRAG
 
             disableUnleashFeature(UnleashFeatures.SPERR_SELVFORSØRGET_BARN_SÆRBIDRAG)
             val resultat =
-                BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, valutakursService)
+                BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, BeregnSærbidragApi(valutakursService))
                     .beregneSærbidrag(1)
             resultat.beregnetSærbidragPeriodeListe.first().resultat.resultatkode shouldBe Resultatkode.SÆRBIDRAG_IKKE_FULL_BIDRAGSEVNE
         } finally {
@@ -761,7 +762,7 @@ class BeregningServiceTest {
             every { behandlingService.hentBehandlingById(any()) } returns behandling
 
             val resultat =
-                BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, valutakursService)
+                BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, BeregnSærbidragApi(valutakursService))
                     .beregneSærbidrag(1)
 
             resultat.beregnetSærbidragPeriodeListe.first().resultat.resultatkode shouldBe Resultatkode.BARNET_ER_SELVFORSØRGET
@@ -779,7 +780,7 @@ class BeregningServiceTest {
             every { behandlingService.hentBehandlingById(any()) } returns behandling
 
             val resultat =
-                BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, valutakursService)
+                BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator, BeregnSærbidragApi(valutakursService))
                     .beregneSærbidrag(1)
 
             resultat.beregnetSærbidragPeriodeListe.first().resultat.resultatkode shouldBe Resultatkode.SÆRBIDRAG_INNVILGET

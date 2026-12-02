@@ -56,7 +56,6 @@ import no.nav.bidrag.beregn.core.exception.BegrensetRevurderingLikEllerLavereEnn
 import no.nav.bidrag.beregn.core.exception.BegrensetRevurderingLøpendeForskuddManglerException
 import no.nav.bidrag.beregn.core.exception.BidragsberegningFeiletTekniskException
 import no.nav.bidrag.beregn.core.exception.IkkeFullBidragsevneOgUfullstendigeGrunnlagException
-import no.nav.bidrag.beregn.core.service.ValutakursService
 import no.nav.bidrag.beregn.core.service.mapper.CoreMapper
 import no.nav.bidrag.beregn.forskudd.BeregnForskuddApi
 import no.nav.bidrag.beregn.særbidrag.BeregnSærbidragApi
@@ -96,6 +95,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.personIdent
 import no.nav.bidrag.transport.behandling.felles.grunnlag.personObjekt
 import no.nav.bidrag.transport.felles.tilVisningsnavn
 import no.nav.bidrag.transport.felles.toYearMonth
+import org.springframework.context.annotation.Import
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.web.client.HttpClientErrorException
@@ -126,15 +126,15 @@ private fun Rolle.mapTilResultatBarn() = ResultatRolle(
 )
 
 @Service
+@Import(BeregnSærbidragApi::class)
 class BeregningService(
     private val behandlingService: BehandlingService,
     private val mapper: VedtakGrunnlagMapper,
     private val aldersjusteringOrchestrator: AldersjusteringOrchestrator,
     private val beregnBarnebidrag: BidragsberegningOrkestrator,
-    private val valutakursService: ValutakursService,
+    private val beregnSærbidragApi: BeregnSærbidragApi,
 ) {
     private val beregnApi = BeregnForskuddApi()
-    private val beregnSærbidragApi = BeregnSærbidragApi()
 
     fun beregneForskudd(behandling: Behandling): List<ResultatForskuddsberegningBarn> {
         behandling.run {
@@ -178,10 +178,9 @@ class BeregningService(
                 val beregningRequest =
                     mapper.byggGrunnlagForBeregning(behandling, søknasdbarn)
                 val beregnGrunnlag = beregningRequest.beregnGrunnlag
-                val valutakurser = valutakursService.hentValutakursgrunnlag(listOf(beregnGrunnlag))
                 beregnSærbidragApi
                     .beregn(
-                        beregnGrunnlag.copy(grunnlagListe = beregnGrunnlag.grunnlagListe + valutakurser),
+                        beregnGrunnlag,
                         behandling.omgjøringsdetaljer?.opprinneligVedtakstype ?: behandling.vedtakstype,
                     ).let { resultat ->
                         resultat.validerForSærbidrag()
