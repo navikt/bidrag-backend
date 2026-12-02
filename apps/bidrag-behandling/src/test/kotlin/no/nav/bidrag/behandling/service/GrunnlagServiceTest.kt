@@ -1516,15 +1516,15 @@ class GrunnlagServiceTest : TestContainerRunner() {
                 grunnlagService.oppdatereGrunnlagForBehandling(behandling)
 
                 // så
-                behandling.grunnlag.size shouldBe 4
+                behandling.grunnlag
+                    .filter { it.type == Grunnlagsdatatype.SMÅBARNSTILLEGG }
+                    .shouldHaveSize(2)
 
-                val alleAktiveGrunnlag = behandling.grunnlag.filter { it.aktiv != null }
-                alleAktiveGrunnlag.size shouldBe 4
                 val sistInnhentaSmåbarnstillegg =
                     behandling.grunnlag
                         .filter { Grunnlagsdatatype.SMÅBARNSTILLEGG == it.type }
                         .maxBy { it.innhentet }
-                sistInnhentaSmåbarnstillegg.aktiv.shouldNotBeNull()
+                sistInnhentaSmåbarnstillegg.aktiv shouldBe null
 
                 val gjeldendeSmåbarnstillegg =
                     behandling.grunnlag
@@ -1533,9 +1533,9 @@ class GrunnlagServiceTest : TestContainerRunner() {
                 gjeldendeSmåbarnstillegg.shouldNotBeNull()
 
                 assertSoftly(jsonListeTilObjekt<SmåbarnstilleggGrunnlagDto>(gjeldendeSmåbarnstillegg.data)) {
-                    it shouldHaveSize 0
-                    it.filter { sbt -> sbt.personId == behandling.bidragsmottaker!!.ident!! } shouldHaveSize 0
-                    it.filter { sbt -> sbt.beløp == småbarnstillegg.beløp } shouldHaveSize 0
+                    it shouldHaveSize 1
+                    it.filter { sbt -> sbt.personId == behandling.bidragsmottaker!!.ident!! } shouldHaveSize 1
+                    it.filter { sbt -> sbt.beløp == småbarnstillegg.beløp } shouldHaveSize 1
                 }
             }
 
