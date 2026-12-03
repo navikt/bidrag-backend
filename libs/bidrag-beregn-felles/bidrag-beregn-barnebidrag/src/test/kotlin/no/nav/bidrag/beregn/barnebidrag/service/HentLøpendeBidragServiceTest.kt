@@ -3140,6 +3140,100 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
         }
     }
 
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `skal løse beregning via RESULTAT_FRA_VEDTAK når orkestrert vedtak peker på indeksregulering`() {
+        val beregningsperiode = ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2025, 6))
+        val bidragspliktigIdent = Personident(personIdentBidragspliktig)
+        val eldreManueltVedtak = opprettManueltBehandlingVedtakForBarn1(
+            vedtaksid = 3,
+            vedtakstidspunkt = LocalDateTime.of(2023, 6, 1, 10, 0),
+            fom = YearMonth.of(2023, 7),
+            beløp = BigDecimal(32450),
+        )
+        val nyereHistoriskVedtak = opprettManueltBehandlingVedtakForBarn1(
+            vedtaksid = 4,
+            vedtakstidspunkt = LocalDateTime.of(2024, 6, 15, 10, 0),
+            fom = YearMonth.of(2024, 1),
+            til = YearMonth.of(2024, 4),
+            beløp = BigDecimal(9999),
+        )
+        val indeksreguleringsVedtak = opprettAutomatiskVedtakDto(
+            vedtaksid = 10,
+            type = Vedtakstype.INDEKSREGULERING,
+            vedtakstidspunkt = LocalDateTime.of(2024, 7, 1, 8, 0),
+            fom = YearMonth.of(2024, 7),
+            beløp = BigDecimal(33500),
+        )
+        val orkestrertVedtakForStønad = opprettManueltBehandlingVedtakForBarn1(
+            vedtaksid = 60,
+            vedtakstidspunkt = LocalDateTime.of(2024, 8, 1, 10, 0),
+            fom = YearMonth.of(2024, 7),
+            beløp = BigDecimal(33500),
+            type = Vedtakstype.KLAGE,
+        )
+        val orkestrertVedtakDto = opprettAutomatiskVedtakDto(
+            vedtaksid = 60,
+            type = Vedtakstype.KLAGE,
+            kilde = Vedtakskilde.MANUELT,
+            kildeapplikasjon = "bidrag-behandling",
+            vedtakstidspunkt = LocalDateTime.of(2024, 8, 1, 10, 0),
+            fom = YearMonth.of(2024, 7),
+            beløp = BigDecimal(33500),
+            grunnlagListe = listOf(
+                GrunnlagDto(
+                    referanse = "resultat_fra_vedtak_10",
+                    type = Grunnlagstype.RESULTAT_FRA_VEDTAK,
+                    innhold = POJONode(ResultatFraVedtakGrunnlag(vedtaksid = 10, vedtakstype = Vedtakstype.INDEKSREGULERING)),
+                ),
+            ),
+            periodeGrunnlagReferanser = listOf("resultat_fra_vedtak_10"),
+        )
+
+        every { vedtakService.hentAlleStønaderForBidragspliktig(any()) } returns LøpendeBidragPeriodeResponse(
+            listOf(
+                LøpendeBidrag(
+                    sak = Saksnummer(saksnummer),
+                    type = Stønadstype.BIDRAG,
+                    kravhaver = Personident(personIdentSøknadsbarn1),
+                    mottaker = Personident(personIdentBidragsmottaker),
+                    periodeListe = listOf(
+                        BidragPeriode(
+                            periode = ÅrMånedsperiode(YearMonth.of(2024, 7), null),
+                            vedtaksid = 60,
+                            løpendeBeløp = BigDecimal(33500),
+                            valutakode = "NOK",
+                        ),
+                    ),
+                ),
+            ),
+        )
+        every { vedtakService.finnAlleManuelleVedtakForBp(any()) } returns listOf(
+            eldreManueltVedtak,
+            nyereHistoriskVedtak,
+            orkestrertVedtakForStønad,
+        )
+        every { vedtakService.hentVedtak(vedtaksId = 60) } returns orkestrertVedtakDto
+        every { vedtakService.hentVedtak(vedtaksId = 10) } returns indeksreguleringsVedtak
+        every { vedtakService.hentVedtak(vedtaksId = 3) } returns hentVedtak3().copy(vedtaksid = 3)
+
+        val resultat = hentLøpendeBidragService.hentLøpendeBidragForBehandling(
+            bidragspliktigIdent,
+            beregningsperiode,
+            opprettOrkestratorRequestForAnnetBarn(beregningsperiode),
+        )
+
+        val periode = resultat.single().periodeListe.single()
+        assertSoftly(periode) {
+            periode.periode shouldBe ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2025, 6))
+            løpendeBeløp shouldBe BigDecimal(33500)
+            beregning.shouldNotBeNull()
+            beregning.vedtaksid shouldBe 3
+            beregning.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_0
+            beregning.beregnetBeløp shouldBe BigDecimal(32450)
+        }
+    }
+
     private fun opprettOrkestratorRequestForAnnetBarn(beregningsperiode: ÅrMånedsperiode): BidragsberegningOrkestratorRequestV2 {
         val annetBarnReferanse = "person_PERSON_SØKNADSBARN_$personIdentAnnetbarn"
         return BidragsberegningOrkestratorRequestV2(
