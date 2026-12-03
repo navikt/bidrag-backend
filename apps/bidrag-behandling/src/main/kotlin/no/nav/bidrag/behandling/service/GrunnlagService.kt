@@ -2413,6 +2413,31 @@ class GrunnlagService(
     Funksjon som oppdaterer inntekter slik at de matcher med offentlige inntekstdata. Det er noen ganger det kan være mismatch pga bug eller eldre behandling som ikke er tilpasset ny struktur
     Denne funksjonen skal oppdatere alle inntekter slik at perioder i inntektstabellen blir riktig
      */
+    // Aktiverer foreldreløse rådata for inntekter/ytelser der aktiv er null og det ikke finnes uaktivert bearbeidet grunnlag å bekrefte
+    fun aktiverInntektsrådataSomIkkeHarUaktivertBearbeidetData(behandling: Behandling): Int {
+        var antallAktivert = 0
+        val aktiveringstidspunkt = LocalDateTime.now()
+        behandling.roller.forEach { rolle ->
+            val rolleIdent = rolle.ident ?: return@forEach
+            inntekterOgYtelser.forEach { type ->
+                val ikkeAktiveGrunnlagForTypeOgRolle =
+                    behandling.grunnlag
+                        .hentAlleIkkeAktiv()
+                        .hentGrunnlagForType(type, rolleIdent)
+                        .filter { it.rolle.erSammeRolle(rolle) }
+                if (ikkeAktiveGrunnlagForTypeOgRolle.isEmpty()) return@forEach
+                if (ikkeAktiveGrunnlagForTypeOgRolle.henteBearbeidaInntekterForType(type, rolle) == null) {
+                    val uaktiverteRådata = ikkeAktiveGrunnlagForTypeOgRolle.filter { !it.erBearbeidet }
+                    if (uaktiverteRådata.isNotEmpty()) {
+                        uaktiverteRådata.oppdaterStatusTilAktiv(aktiveringstidspunkt)
+                        antallAktivert += uaktiverteRådata.size
+                    }
+                }
+            }
+        }
+        return antallAktivert
+    }
+
     private fun aktiverGrunnlagForInntekterHvisIngenEndringMåAksepteresForAlleRoller(behandling: Behandling) {
         behandling.roller.forEach { rolle ->
             inntekterOgYtelser.forEach {
