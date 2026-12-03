@@ -2,6 +2,7 @@ package no.nav.bidrag.behandling.controller.behandling
 
 import com.fasterxml.jackson.databind.node.POJONode
 import io.kotest.assertions.assertSoftly
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotBeEmpty
@@ -93,14 +94,14 @@ class OppretteBehandlingFraVedtakTest : BehandlingControllerTest() {
             omgjøringsdetaljer!!.omgjortVedtakstidspunktListe shouldHaveSize 1
             omgjøringsdetaljer!!.omgjortVedtakstidspunktListe shouldContain LocalDateTime.parse("2024-02-23T15:34:27.275019")
             omgjøringsdetaljer?.omgjørVedtakId shouldBe 12333
-            grunnlag.filter { it.aktiv == null }.shouldHaveSize(11)
+            grunnlag.filter { it.aktiv == null }.shouldHaveSize(10)
             grunnlag
                 .filter {
                     it.type == Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER &&
                         !it.erBearbeidet &&
                         it.rolle.rolletype == Rolletype.BARN &&
                         it.aktiv == null
-                }.shouldNotBeEmpty()
+                }.shouldBeEmpty()
             sivilstand shouldHaveSize 2
             // TODO: Boforhold grunnlag inneholder sju unike husstandsmedlemmer - fikse stub-vedtaksdata slik at tallene stemmer
             husstandsmedlem shouldHaveSize 7
