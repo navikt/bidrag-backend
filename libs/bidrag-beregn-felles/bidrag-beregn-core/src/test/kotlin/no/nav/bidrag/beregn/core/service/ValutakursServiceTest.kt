@@ -150,6 +150,22 @@ class ValutakursServiceTest {
     }
 
     @Test
+    fun `skal bruke åpent grunnlag også etter det opprinnelige halvåret`() {
+        // Given
+        val start = LocalDate.of(2024, 7, 1)
+        val periode = ÅrMånedsperiode("2025-01", "2025-08")
+        val åpent = kursgrunnlag(start).copy(brukTil = null)
+        every { consumer.hentValutakurs(Valutakode.EUR, any()) } returns åpent
+
+        // When
+        val resultat = service.hentValutakursgrunnlag(listOf(beregningsgrunnlag(periode, løpendeBidragPeriode(periode))))
+
+        // Then
+        resultat shouldHaveSize 2
+        resultat.map { it.innholdTilObjekt<ValutakursGrunnlag>().valutakursListe.first().valutakurs } shouldBe listOf(åpent.kurs, åpent.kurs)
+    }
+
+    @Test
     fun `skal avvise ubrukelige kursgrunnlag uten reservekurs`() {
         val start = LocalDate.of(2024, 7, 1)
         val gyldig = kursgrunnlag(start)
@@ -163,6 +179,7 @@ class ValutakursServiceTest {
             gyldig.copy(basisvaluta = Valutakode.USD),
             gyldig.copy(kvoteringsvaluta = Valutakode.EUR),
             gyldig.copy(brukFra = start.minusDays(1).atStartOfDay()),
+            gyldig.copy(brukFra = start.plusMonths(6).atStartOfDay(), brukTil = null),
             gyldig.copy(brukTil = start.plusMonths(6).minusDays(1).atStartOfDay()),
         )
         val periode = ÅrMånedsperiode("2024-07", "2024-08")

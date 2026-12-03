@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
+import no.nav.bidrag.commons.tilgang.KreverAdministrasjonstilgang
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.grunnlag.ISSUER
 import no.nav.bidrag.grunnlag.hendelse.schedule.valuta.HentValutaScheduler
@@ -17,9 +18,6 @@ import no.nav.bidrag.grunnlag.service.ValutakursgrunnlagService
 import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
 import no.nav.security.token.support.core.api.ProtectedWithClaims
 import org.springdoc.core.annotations.ParameterObject
-import org.springframework.beans.factory.annotation.Value
-import org.springframework.core.env.Environment
-import org.springframework.core.env.Profiles
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.web.PageableDefault
@@ -76,8 +74,6 @@ class ValutakursgrunnlagController(
     private val valutakursgrunnlagService: ValutakursgrunnlagService,
     private val historiskeValutakurserService: HentHistoriskeValutakurserService,
     private val hentValutaScheduler: HentValutaScheduler,
-    private val environment: Environment,
-    @param:Value("\${valutakurs.skriving-lokalt-aktivert:false}") private val skrivingLokaltAktivert: Boolean = false,
 ) {
     @GetMapping("/valutakursgrunnlag", params = ["valutakode", "dato"])
     @Operation(security = [SecurityRequirement(name = "bearer-key")], summary = "Hent valutakursgrunnlag", description = OPPSLAG_BESKRIVELSE)
@@ -123,6 +119,7 @@ class ValutakursgrunnlagController(
     }
 
     @PostMapping("/valutakursgrunnlag/innhentinger")
+    @KreverAdministrasjonstilgang
     @Operation(
         security = [SecurityRequirement(name = "bearer-key")],
         summary = "Hent og lagre kurs for én valuta og ett halvår",
@@ -137,10 +134,11 @@ class ValutakursgrunnlagController(
             ApiResponse(responseCode = "200", description = "Lagret kursgrunnlag med status HENTET, FEILET eller OVERSTYRT"),
             ApiResponse(responseCode = "400", description = "Ugyldig valuta eller startdato"),
             ApiResponse(responseCode = "401", description = "Sikkerhetstoken mangler eller er ugyldig"),
+            ApiResponse(responseCode = "403", description = "Krever administrasjonstilgang for innlogget bruker"),
+            ApiResponse(responseCode = "503", description = "Kunne ikke hente brukertilganger"),
         ],
     )
     fun innhent(@RequestBody request: InnhentValutakursgrunnlagRequest): ValutakursgrunnlagDto {
-        krevLokalSkrivetilgang()
         if (request.valutakode == Valutakode.NOK || request.gyldigFra.dayOfMonth != 1 ||
             request.gyldigFra.monthValue !in listOf(1, 7) || request.gyldigFra.isAfter(LocalDate.now())
         ) {
@@ -150,6 +148,7 @@ class ValutakursgrunnlagController(
     }
 
     @PostMapping("/valutakursgrunnlag/planlagt-innhenting")
+    @KreverAdministrasjonstilgang
     @Operation(
         security = [SecurityRequirement(name = "bearer-key")],
         summary = "Kjør planlagt innhenting av valutakurser",
@@ -161,6 +160,8 @@ class ValutakursgrunnlagController(
             ApiResponse(responseCode = "200", description = "Planlagt innhenting fullført"),
             ApiResponse(responseCode = "400", description = "År og måned mangler en del, måneden er ikke 1 eller 7, eller perioden ligger i fremtiden"),
             ApiResponse(responseCode = "401", description = "Sikkerhetstoken mangler eller er ugyldig"),
+            ApiResponse(responseCode = "403", description = "Krever administrasjonstilgang for innlogget bruker"),
+            ApiResponse(responseCode = "503", description = "Kunne ikke hente brukertilganger"),
         ],
     )
     fun innhentPlanlagteValutakurser(
@@ -191,6 +192,7 @@ class ValutakursgrunnlagController(
     }
 
     @PostMapping("/valutakursgrunnlag/historisk")
+    @KreverAdministrasjonstilgang
     @Operation(
         security = [SecurityRequirement(name = "bearer-key")],
         summary = "Hent og lagre historiske halvårskurser",
@@ -206,14 +208,14 @@ class ValutakursgrunnlagController(
             ApiResponse(responseCode = "200", description = "Liste over behandlede grunnlag, inkludert FEILET-rader. Tom liste dersom ingen grunnlag måtte hentes"),
             ApiResponse(responseCode = "400", description = "Ugyldige halvårsgrenser, datorekkefølge, fremtidige halvår eller mer enn 10 perioder"),
             ApiResponse(responseCode = "401", description = "Sikkerhetstoken mangler eller er ugyldig"),
+            ApiResponse(responseCode = "403", description = "Krever administrasjonstilgang for innlogget bruker"),
+            ApiResponse(responseCode = "503", description = "Kunne ikke hente brukertilganger"),
         ],
     )
-    fun innhentHistoriskeValutakursgrunnlag(@RequestBody request: InnhentHistoriskeRequest): List<ValutakursgrunnlagDto> {
-        krevLokalSkrivetilgang()
-        return historiskeValutakurserService.hentHistoriskeValutakurser(request.fra, request.til)
-    }
+    fun innhentHistoriskeValutakursgrunnlag(@RequestBody request: InnhentHistoriskeRequest): List<ValutakursgrunnlagDto> = historiskeValutakurserService.hentHistoriskeValutakurser(request.fra, request.til)
 
     @PutMapping("/valutakursgrunnlag/{id}/kurs")
+    @KreverAdministrasjonstilgang
     @Operation(
         security = [SecurityRequirement(name = "bearer-key")],
         summary = "Overstyr en lagret valutakurs",
@@ -226,17 +228,16 @@ class ValutakursgrunnlagController(
             ApiResponse(responseCode = "200", description = "Oppdatert kursgrunnlag med status OVERSTYRT"),
             ApiResponse(responseCode = "400", description = "Kursen er ikke større enn null, overskrider 22 heltallssifre eller 16 desimaler, eller forespørselen er ugyldig"),
             ApiResponse(responseCode = "401", description = "Sikkerhetstoken mangler eller er ugyldig"),
+            ApiResponse(responseCode = "403", description = "Krever administrasjonstilgang for innlogget bruker"),
             ApiResponse(responseCode = "404", description = "Valutakursgrunnlaget finnes ikke"),
+            ApiResponse(responseCode = "503", description = "Kunne ikke hente brukertilganger"),
         ],
     )
     fun overstyr(
         @Parameter(description = "ID til det lagrede valutakursgrunnlaget som skal overstyres.", example = "42")
         @PathVariable id: Int,
         @RequestBody request: OverstyrValutakursgrunnlagRequest,
-    ): ValutakursgrunnlagDto {
-        krevLokalSkrivetilgang()
-        return valutakursgrunnlagService.overstyr(id, request.kurs)
-    }
+    ): ValutakursgrunnlagDto = valutakursgrunnlagService.overstyr(id, request.kurs)
 
     @PostMapping("/valutakursberegninger")
     @Operation(
@@ -257,10 +258,4 @@ class ValutakursgrunnlagController(
         ],
     )
     fun beregn(@RequestBody request: BeregnValutaRequest): Valutaberegning = valutakursgrunnlagService.beregn(request.beløp, request.fraValuta, request.tilValuta, request.dato)
-
-    private fun krevLokalSkrivetilgang() {
-        if (!skrivingLokaltAktivert || !environment.acceptsProfiles(Profiles.of("local"))) {
-            throw ResponseStatusException(HttpStatus.FORBIDDEN, "Skriveoperasjonen er ikke aktivert")
-        }
-    }
 }

@@ -5,6 +5,7 @@ import com.nimbusds.jwt.SignedJWT
 import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.bidrag.commons.security.SikkerhetsKontekst
 import no.nav.bidrag.commons.security.service.OidcTokenManager
+import no.nav.security.token.support.spring.SpringTokenValidationContextHolder
 import java.text.ParseException
 
 enum class TokenUtsteder {
@@ -29,6 +30,23 @@ object TokenUtils {
 
     @JvmStatic
     fun erApplikasjonsbruker(): Boolean = SikkerhetsKontekst.erIApplikasjonKontekst() || erApplikasjonsbruker(hentToken())
+
+    @JvmStatic
+    fun harBrukerkontekst(issuer: String): Boolean = try {
+        val kontekst = SpringTokenValidationContextHolder().getTokenValidationContext()
+        if (!kontekst.hasValidToken() || !kontekst.hasTokenFor(issuer) || erApplikasjonsbruker()) {
+            false
+        } else {
+            val claims = kontekst.getClaims(issuer)
+            !claims.getStringClaim("NAVident").isNullOrBlank() &&
+                !claims.getStringClaim("preferred_username").isNullOrBlank() &&
+                !claims.getStringClaim("sub").isNullOrBlank() &&
+                !claims.getStringClaim("oid").isNullOrBlank() &&
+                claims.getStringClaim("sub") != claims.getStringClaim("oid")
+        }
+    } catch (_: IllegalStateException) {
+        false
+    }
 
     @JvmStatic
     fun hentApplikasjonsnavn(): String? = hentToken()?.let { hentApplikasjonsnavn(it) }

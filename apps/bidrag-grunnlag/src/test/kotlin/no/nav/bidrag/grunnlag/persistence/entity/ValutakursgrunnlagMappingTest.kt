@@ -1,5 +1,6 @@
 package no.nav.bidrag.grunnlag.persistence.entity
 
+import io.kotest.matchers.shouldBe
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
 import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagStatus
@@ -9,23 +10,27 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mockito
 import java.math.BigDecimal
 import java.time.LocalDateTime
-import kotlin.reflect.full.primaryConstructor
 
 class ValutakursgrunnlagMappingTest {
     private val brukFra = LocalDateTime.of(2026, 1, 1, 0, 0)
     private val brukTil = LocalDateTime.of(2026, 7, 1, 0, 0)
 
     @Test
-    fun `sluttidspunkt er ikke nullable og har seks måneders standardperiode`() {
+    fun `åpen periode kan mappes frem og tilbake uten sluttdato`() {
         val bo = ValutakursgrunnlagDto(brukFra = brukFra, kurs = null, multiplikator = null, basisvaluta = Valutakode.EUR)
         val entity = Valutakursgrunnlag(brukFra = brukFra, basisvaluta = Valutakode.EUR)
 
-        assertEquals(brukTil, bo.brukTil)
-        assertEquals(brukTil, entity.brukTil)
-        assertEquals(brukTil, bo.toValutakursgrunnlagEntity().brukTil)
-        assertEquals(brukTil, entity.toValutakursgrunnlagBo().brukTil)
-        assertEquals(false, requireNotNull(ValutakursgrunnlagDto::class.primaryConstructor).parameters.single { it.name == "brukTil" }.type.isMarkedNullable)
-        assertEquals(false, requireNotNull(Valutakursgrunnlag::class.primaryConstructor).parameters.single { it.name == "brukTil" }.type.isMarkedNullable)
+        bo.toValutakursgrunnlagEntity().brukTil shouldBe null
+        entity.toValutakursgrunnlagBo().brukTil shouldBe null
+
+        listOf(brukFra.minusNanos(1) to false, brukFra to true, brukFra.plusYears(2) to true).forEach { (nå, forventet) ->
+            Mockito.mockStatic(LocalDateTime::class.java, Mockito.CALLS_REAL_METHODS).use { tid ->
+                tid.`when`<LocalDateTime> { LocalDateTime.now() }.thenReturn(nå)
+
+                entity.aktiv shouldBe forventet
+                entity.toValutakursgrunnlagBo().aktiv shouldBe forventet
+            }
+        }
     }
 
     @Test

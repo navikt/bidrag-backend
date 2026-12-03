@@ -73,7 +73,7 @@ class HentHistoriskeValutakurserService(
                     valutakode.aktiv(periode.fom)
                 }.filter { valutakode ->
                     val eksisterende = grunnlagPerDato[periode.fom]?.get(valutakode)
-                    eksisterende == null || eksisterende.feiletHenting
+                    eksisterende == null || eksisterende.brukFra != periode.fom.atStartOfDay() || eksisterende.feiletHenting
                 }
                 periode to valutakoderUtenGrunnlag
             }.filter { (_, valutakoder) -> valutakoder.isNotEmpty() }

@@ -405,22 +405,21 @@ class HentHistoriskeValutakurserServiceTest {
     }
 
     @Test
-    fun `lagret valuta i første periode er fortsatt manglende i neste periode`() {
+    fun `åpent grunnlag fra forrige halvår hindrer ikke innhenting av neste halvår`() {
         val førsteFra = LocalDate.of(2024, 1, 1)
         val andreFra = førsteFra.plusMonths(6)
-        whenever(grunnlag.hentValutakursgrunnlagForDato(førsteFra)).thenReturn(
-            listOf(
-                ValutakursgrunnlagDto(
-                    brukFra = førsteFra.atStartOfDay(),
-                    brukTil = andreFra.atStartOfDay(),
-                    kurs = BigDecimal.TEN,
-                    multiplikator = 0,
-                    basisvaluta = Valutakode.USD,
-                    feiletHenting = false,
-                ),
+        val åpentGrunnlag = listOf(
+            ValutakursgrunnlagDto(
+                brukFra = førsteFra.atStartOfDay(),
+                brukTil = null,
+                kurs = BigDecimal.TEN,
+                multiplikator = 0,
+                basisvaluta = Valutakode.USD,
+                feiletHenting = false,
             ),
         )
-        whenever(grunnlag.hentValutakursgrunnlagForDato(andreFra)).thenReturn(emptyList())
+        whenever(grunnlag.hentValutakursgrunnlagForDato(førsteFra)).thenReturn(åpentGrunnlag)
+        whenever(grunnlag.hentValutakursgrunnlagForDato(andreFra)).thenReturn(åpentGrunnlag)
         whenever(hent.hentValutakurs(any())).thenReturn(HentValutakursResponse(emptyList()))
         whenever(grunnlag.opprettValutakursgrunnlag(any(), any())).thenReturn(emptyList())
 

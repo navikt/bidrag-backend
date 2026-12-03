@@ -33,8 +33,8 @@ data class Valutakursgrunnlag(
     @Column(nullable = false, name = "bruk_fra")
     val brukFra: LocalDateTime = LocalDateTime.now(),
 
-    @Column(nullable = false, name = "bruk_til")
-    val brukTil: LocalDateTime = brukFra.plusMonths(6),
+    @Column(name = "bruk_til")
+    var brukTil: LocalDateTime? = null,
 
     @Column(nullable = false, name = "hentet_tidspunkt")
     val hentetTidspunkt: LocalDateTime = LocalDateTime.now(),
@@ -67,7 +67,8 @@ data class Valutakursgrunnlag(
     val aktiv: Boolean
         get() {
             val nå = LocalDateTime.now()
-            return !nå.isBefore(brukFra) && nå.isBefore(brukTil)
+            val til = brukTil
+            return !nå.isBefore(brukFra) && (til == null || nå.isBefore(til))
         }
 
     @Enumerated(EnumType.STRING)
@@ -79,12 +80,20 @@ data class Valutakursgrunnlag(
 
     @PrePersist
     fun validerPeriode() {
+        val til = brukTil
         require(
             (brukFra.month == Month.JANUARY || brukFra.month == Month.JULY) &&
                 brukFra.dayOfMonth == 1 &&
                 brukFra.toLocalTime() == LocalTime.MIDNIGHT &&
-                brukTil == brukFra.plusMonths(6),
-        ) { "Valutakursgrunnlag må gjelde et helt kalenderhalvår" }
+                (
+                    til == null ||
+                        (
+                            til.isAfter(brukFra) &&
+                                (til.month == Month.JANUARY || til.month == Month.JULY) &&
+                                til.dayOfMonth == 1 && til.toLocalTime() == LocalTime.MIDNIGHT
+                            )
+                    ),
+        ) { "Valutakursgrunnlag må avgrenses av kalenderhalvår" }
     }
 
     @PreUpdate

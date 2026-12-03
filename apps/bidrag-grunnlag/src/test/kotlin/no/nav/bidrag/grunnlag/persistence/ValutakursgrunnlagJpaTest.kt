@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest
@@ -56,7 +57,7 @@ class ValutakursgrunnlagJpaTest(
         val grunnlag = Valutakursgrunnlag(brukFra = fra, brukTil = til, basisvaluta = Valutakode.USD)
 
         assertThrows<IllegalArgumentException> { entityManager.persist(grunnlag) }.message shouldBe
-            "Valutakursgrunnlag må gjelde et helt kalenderhalvår"
+            "Valutakursgrunnlag må avgrenses av kalenderhalvår"
     }
 
     @Test
@@ -67,7 +68,70 @@ class ValutakursgrunnlagJpaTest(
         entityManager.merge(lagret.copy(brukTil = fra.plusMonths(5)))
 
         assertThrows<IllegalArgumentException> { entityManager.flush() }.message shouldBe
-            "Valutakursgrunnlag må gjelde et helt kalenderhalvår"
+            "Valutakursgrunnlag må avgrenses av kalenderhalvår"
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `nyeste grunnlag er åpent frem til neste periode lagres for samme valuta`(feiletHenting: Boolean) {
+        // Given
+        val januar = LocalDate.of(2024, 1, 1)
+        val nesteJanuar = januar.plusYears(1)
+        val usd = ValutakursgrunnlagDto(
+            brukFra = januar.atStartOfDay(),
+            kurs = if (feiletHenting) null else BigDecimal.TEN,
+            multiplikator = if (feiletHenting) null else 0,
+            basisvaluta = Valutakode.USD,
+            feiletHenting = feiletHenting,
+        )
+        val første = persistenceService.opprettValutakursgrunnlag(usd)
+        persistenceService.overstyrValutakursgrunnlag(første.valutakursgrunnlagId, BigDecimal("11"))
+        val eur = persistenceService.opprettValutakursgrunnlag(usd.copy(basisvaluta = Valutakode.EUR))
+        entityManager.clear()
+
+        // When
+        val åpent = repository.findById(første.valutakursgrunnlagId).orElseThrow()
+        åpent.brukTil shouldBe null
+        repository.hentValutakursgrunnlag(Valutakode.USD, nesteJanuar.plusYears(1).atStartOfDay())?.valutakursgrunnlagId shouldBe første.valutakursgrunnlagId
+        val neste = persistenceService.opprettValutakursgrunnlag(usd.copy(brukFra = nesteJanuar.atStartOfDay()))
+        entityManager.clear()
+
+        // Then
+        val avsluttet = repository.findById(første.valutakursgrunnlagId).orElseThrow()
+        avsluttet.brukTil shouldBe nesteJanuar.atStartOfDay()
+        avsluttet.status shouldBe ValutakursgrunnlagStatus.OVERSTYRT
+        avsluttet.kurs?.compareTo(BigDecimal("11")) shouldBe 0
+        repository.findById(neste.valutakursgrunnlagId).orElseThrow().brukTil shouldBe null
+        repository.findById(eur.valutakursgrunnlagId).orElseThrow().brukTil shouldBe null
+        repository.hentValutakursgrunnlag(Valutakode.USD, januar.minusDays(1).atStartOfDay()) shouldBe null
+        repository.hentValutakursgrunnlag(Valutakode.USD, nesteJanuar.minusDays(1).atStartOfDay())?.valutakursgrunnlagId shouldBe første.valutakursgrunnlagId
+        repository.hentValutakursgrunnlag(Valutakode.USD, nesteJanuar.atStartOfDay())?.valutakursgrunnlagId shouldBe neste.valutakursgrunnlagId
+        repository.hentValutakursgrunnlagForDato(nesteJanuar.plusYears(1).atStartOfDay()).map { it.valutakursgrunnlagId }.toSet() shouldBe
+            setOf(neste.valutakursgrunnlagId, eur.valutakursgrunnlagId)
+    }
+
+    @Test
+    fun `historiske perioder og gjeninnhenting bevarer én sammenhengende tidslinje`() {
+        // Given
+        val januar = LocalDate.of(2024, 1, 1).atStartOfDay()
+        val juli = januar.plusMonths(6)
+        val nesteJanuar = januar.plusYears(1)
+        val grunnlag = ValutakursgrunnlagDto(brukFra = nesteJanuar, kurs = BigDecimal.TEN, multiplikator = 0, basisvaluta = Valutakode.USD)
+        val nyeste = persistenceService.opprettValutakursgrunnlag(grunnlag)
+        val eldste = persistenceService.opprettValutakursgrunnlag(grunnlag.copy(brukFra = januar))
+
+        // When
+        val mellomste = persistenceService.opprettValutakursgrunnlag(grunnlag.copy(brukFra = juli))
+        persistenceService.opprettValutakursgrunnlag(grunnlag.copy(brukFra = januar, kurs = BigDecimal("11")))
+        persistenceService.opprettValutakursgrunnlag(grunnlag)
+        entityManager.clear()
+
+        // Then
+        repository.count() shouldBe 3L
+        repository.findById(eldste.valutakursgrunnlagId).orElseThrow().brukTil shouldBe juli
+        repository.findById(mellomste.valutakursgrunnlagId).orElseThrow().brukTil shouldBe nesteJanuar
+        repository.findById(nyeste.valutakursgrunnlagId).orElseThrow().brukTil shouldBe null
+        repository.hentValutakursgrunnlag(Valutakode.USD, juli)?.valutakursgrunnlagId shouldBe mellomste.valutakursgrunnlagId
     }
 
     @Test

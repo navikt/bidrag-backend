@@ -64,7 +64,6 @@ class ValutakursgrunnlagService(
             ValutakursgrunnlagDto(
                 feiletHenting = true,
                 brukFra = gyldighetsperiode.fom.atStartOfDay(),
-                brukTil = gyldighetsperiode.til!!.atStartOfDay(),
                 hentetTidspunkt = LocalDateTime.now(),
                 kurs = null,
                 multiplikator = null,
@@ -75,7 +74,6 @@ class ValutakursgrunnlagService(
         is HentetValutakursResultat.HentetValutakurs ->
             ValutakursgrunnlagDto(
                 brukFra = gyldighetsperiode.fom.atStartOfDay(),
-                brukTil = gyldighetsperiode.til!!.atStartOfDay(),
                 hentetTidspunkt = hentetValutakursResultat.hentetTidspunkt,
                 kurs = hentetValutakursResultat.valutakursSnitt,
                 multiplikator = hentetValutakursResultat.multiplikator,

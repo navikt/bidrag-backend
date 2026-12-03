@@ -10,14 +10,14 @@ data class ValutakursgrunnlagDto(
     @Schema(description = "Valutakursgrunnlag-id")
     val valutakursgrunnlagId: Int = 0,
 
-    @Schema(description = "Angir om nåværende tidspunkt er på eller etter brukFra og før brukTil. Beregnes ved lesing, uavhengig av kursstatus.")
+    @Schema(description = "Angir om nåværende tidspunkt er på eller etter brukFra og før brukTil, hvis satt. Beregnes ved lesing, uavhengig av kursstatus.")
     val aktiv: Boolean = true,
 
     @Schema(description = "Tidspunkt valutakursgrunnlaget tas i bruk")
     val brukFra: LocalDateTime = LocalDateTime.now(),
 
-    @Schema(description = "Tidspunkt valutakursgrunnlaget ikke lenger er aktivt, nøyaktig seks måneder etter brukFra. Sluttidspunktet er ekskludert.")
-    val brukTil: LocalDateTime = brukFra.plusMonths(6),
+    @Schema(description = "Eksklusivt sluttidspunkt, lik brukFra for neste grunnlag i samme valuta. Null for nyeste grunnlag.")
+    val brukTil: LocalDateTime? = null,
 
     @Schema(description = "Hentet tidspunkt")
     val hentetTidspunkt: LocalDateTime = LocalDateTime.now(),
