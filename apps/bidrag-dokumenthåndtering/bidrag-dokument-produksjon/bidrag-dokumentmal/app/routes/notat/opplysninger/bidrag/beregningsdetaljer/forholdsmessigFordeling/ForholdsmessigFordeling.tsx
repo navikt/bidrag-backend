@@ -2,7 +2,7 @@ import DokumentStabel from "~/components/layout/DokumentStabel";
 import { Avstand } from "~/components/layout/Avstand";
 import { tekst } from "~/utils/tekst";
 import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/beregningsdetaljer/BeregningsdetaljerKontekst";
-import { velgForholdsmessigFordelingVisning } from "./ffBeregning";
+import { velgForholdsmessigFordelingVisning } from "./ffRegler";
 import {
   BeregningForSøknadsbarn,
   VurderingAvRevurderingsbarn,

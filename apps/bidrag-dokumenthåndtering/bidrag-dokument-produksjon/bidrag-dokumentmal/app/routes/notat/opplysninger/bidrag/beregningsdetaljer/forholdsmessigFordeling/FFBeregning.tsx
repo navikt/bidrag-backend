@@ -18,11 +18,8 @@ import {
   type FFTall,
   type Fordeling,
   type ForholdsmessigFordeling,
-} from "./ffBeregning";
+} from "./ffRegler";
 import { AndreBarnTabeller, SøknadsbarnTabell } from "./FFTabeller";
-
-// Tom rad i regnestykket. Beholdes inntil videre for å gi samme HTML som før.
-const TOM_RAD: Feltverdi = {};
 
 /** Overskriften til en del, med delene under hverandre. Uten overskrift vises bare innholdet. */
 function MedOverskrift({
@@ -42,11 +39,14 @@ function MedOverskrift({
 }
 
 /** Overskriften «Forholdsmessig fordeling» og regnestykket under. */
-function Regnestykke({ rader }: { rader: Feltverdi[] }) {
+function Regnestykke({ rader }: { rader: (Feltverdi | null)[] }) {
   return (
     <>
       <h4>
-        {tekst("notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.forholdsmessigFordeling.tittel", "Forholdsmessig fordeling")}
+        {tekst(
+          "notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.forholdsmessigFordeling.tittel",
+          "Forholdsmessig fordeling",
+        )}
       </h4>
       <FeltTabell>
         <Feltrader rows={rader} />
@@ -55,7 +55,10 @@ function Regnestykke({ rader }: { rader: Feltverdi[] }) {
   );
 }
 
-function radTotalUnderholdskostnad(tall: FFTall, fordeling: Fordeling): Feltverdi {
+function radTotalUnderholdskostnad(
+  tall: FFTall,
+  fordeling: Fordeling,
+): Feltverdi {
   return {
     label: tekst(
       "notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.forholdsmessigFordeling.bpsTotaleUnderholdskostnad",
@@ -87,7 +90,11 @@ function radEvneSomKanFordeles(
  * Vurderingen av revurderingsbarna mot beløpshistorikken: dekker BPs evne
  * underholdskostnaden for alle barna, eller må det fattes vedtak for revurderingsbarna?
  */
-export function VurderingAvRevurderingsbarn({ overskrift }: { overskrift?: string }) {
+export function VurderingAvRevurderingsbarn({
+  overskrift,
+}: {
+  overskrift?: string;
+}) {
   const {
     periode: { erSistePeriode },
     delberegningBidragsevne,
@@ -100,7 +107,8 @@ export function VurderingAvRevurderingsbarn({ overskrift }: { overskrift?: strin
   }
   const tall = beregnFFTall(fordeling, delberegningBidragsevne);
   const finnesAndreBarn =
-    ff.beregningFordelingAvBidrag.finnesBarnMedLøpendeBidragSomIkkeErSøknadsbarn;
+    ff.beregningFordelingAvBidrag
+      .finnesBarnMedLøpendeBidragSomIkkeErSøknadsbarn;
   const tekstverdier = {
     evne: beløp(tall.evne),
     totalAndel: beløp(fordeling.sumBidragTilFordeling),
@@ -115,12 +123,14 @@ export function VurderingAvRevurderingsbarn({ overskrift }: { overskrift?: strin
       {kanFatteVedtakForRevurderingsbarn ? (
         <div>
           <div>
-            <Regnestykke
-              rader={[TOM_RAD, radTotalUnderholdskostnad(tall, fordeling)]}
-            />
+            <Regnestykke rader={[radTotalUnderholdskostnad(tall, fordeling)]} />
           </div>
           <p style={avstand({ over: "liten" })}>
-            {evnevurderingForRevurderingsbarn(tall, tekstverdier, erSistePeriode)}
+            {evnevurderingForRevurderingsbarn(
+              tall,
+              tekstverdier,
+              erSistePeriode,
+            )}
           </p>
         </div>
       ) : (
@@ -136,7 +146,7 @@ export function VurderingAvRevurderingsbarn({ overskrift }: { overskrift?: strin
                         fordeling,
                         ff,
                       )
-                    : TOM_RAD,
+                    : null,
                 ]}
               />
             </Avstand>
@@ -187,7 +197,11 @@ function evnevurderingForRevurderingsbarn(
  * Beregningen for søknadsbarna: BPs totale underholdskostnad, og hvordan evnen fordeles
  * på barnet når BP ikke har evne til å dekke alt.
  */
-export function BeregningForSøknadsbarn({ overskrift }: { overskrift?: string }) {
+export function BeregningForSøknadsbarn({
+  overskrift,
+}: {
+  overskrift?: string;
+}) {
   const {
     sluttberegning,
     bpsAndel,
@@ -196,7 +210,8 @@ export function BeregningForSøknadsbarn({ overskrift }: { overskrift?: string }
   } = useBeregningDetaljer();
   const fordeling = ff.beregningFordelingAvBidrag;
   const tall = beregnFFTall(fordeling, delberegningBidragsevne);
-  const finnesAndreBarn = fordeling.finnesBarnMedLøpendeBidragSomIkkeErSøknadsbarn;
+  const finnesAndreBarn =
+    fordeling.finnesBarnMedLøpendeBidragSomIkkeErSøknadsbarn;
   const erRedusertEvne =
     sluttberegning.bidragJustertNedTilEvne ||
     sluttberegning.bidragJustertNedTil25ProsentAvInntekt;
@@ -211,8 +226,9 @@ export function BeregningForSøknadsbarn({ overskrift }: { overskrift?: string }
         <div>
           <Regnestykke
             rader={[
-              TOM_RAD,
-              finnesAndreBarn ? radTotalUnderholdskostnad(tall, fordeling) : TOM_RAD,
+              finnesAndreBarn
+                ? radTotalUnderholdskostnad(tall, fordeling)
+                : null,
               ...fordelingPåBarnet(
                 tall,
                 fordeling,
@@ -237,7 +253,7 @@ export function BeregningForSøknadsbarn({ overskrift }: { overskrift?: string }
                         fordeling,
                         ff,
                       )
-                    : TOM_RAD,
+                    : null,
                 ]}
               />
             </div>
@@ -268,7 +284,7 @@ function fordelingPåBarnet(
   bidragsevne: number,
   sluttberegning: Sluttberegning,
   bpsAndelBeløp: number | undefined,
-): Feltverdi[] {
+): (Feltverdi | null)[] {
   const barnetsAndelFaktor =
     sluttberegning.bpAndelAvUVedForholdsmessigFordelingFaktor ??
     ff.andelAvSumBidragTilFordelingFaktor;
@@ -303,7 +319,7 @@ function fordelingPåBarnet(
     },
     tall.finnesPrioriterteBidrag
       ? radEvneSomKanFordeles(bidragsevne, fordeling, ff)
-      : TOM_RAD,
+      : null,
     {
       label: tekst(
         "notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.forholdsmessigFordeling.barnetsAndelEtterForholdsmessigFordeling",

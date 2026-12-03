@@ -26,6 +26,19 @@ en gitt dokumentmal og et payload (vedtak, notat e.l.):
 2. Konverterer HTML til PDF via `bidrag-pdfgen` (WeasyPrint), eventuelt flatning av
    eksisterende PDF-er.
 
+`POST /api/v2/notat/pdf` og `POST /api/v2/notat/html` tar imot `VedtakNotatDto` og den valgfrie
+parameteren `del`:
+
+| `del`                 | Henter HTML fra dokumentmal  | Innhold                                |
+| --------------------- | ---------------------------- | -------------------------------------- |
+| `KOMPLETT` (standard) | `/notat/<type>`              | Hele notatet, som før                  |
+| `BEGRUNNELSE`         | `/notat/begrunnelse/<type>`  | Bare begrunnelsen, uten vedleggslenker |
+| `OPPLYSNINGER`        | `/notat/opplysninger/<type>` | Bare vedleggene med opplysninger       |
+
+`<type>` er notattypen med små bokstaver (`forskudd`, `særbidrag` eller `bidrag`). En ukjent verdi for `del` gir
+`400 Bad Request`. Metrikkene for PDF-produksjonen får kategorien `notat-begrunnelse` eller `notat-opplysninger` for
+delene.
+
 ### bygg og kjør applikasjon
 
 Dette er en spring-boot applikasjon og kan kjøres som ren java applikasjon, ved å

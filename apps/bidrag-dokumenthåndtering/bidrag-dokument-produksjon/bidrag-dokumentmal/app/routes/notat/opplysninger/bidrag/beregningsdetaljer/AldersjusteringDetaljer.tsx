@@ -7,7 +7,7 @@ import {
   JustertFeltrad,
   JusterteFeltrader,
 } from "~/components/tabell/FeltTabell";
-import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/VedleggBeregningsDetaljer";
+import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/beregningsdetaljer/BeregningsdetaljerKontekst";
 import { tekst } from "~/utils/tekst";
 import { Rad } from "~/components/layout/Rad";
 export const AldersjusteringDetaljer = () => {

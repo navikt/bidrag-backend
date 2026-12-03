@@ -3,7 +3,7 @@ import {
   formatterBeløpForBeregning,
   formatterProsent,
 } from "~/utils/visningsnavn";
-import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/VedleggBeregningsDetaljer";
+import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/beregningsdetaljer/BeregningsdetaljerKontekst";
 import { tekst } from "~/utils/tekst";
 import { Avstand } from "~/components/layout/Avstand";
 export const EndringUnderGrense = () => {

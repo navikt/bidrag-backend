@@ -4,7 +4,7 @@ import {
 } from "~/utils/visningsnavn";
 import { FeltTabell, JusterteFeltrader } from "~/components/tabell/FeltTabell";
 import BPsAndelInntekterTable from "~/components/vedtak/BPsAndelInntekterTable";
-import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/VedleggBeregningsDetaljer";
+import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/beregningsdetaljer/BeregningsdetaljerKontekst";
 import { Resultatkode } from "~/types/Api";
 import { tekst } from "~/utils/tekst";
 export const BPAndelUnderholdskostnad = () => {

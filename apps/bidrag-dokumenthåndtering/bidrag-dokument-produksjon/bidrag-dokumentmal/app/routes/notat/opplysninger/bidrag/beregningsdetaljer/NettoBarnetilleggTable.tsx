@@ -15,7 +15,7 @@ import {
   Tabellcelle,
   Tabellrad,
 } from "~/components/tabell/DokumentTabell";
-import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/VedleggBeregningsDetaljer";
+import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/beregningsdetaljer/BeregningsdetaljerKontekst";
 import { barnetilleggTiltakspengerVisningsnavn } from "~/constants/beregning";
 import { tekst } from "~/utils/tekst";
 export const NettoBarnetilleggTable = ({ rolle }: { rolle: Rolletype }) => {

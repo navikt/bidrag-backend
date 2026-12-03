@@ -13,7 +13,7 @@ import {
   formatterProsent,
 } from "~/utils/visningsnavn";
 import { tekst } from "~/utils/tekst";
-import type { Fordeling } from "./ffBeregning";
+import type { Fordeling } from "./ffRegler";
 
 type BidragTilFordelingBarn =
   DokumentmalForholdsmessigFordelingBidragTilFordelingBarn;
@@ -46,7 +46,9 @@ function BarnMedSumTabell({
               erBeskyttet={b.barn.erBeskyttet}
             />
           </Tabellcelle>
-          <Tabellcelle>{formatterBeløpForBeregning(b.bidragTilFordeling)}</Tabellcelle>
+          <Tabellcelle>
+            {formatterBeløpForBeregning(b.bidragTilFordeling)}
+          </Tabellcelle>
         </Tabellrad>
       ))}
       <Tabellrad index={barn.length}>
@@ -213,13 +215,42 @@ function BidragSomIkkeKanFordelesTabell({
         <DokumentTabell
           kolonner={[
             { tittel: tekst("ord.barn", "Barn"), bredde: "500px" },
-            ...(visIndeks ? [kolonne(tekst("notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.bidragSomIkkeKanFordeles.kolonner.indeks", "Indeks"))] : []),
+            ...(visIndeks
+              ? [
+                  kolonne(
+                    tekst(
+                      "notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.bidragSomIkkeKanFordeles.kolonner.indeks",
+                      "Indeks",
+                    ),
+                  ),
+                ]
+              : []),
             ...(visUtenlandsk
               ? [
-                  kolonne(tekst("notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.bidragSomIkkeKanFordeles.kolonner.avtalebeløp", "Avtalebeløp")),
-                  kolonne(tekst("notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.bidragSomIkkeKanFordeles.kolonner.valutakurs", "Valutakurs")),
-                  kolonne(tekst("notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.bidragSomIkkeKanFordeles.kolonner.avtalebeløpNok", "Avtalebeløp (NOK)")),
-                  kolonne(tekst("notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.bidragSomIkkeKanFordeles.kolonner.samvær", "Samvær")),
+                  kolonne(
+                    tekst(
+                      "notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.bidragSomIkkeKanFordeles.kolonner.avtalebeløp",
+                      "Avtalebeløp",
+                    ),
+                  ),
+                  kolonne(
+                    tekst(
+                      "notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.bidragSomIkkeKanFordeles.kolonner.valutakurs",
+                      "Valutakurs",
+                    ),
+                  ),
+                  kolonne(
+                    tekst(
+                      "notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.bidragSomIkkeKanFordeles.kolonner.avtalebeløpNok",
+                      "Avtalebeløp (NOK)",
+                    ),
+                  ),
+                  kolonne(
+                    tekst(
+                      "notat.opplysninger.bidrag.beregningsdetaljer.forholdsmessigFordeling.bidragSomIkkeKanFordeles.kolonner.samvær",
+                      "Samvær",
+                    ),
+                  ),
                 ]
               : []),
             { tittel: tekst("ord.beløp", "Beløp"), bredde: "50px" },
@@ -236,7 +267,9 @@ function BidragSomIkkeKanFordelesTabell({
               </Tabellcelle>
               {visIndeks && (
                 <Tabellcelle>
-                  {formatterProsent(bidrag?.indeksreguleringFaktor)}
+                  {formatterProsent(
+                    bidrag?.indeksreguleringFaktor ?? undefined,
+                  )}
                 </Tabellcelle>
               )}
               {visUtenlandsk && (
@@ -247,7 +280,9 @@ function BidragSomIkkeKanFordelesTabell({
                 </Tabellcelle>
               )}
               {visValutakurs && (
-                <Tabellcelle>{formatterBeløp(bidrag?.valutakurs)}</Tabellcelle>
+                <Tabellcelle>
+                  {formatterBeløp(bidrag?.valutakurs ?? undefined)}
+                </Tabellcelle>
               )}
               {visUtenlandsk && (
                 <Tabellcelle>

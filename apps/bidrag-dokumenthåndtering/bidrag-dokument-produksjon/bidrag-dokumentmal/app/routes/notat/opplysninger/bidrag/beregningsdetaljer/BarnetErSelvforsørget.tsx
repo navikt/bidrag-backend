@@ -1,5 +1,5 @@
 import { formatterBeløpForBeregning } from "~/utils/visningsnavn";
-import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/VedleggBeregningsDetaljer";
+import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/beregningsdetaljer/BeregningsdetaljerKontekst";
 import { FeltTabell, JusterteFeltrader } from "~/components/tabell/FeltTabell";
 import { tekst } from "~/utils/tekst";
 export const BarnetErSelvforsørget = () => {

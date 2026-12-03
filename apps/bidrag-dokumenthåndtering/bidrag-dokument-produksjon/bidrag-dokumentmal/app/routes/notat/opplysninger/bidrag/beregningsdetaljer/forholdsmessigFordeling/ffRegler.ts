@@ -16,7 +16,8 @@ export type Fordeling = DokumentmalForholdsmessigFordelingBidragTilFordeling;
  *   Da vises bare vurderingen av revurderingsbarna.
  * - `søknadsbarn`: ellers vises beregningen for søknadsbarna.
  */
-export type FFVisning = "revurdering-med-søknadsbarn" | "revurdering" | "søknadsbarn";
+export type FFVisning =
+  "revurdering-med-søknadsbarn" | "revurdering" | "søknadsbarn";
 
 export function velgForholdsmessigFordelingVisning(
   ff: ForholdsmessigFordeling,
@@ -31,7 +32,10 @@ export function velgForholdsmessigFordelingVisning(
   if (harSøknadsbarnMedRevurdering && !ff.harBPFullEvne) {
     return "revurdering-med-søknadsbarn";
   }
-  if (inneholderRevurderingsbarn && ff.beregningFordelingAvBidragSjekkEvnesprekk) {
+  if (
+    inneholderRevurderingsbarn &&
+    ff.beregningFordelingAvBidragSjekkEvnesprekk
+  ) {
     return "revurdering";
   }
   return "søknadsbarn";
@@ -58,7 +62,10 @@ export function beregnFFTall(
     "bidragsevne" | "sumInntekt25Prosent"
   >,
 ): FFTall {
-  const evne = Math.min(bidragsevne.bidragsevne, bidragsevne.sumInntekt25Prosent);
+  const evne = Math.min(
+    bidragsevne.bidragsevne,
+    bidragsevne.sumInntekt25Prosent,
+  );
   return {
     evne,
     erNokEvne: evne >= fordeling.sumBidragTilFordeling,

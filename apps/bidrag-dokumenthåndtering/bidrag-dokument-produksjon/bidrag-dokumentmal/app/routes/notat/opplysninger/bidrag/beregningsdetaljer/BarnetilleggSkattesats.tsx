@@ -1,5 +1,5 @@
 import { Rolletype } from "~/types/Api";
-import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/VedleggBeregningsDetaljer";
+import { useBeregningDetaljer } from "~/routes/notat/opplysninger/bidrag/beregningsdetaljer/BeregningsdetaljerKontekst";
 import {
   formatterBeløpForBeregning,
   formatterProsent,

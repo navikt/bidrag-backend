@@ -50,14 +50,19 @@ export function BeregningsdetaljerForPeriode({
 }
 
 /**
- * Beregningsdetaljene for perioden som vises. Kan bare brukes inne i `BeregningsdetaljerForPeriode`.
- * Feltene er typet som påkrevde, fordi delene bare vises når beregningen har dem.
+ * Beregningsdetaljene der alle feltene finnes. Delene som bruker dem, vises bare når
+ * beregningen har gitt de delberegningene de trenger.
  */
-export function useBeregningDetaljer(): Required<Beregningsdetaljer> {
+export type PåkrevdeBeregningsdetaljer = {
+  [Felt in keyof Beregningsdetaljer]-?: NonNullable<Beregningsdetaljer[Felt]>;
+};
+
+/** Beregningsdetaljene for perioden som vises. Kan bare brukes inne i `BeregningsdetaljerForPeriode`. */
+export function useBeregningDetaljer(): PåkrevdeBeregningsdetaljer {
   const detaljer = useContext(BeregningsdetaljerContext);
   if (detaljer == null)
     throw new Error(
       "useBeregningDetaljer kan bare brukes inne i BeregningsdetaljerForPeriode",
     );
-  return detaljer as Required<Beregningsdetaljer>;
+  return detaljer as PåkrevdeBeregningsdetaljer;
 }
