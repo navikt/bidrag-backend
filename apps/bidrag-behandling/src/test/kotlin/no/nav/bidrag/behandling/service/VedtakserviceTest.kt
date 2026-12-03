@@ -268,7 +268,7 @@ class VedtakserviceTest : TestContainerRunner() {
                 BeregnSærbidragApi(valutakursService),
             )
 
-        val vedtakTilBehandlingMapping = VedtakTilBehandlingMapping(validerBeregning, underholdService, behandlingRepository)
+        val vedtakTilBehandlingMapping = VedtakTilBehandlingMapping(validerBeregning, underholdService, behandlingRepository, personRepository)
 
         val behandlingTilVedtakMapping =
             BehandlingTilVedtakMapping(
