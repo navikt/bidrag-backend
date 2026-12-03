@@ -164,10 +164,28 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
                 alleManuelleVedtakForLøpendeBidrag = alleManuelleVedtakForLøpendeBidrag,
             )
 
-            // Slår sammen manuelle vedtak i beregningsperioden med grunnlagsvedtakene som automatiske vedtak faller tilbake til.
-            val manuelleVedtakSomSkalHentes =
-                (manuelleVedtakIBeregningsperioden + beregningsgrunnlagForAutomatiskeVedtak.grunnlagsvedtakPerAutomatiskPeriode.values)
-                    .distinctBy { it.tilBeregningsreferanse(bpIdent) }
+            // Beholder også manuelle vedtak som eksplisitt refereres av overlevende løpende perioder, selv om
+            // datofilteret over stoppet ved et nyere tidsavgrenset vedtak (f.eks. når beløpshistorikk beholder
+            // opprinnelig vedtaksid for resten av perioden).
+            val referertePeriodevedtak = løpendeBidragIPerioden
+                .flatMap { løpendeBidrag ->
+                    val stønadsid = løpendeBidrag.tilStønadsid(bpIdent)
+                    løpendeBidrag.periodeListe.mapNotNull { periode ->
+                        periode.vedtaksid?.let { vedtaksid ->
+                            Beregningsreferanse(vedtaksid = vedtaksid, stønadsid = stønadsid)
+                        }
+                    }
+                }
+                .toSet()
+            val manuelleVedtakReferertAvLøpendePerioder = alleManuelleVedtakForLøpendeBidrag
+                .filter { it.tilBeregningsreferanse(bpIdent) in referertePeriodevedtak }
+
+            // Slår sammen manuelle vedtak i beregningsperioden, manuelt refererte periodevedtak og grunnlagsvedtakene for automatiske vedtak.
+            val manuelleVedtakSomSkalHentes = (
+                manuelleVedtakIBeregningsperioden +
+                    manuelleVedtakReferertAvLøpendePerioder +
+                    beregningsgrunnlagForAutomatiskeVedtak.grunnlagsvedtakPerAutomatiskPeriode.values
+                ).distinctBy { it.tilBeregningsreferanse(bpIdent) }
 
             val beregningerPerPeriodevedtak =
                 manuelleVedtakSomSkalHentes.hentBeregningerPerVedtak(bpIdent, alleManuelleVedtakForLøpendeBidrag) +

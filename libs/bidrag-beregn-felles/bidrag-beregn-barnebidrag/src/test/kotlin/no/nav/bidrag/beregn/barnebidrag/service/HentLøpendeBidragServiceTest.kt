@@ -3025,6 +3025,121 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
         }
     }
 
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `skal beholde eldre manuelt vedtak som refereres av overlevende løpende periode selv om nyere tidsavgrenset vedtak stopper datofilteret`() {
+        val beregningsperiode = ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2025, 6))
+        val bidragspliktigIdent = Personident(personIdentBidragspliktig)
+        val eldreLøpendeVedtak = opprettManueltBbmVedtakForBarn1(
+            vedtaksid = 1,
+            søknadsid = "101",
+            vedtakstidspunkt = LocalDateTime.of(2023, 12, 1, 10, 0),
+            fom = YearMonth.of(2024, 1),
+            til = null,
+            beløp = BigDecimal(2400),
+        )
+        val nyereTidsavgrensetVedtak = opprettManueltBbmVedtakForBarn1(
+            vedtaksid = 2,
+            søknadsid = "102",
+            vedtakstidspunkt = LocalDateTime.of(2024, 6, 15, 10, 0),
+            fom = YearMonth.of(2024, 6),
+            til = YearMonth.of(2024, 9),
+            beløp = BigDecimal(3100),
+        )
+
+        every { vedtakService.hentAlleStønaderForBidragspliktig(any()) } returns LøpendeBidragPeriodeResponse(
+            listOf(
+                LøpendeBidrag(
+                    sak = Saksnummer(saksnummer),
+                    type = Stønadstype.BIDRAG,
+                    kravhaver = Personident(personIdentSøknadsbarn1),
+                    mottaker = Personident(personIdentBidragsmottaker),
+                    periodeListe = listOf(
+                        BidragPeriode(
+                            periode = ÅrMånedsperiode(YearMonth.of(2024, 6), YearMonth.of(2024, 9)),
+                            vedtaksid = 2,
+                            løpendeBeløp = BigDecimal(3100),
+                            valutakode = "NOK",
+                        ),
+                        BidragPeriode(
+                            periode = ÅrMånedsperiode(YearMonth.of(2024, 9), null),
+                            vedtaksid = 1,
+                            løpendeBeløp = BigDecimal(2400),
+                            valutakode = "NOK",
+                        ),
+                    ),
+                ),
+            ),
+        )
+        every { vedtakService.finnAlleManuelleVedtakForBp(any()) } returns listOf(eldreLøpendeVedtak, nyereTidsavgrensetVedtak)
+        every { bbmConsumer.hentBeregningForSøknader(any()) } answers {
+            val req = firstArg<HentBeregningForSøknaderRequest>()
+            HentBeregningForSøknaderRespons(
+                req.søknadListe.map { søknad ->
+                    val beregning = when (søknad.søknadsid) {
+                        101L -> BidragBeregningResponsDto.BidragBeregning(
+                            periode = ÅrMånedsperiode(YearMonth.of(2024, 1), null),
+                            saksnummer = saksnummer,
+                            personidentBarn = Personident(personIdentSøknadsbarn1),
+                            datoSøknad = SØKNAD_MOTTATT_DATO,
+                            beregnetBeløp = BigDecimal(2400),
+                            faktiskBeløp = BigDecimal(2400),
+                            beløpSamvær = BigDecimal.ZERO,
+                            stønadstype = Stønadstype.BIDRAG,
+                            samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1,
+                            vedtaksid = null,
+                            erVedtakKildeBBM = true,
+                        )
+
+                        else -> BidragBeregningResponsDto.BidragBeregning(
+                            periode = ÅrMånedsperiode(YearMonth.of(2024, 6), YearMonth.of(2024, 9)),
+                            saksnummer = saksnummer,
+                            personidentBarn = Personident(personIdentSøknadsbarn1),
+                            datoSøknad = SØKNAD_MOTTATT_DATO,
+                            beregnetBeløp = BigDecimal(3100),
+                            faktiskBeløp = BigDecimal(3100),
+                            beløpSamvær = BigDecimal.ZERO,
+                            stønadstype = Stønadstype.BIDRAG,
+                            samværsklasse = Samværsklasse.SAMVÆRSKLASSE_3,
+                            vedtaksid = null,
+                            erVedtakKildeBBM = true,
+                        )
+                    }
+                    BeregningForSøknad(
+                        søknadsid = søknad.søknadsid,
+                        erVedtakMedBeregning = true,
+                        hendelseFunnet = true,
+                        søknadMottattDato = SØKNAD_MOTTATT_DATO,
+                        beregningListe = listOf(beregning),
+                    )
+                },
+            )
+        }
+
+        val resultat = hentLøpendeBidragService.hentLøpendeBidragForBehandling(
+            bidragspliktigIdent,
+            beregningsperiode,
+            opprettOrkestratorRequestForAnnetBarn(beregningsperiode),
+        )
+
+        val periodeListe = resultat.single().periodeListe
+        periodeListe shouldHaveSize 2
+        assertSoftly(periodeListe[0]) {
+            periode shouldBe ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2024, 9))
+            beregning.shouldNotBeNull()
+            beregning.vedtaksid shouldBe 2
+            beregning.beregnetBeløp shouldBe BigDecimal(3100)
+            beregning.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_3
+        }
+        assertSoftly(periodeListe[1]) {
+            periode shouldBe ÅrMånedsperiode(YearMonth.of(2024, 9), YearMonth.of(2025, 6))
+            beregning.shouldNotBeNull()
+            beregning.vedtaksid shouldBe 1
+            beregning.beregnetBeløp shouldBe BigDecimal(2400)
+            beregning.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_1
+        }
+    }
+
     private fun opprettOrkestratorRequestForAnnetBarn(beregningsperiode: ÅrMånedsperiode): BidragsberegningOrkestratorRequestV2 {
         val annetBarnReferanse = "person_PERSON_SØKNADSBARN_$personIdentAnnetbarn"
         return BidragsberegningOrkestratorRequestV2(
