@@ -560,7 +560,10 @@ class VedtakGrunnlagMapper(
                     .beregnIndeksreguleringPrivatAvtale(grunnlag)
             (beregningResutlat + grunnlag.grunnlagListe).toSet().toList()
         } else {
-            behandling.grunnlagslisteFraVedtak!!
+            val personGrunnlag = behandling.grunnlagslisteFraVedtak!!.hentPerson(gjelderBarn.ident, gjelderBarn.stønadstype)
+            behandling.grunnlagslisteFraVedtak!!.filter {
+                it.gjelderBarnReferanse == personGrunnlag!!.referanse
+            }
         }
     }
 
@@ -585,7 +588,7 @@ class VedtakGrunnlagMapper(
                     periode =
                     ÅrMånedsperiode(
                         beregnFraDato,
-                        beregningTilDato,
+                        maxOfNullable(beregnFraDato, beregningTilDato),
                     ),
                     opphørsdato = opphørsdato,
                     stønadstype = stonadstype ?: Stønadstype.BIDRAG,

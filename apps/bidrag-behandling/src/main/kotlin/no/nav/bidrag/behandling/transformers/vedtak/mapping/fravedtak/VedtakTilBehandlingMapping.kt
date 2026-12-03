@@ -20,6 +20,7 @@ import no.nav.bidrag.behandling.database.datamodell.json.FatteVedtakDetaljerFraO
 import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordeling
 import no.nav.bidrag.behandling.database.datamodell.json.Omgjøringsdetaljer
 import no.nav.bidrag.behandling.database.repository.BehandlingRepository
+import no.nav.bidrag.behandling.database.repository.PersonRepository
 import no.nav.bidrag.behandling.dto.v1.beregning.ResultatSærbidragsberegningDto
 import no.nav.bidrag.behandling.dto.v2.behandling.LesemodusVedtak
 import no.nav.bidrag.behandling.dto.v2.behandling.UtgiftBeregningDto
@@ -54,6 +55,7 @@ import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.privatavtale.PrivatAvtaleType
 import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.rolle.SøktAvType
+import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.vedtak.BeregnTil
 import no.nav.bidrag.domene.enums.vedtak.Beslutningstype
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
@@ -114,6 +116,7 @@ class VedtakTilBehandlingMapping(
     val validerBeregning: ValiderBeregning,
     private val underholdService: UnderholdService,
     private val behandlingRepository: BehandlingRepository,
+    private val personRepository: PersonRepository,
 ) {
     fun VedtakDto.tilBehandling(
         omgjørVedtakId: Int,
@@ -551,7 +554,6 @@ class VedtakTilBehandlingMapping(
         lesemodus: Boolean,
     ): MutableSet<PrivatAvtale> = filtrerBasertPåEgenReferanse(Grunnlagstype.PRIVAT_AVTALE_PERIODE_GRUNNLAG)
         .groupBy { if (it.gjelderBarnReferanse.isNullOrEmpty()) it.gjelderReferanse else it.gjelderBarnReferanse }
-        .filterBarnIBehandling(this, behandling)
         .map {
             val privatAvtaleGrunnlag =
                 filtrerOgKonverterBasertPåFremmedReferanse<PrivatAvtaleGrunnlagV2>(
@@ -603,6 +605,8 @@ class VedtakTilBehandlingMapping(
                         avtaleType = privatAvtaleGrunnlag?.innhold?.avtaleType ?: PrivatAvtaleType.PRIVAT_AVTALE,
                         behandling = behandling,
                         rolle = rolleSøknadsbarn,
+                        utenlandsk = privatAvtaleGrunnlag?.innhold?.sakskategori == Sakskategori.UTLAND,
+                        person = if (rolleSøknadsbarn == null) Person(id = -1, ident = personFraVedtak.ident?.verdi, fødselsdato = personFraVedtak.fødselsdato) else null,
                         stønadstype = rolleSøknadsbarn?.stønadstype,
                     )
                 } else {
@@ -612,6 +616,13 @@ class VedtakTilBehandlingMapping(
                         skalIndeksreguleres = privatAvtaleGrunnlag?.innhold?.skalIndeksreguleres ?: false,
                         behandling = behandling,
                         rolle = rolleSøknadsbarn,
+                        utenlandsk = privatAvtaleGrunnlag?.innhold?.sakskategori == Sakskategori.UTLAND,
+                        person = if (rolleSøknadsbarn == null) {
+                            personRepository.findFirstByIdent(personFraVedtak.ident?.verdi!!)
+                                ?: Person(ident = personFraVedtak.ident?.verdi, fødselsdato = personFraVedtak.fødselsdato)
+                        } else {
+                            null
+                        },
                         stønadstype = rolleSøknadsbarn?.stønadstype,
                     )
                 }
@@ -624,6 +635,8 @@ class VedtakTilBehandlingMapping(
                         fom = grunnlag.periode.fom.atDay(1),
                         tom = grunnlag.periode.til?.atEndOfMonth(),
                         beløp = grunnlag.beløp,
+                        valutakode = grunnlag.valutakode,
+                        samværsklasse = grunnlag.samværsklasse,
                     )
                 privatAvtale.perioder.add(paPeriode)
             }
