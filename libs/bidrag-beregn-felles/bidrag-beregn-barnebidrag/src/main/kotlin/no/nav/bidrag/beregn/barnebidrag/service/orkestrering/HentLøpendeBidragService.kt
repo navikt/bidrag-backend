@@ -281,15 +281,15 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
             }
     }
 
-    // Henter beregninger for manuelle vedtak og grupperer dem per stønad. Vedtak fattet i bidrag-behandling hentes fra bidrag-vedtak,
-    // øvrige vedtak hentes fra BBM.
+    // Henter beregninger for manuelle vedtak og grupperer dem per stønad. Vedtak fattet i bidrag-behandling eller med grunnlag hentes fra
+    // bidrag-vedtak, øvrige vedtak hentes fra BBM.
     private fun List<VedtakForStønad>.hentBeregningerPerVedtak(
         bpIdent: Personident,
         manuelleVedtakOppslag: ManuelleVedtakOppslag,
     ): Map<Beregningsreferanse, List<BidragBeregningResponsDto.BidragBeregning>> {
-        val (vedtakFraBehandling, vedtakFraBBM) = partition { it.erFattetIBidragBehandling() }
+        val (vedtakFraBidragVedtak, vedtakFraBBM) = partition { it.skalHenteBeregningFraBidragVedtak() }
 
-        val beregningerFraBidragVedtak = vedtakFraBehandling.map { vedtak ->
+        val beregningerFraBidragVedtak = vedtakFraBidragVedtak.map { vedtak ->
             secureLogger.info { "Henter beregning fra bidrag-vedtak for VedtakForStønad: $vedtak" }
             vedtak.tilBeregningsreferanse(bpIdent) to finnAlleBeregningerIBidragVedtak(
                 vedtakForStønad = vedtak,
@@ -497,13 +497,13 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
                             )
                         } else {
                             manuelleVedtakOppslag.perReferanse[Beregningsreferanse(vedtaksid = kildeVedtaksid, stønadsid = stønadsid)]
-                                ?.takeUnless { it.erFattetIBidragBehandling() }
+                                ?.takeUnless { it.skalHenteBeregningFraBidragVedtak() }
                         }
 
                         when {
                             grunnlagsvedtak == null -> emptyList()
 
-                            grunnlagsvedtak.erFattetIBidragBehandling() -> {
+                            grunnlagsvedtak.skalHenteBeregningFraBidragVedtak() -> {
                                 val grunnlagsvedtakDto = hentedeKildevedtak.getOrPut(grunnlagsvedtak.vedtaksid) {
                                     vedtakService.hentVedtak(grunnlagsvedtak.vedtaksid)?.justerVedtakstidspunktVedtak()
                                 }
@@ -745,6 +745,8 @@ private fun List<LøpendeBidrag>.periodevedtak(bpIdent: Personident): List<Perio
         }
     }
 }.distinct()
+
+private fun VedtakForStønad.skalHenteBeregningFraBidragVedtak() = erFattetIBidragBehandling() || inneholderGrunnlag
 
 private fun VedtakForStønad.erFattetIBidragBehandling() = behandlingsreferanser.any { it.kilde == BehandlingsrefKilde.BEHANDLING_ID }
 

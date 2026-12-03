@@ -2236,6 +2236,49 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
         verify(exactly = 0) { vedtakService.hentVedtak(any()) }
     }
 
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `skal hente beregning fra bidrag-vedtak i stedet for BBM når manuelt vedtak har inneholderGrunnlag true`() {
+        // Given
+        every { vedtakService.hentVedtak(vedtaksId = 5) } returns hentVedtak5()
+
+        val løpendeBidrag = LøpendeBidrag(
+            sak = Saksnummer(saksnummer2),
+            type = Stønadstype.BIDRAG,
+            kravhaver = Personident(personIdentAnnetbarn),
+            mottaker = Personident(personIdentBidragsmottaker2),
+            periodeListe = listOf(
+                BidragPeriode(
+                    periode = ÅrMånedsperiode(YearMonth.of(2024, 7), null),
+                    vedtaksid = 5,
+                    løpendeBeløp = BigDecimal.valueOf(5000),
+                    valutakode = "NOK",
+                ),
+            ),
+        )
+        val vedtakMedGrunnlag = opprettVedtakForStønad(
+            kravhaver = personIdentAnnetbarn,
+            stønadstype = Stønadstype.BIDRAG,
+        ).let {
+            it.copy(
+                vedtaksid = 5,
+                inneholderGrunnlag = true,
+                stønadsendring = it.stønadsendring.copy(sak = Saksnummer(saksnummer2)),
+            )
+        }
+
+        // When
+        val resultat = hentLøpendeBidrag(
+            løpendeBidragListe = listOf(løpendeBidrag),
+            vedtakListe = listOf(vedtakMedGrunnlag),
+        )
+
+        // Then
+        resultat.single().periodeListe.single().beregning?.beregnetBeløp shouldBe BigDecimal(52420)
+        verify(exactly = 1) { vedtakService.hentVedtak(vedtaksId = 5) }
+        verify(exactly = 0) { bbmConsumer.hentBeregningForSøknader(any()) }
+    }
+
     private fun opprettLøpendeBidragForBarn(kravhaver: String, vararg perioder: ÅrMånedsperiode) = LøpendeBidrag(
         sak = Saksnummer(saksnummer),
         type = Stønadstype.BIDRAG,
