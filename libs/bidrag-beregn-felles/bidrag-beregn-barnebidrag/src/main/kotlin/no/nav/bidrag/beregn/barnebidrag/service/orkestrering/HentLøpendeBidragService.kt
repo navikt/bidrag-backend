@@ -725,7 +725,7 @@ private data class ManuelleVedtakOppslag(
 )
 
 private fun List<VedtakForStønad>.tilOppslag(bpIdent: Personident): ManuelleVedtakOppslag {
-    val justerteVedtak = map { it.justerVedtakstidspunkt() }
+    val justerteVedtak = this
     return ManuelleVedtakOppslag(
         perReferanse = justerteVedtak.associateBy { it.tilBeregningsreferanse(bpIdent) },
         perStønad = justerteVedtak
