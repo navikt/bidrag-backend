@@ -132,7 +132,12 @@ export const BPsBeregnedeTotalbidrag = ({
                       content: valutakurs?.toLocaleString("nb-NO", { maximumFractionDigits: 16 }) ?? "—",
                     },
                     løperIUtlandskValuta && {
-                      content: formatterBeløp(row.beregnetBidragNOK ?? 0),
+                      content:
+                        row.valutakode === "NOK"
+                          ? formatterBeløp(row.løpendeBeløp)
+                          : valutakurs != null
+                            ? formatterBeløp(row.løpendeBeløp * valutakurs)
+                            : "—",
                     },
 
                     {
