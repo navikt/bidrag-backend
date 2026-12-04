@@ -11,6 +11,7 @@ import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.generer.testdata.person.genererFødselsnummer
+import no.nav.bidrag.transport.behandling.vedtak.request.HentManuelleVedtakRequest
 import no.nav.bidrag.transport.behandling.vedtak.request.HentVedtakForStønadRequest
 import no.nav.bidrag.transport.behandling.vedtak.request.OpprettEngangsbeløpRequestDto
 import no.nav.bidrag.vedtak.BidragVedtakTest
@@ -1397,6 +1398,73 @@ class VedtakServiceTest {
             { assertThat(vedtak1.vedtakstidspunkt.toLocalDate()).isEqualTo(LocalDate.now().minusMonths(2)) },
             { assertThat(vedtak1.stønadsendring.type).isEqualTo(Stønadstype.BIDRAG18AAR) },
 
+        )
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `skal sette inneholderGrunnlag til true kun når vedtak har flere enn ett grunnlag`() {
+        val skyldnerIdent = Personident(genererFødselsnummer())
+        val kravhaverIdent = Personident(genererFødselsnummer())
+        val saksnummer = Saksnummer("SAK-GRUNNLAG")
+        val grunnlagListe = byggVedtakRequest().grunnlagListe
+        val basisRequest = byggVedtakRequestUtenGrunnlag().copy(type = Vedtakstype.FASTSETTELSE)
+        val stønadsendring = basisRequest.stønadsendringListe.first().copy(
+            sak = saksnummer,
+            skyldner = skyldnerIdent,
+            kravhaver = kravhaverIdent,
+        )
+
+        val vedtaksidUtenGrunnlag = vedtakService.opprettVedtak(
+            basisRequest.copy(
+                unikReferanse = "ref-0-grunnlag",
+                grunnlagListe = emptyList(),
+                stønadsendringListe = listOf(stønadsendring),
+                engangsbeløpListe = emptyList(),
+            ),
+            false,
+        ).vedtaksid
+
+        val vedtaksidEttGrunnlag = vedtakService.opprettVedtak(
+            basisRequest.copy(
+                unikReferanse = "ref-1-grunnlag",
+                grunnlagListe = grunnlagListe.take(1),
+                stønadsendringListe = listOf(stønadsendring),
+                engangsbeløpListe = emptyList(),
+            ),
+            false,
+        ).vedtaksid
+
+        val vedtaksidFlereGrunnlag = vedtakService.opprettVedtak(
+            basisRequest.copy(
+                unikReferanse = "ref-2-grunnlag",
+                grunnlagListe = grunnlagListe.take(2),
+                stønadsendringListe = listOf(stønadsendring),
+                engangsbeløpListe = emptyList(),
+            ),
+            false,
+        ).vedtaksid
+
+        val vedtakForStønad = vedtakService.hentVedtakForStønad(
+            HentVedtakForStønadRequest(
+                sak = saksnummer,
+                type = Stønadstype.BIDRAG,
+                skyldner = skyldnerIdent,
+                kravhaver = kravhaverIdent,
+            ),
+        ).vedtakListe.associateBy { it.vedtaksid }
+
+        val manuelleVedtak = vedtakService.hentManuelleVedtak(
+            HentManuelleVedtakRequest(skyldner = skyldnerIdent),
+        ).vedtakListe.associateBy { it.vedtaksid }
+
+        assertAll(
+            { assertThat(vedtakForStønad.getValue(vedtaksidUtenGrunnlag).inneholderGrunnlag).isFalse() },
+            { assertThat(vedtakForStønad.getValue(vedtaksidEttGrunnlag).inneholderGrunnlag).isFalse() },
+            { assertThat(vedtakForStønad.getValue(vedtaksidFlereGrunnlag).inneholderGrunnlag).isTrue() },
+            { assertThat(manuelleVedtak.getValue(vedtaksidUtenGrunnlag).inneholderGrunnlag).isFalse() },
+            { assertThat(manuelleVedtak.getValue(vedtaksidEttGrunnlag).inneholderGrunnlag).isFalse() },
+            { assertThat(manuelleVedtak.getValue(vedtaksidFlereGrunnlag).inneholderGrunnlag).isTrue() },
         )
     }
 
