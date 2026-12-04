@@ -2,7 +2,9 @@ package no.nav.bidrag.automatiskjobb.configuration
 
 import com.github.benmanes.caffeine.cache.Caffeine
 import no.nav.bidrag.commons.cache.EnableUserCache
+import no.nav.bidrag.commons.cache.HENT_PERSONIDENTER_CACHE
 import no.nav.bidrag.commons.cache.InvaliderCacheFørStartenAvArbeidsdag
+import no.nav.bidrag.commons.cache.identCache
 import org.springframework.cache.CacheManager
 import org.springframework.cache.annotation.EnableCaching
 import org.springframework.cache.caffeine.CaffeineCacheManager
@@ -29,6 +31,7 @@ class CacheConfiguration {
     @Bean
     fun cacheManager(): CacheManager {
         val caffeineCacheManager = CaffeineCacheManager()
+        caffeineCacheManager.registerCustomCache(HENT_PERSONIDENTER_CACHE, identCache())
         caffeineCacheManager.registerCustomCache(
             PERSON_FØDSELSDATO_CACHE,
             Caffeine

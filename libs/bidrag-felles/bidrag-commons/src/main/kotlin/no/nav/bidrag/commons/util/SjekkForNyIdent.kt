@@ -1,6 +1,7 @@
 package no.nav.bidrag.commons.util
 
 import io.github.oshai.kotlinlogging.KotlinLogging
+import no.nav.bidrag.commons.cache.HENT_PERSONIDENTER_CACHE
 import no.nav.bidrag.domene.ident.Ident
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.transport.person.Identgruppe
@@ -181,7 +182,7 @@ class IdentConsumer(
      * Returnerer null når bidrag-person ikke finner personen. Andre feil kastes videre.
      * Bare vellykkede oppslag caches.
      */
-    @Cacheable(value = ["bidrag-commons_hentPersonidenter_cache"], key = "#ident", unless = "#result == null")
+    @Cacheable(value = [HENT_PERSONIDENTER_CACHE], key = "#ident", unless = "#result == null")
     fun hentPersonidenter(ident: String): List<PersonidentDto>? = bidragPersonOppslagClient.hentPersonidenter(ident, setOf(Identgruppe.FOLKEREGISTERIDENT, Identgruppe.NPID), true)
 
     /**

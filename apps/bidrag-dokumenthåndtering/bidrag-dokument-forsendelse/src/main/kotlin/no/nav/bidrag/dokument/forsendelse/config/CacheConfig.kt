@@ -3,7 +3,9 @@ package no.nav.bidrag.dokument.forsendelse.config
 import com.github.benmanes.caffeine.cache.Caffeine
 import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.bidrag.commons.cache.EnableUserCache
+import no.nav.bidrag.commons.cache.HENT_PERSONIDENTER_CACHE
 import no.nav.bidrag.commons.cache.InvaliderCacheFørStartenAvArbeidsdag
+import no.nav.bidrag.commons.cache.identCache
 import no.nav.bidrag.commons.service.organisasjon.SaksbehandlernavnProvider.Companion.SAKSBEHANDLERINFO_CACHE
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.cache.CacheManager
@@ -41,6 +43,7 @@ class CacheConfig {
     ): CacheManager {
         val isProd = clusterName.startsWith("prod")
         val caffeineCacheManager = CaffeineCacheManager()
+        caffeineCacheManager.registerCustomCache(HENT_PERSONIDENTER_CACHE, identCache())
         caffeineCacheManager.registerCustomCache(
             PERSON_SPRAAK_CACHE,
             Caffeine.newBuilder().expireAfter(InvaliderCacheFørStartenAvArbeidsdag()).build(),
