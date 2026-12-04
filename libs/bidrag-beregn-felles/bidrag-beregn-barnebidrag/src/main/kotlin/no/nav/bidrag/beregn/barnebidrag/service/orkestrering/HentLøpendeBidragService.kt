@@ -509,102 +509,28 @@ private fun List<LøpendeBidrag>.medBeregning(
         type = løpendeBidrag.type,
         kravhaver = løpendeBidrag.kravhaver,
         mottaker = løpendeBidrag.mottaker,
-        periodeListe = løpendeBidrag.periodeListe.flatMap { løpendePeriode ->
+        periodeListe = løpendeBidrag.periodeListe.map { løpendePeriode ->
             val beregningerForPerioden = manuelleVedtakOppslag
                 .finnManueltVedtakFor(stønadsid, løpendePeriode)
                 ?.let { beregningerPerVedtak[it.tilVedtakForStønadNøkkel(bpIdent)] }
                 .orEmpty()
-            løpendePeriode.splittMotBeregninger(beregningerForPerioden, løpendePeriode)
+            val beregning = beregningerForPerioden.firstOrNull { beregning ->
+                beregning.periode?.let { løpendePeriode.periode.omsluttesAv(it) } == true
+            } ?: beregningerForPerioden.firstOrNull()
+            LøpendeBidragPeriodeMedBeregning(
+                periode = løpendePeriode.periode,
+                løpendeBeløp = løpendePeriode.løpendeBeløp,
+                valutakode = løpendePeriode.valutakode,
+                beregning = beregning,
+                periodeVedtaksid = løpendePeriode.vedtaksid,
+            )
         },
     )
 }
 
-/**
- * Splitter den løpende bidragsperioden i delperioder slik at hver delperiode kobles til
- * beregningen som gjelder for det tidsrommet.
- *
- * Hvorfor vi splitter:
- * Et vedtak kan ha flere beregningsperioder (f.eks. ved endring i samværsklasse eller
- * underholdskostnad), mens beløpshistorikken likevel kan ha én sammenhengende løpende periode
- * (f.eks. når løpende beløp er likt eller etter indeksregulering). For å få med riktige
- * beregningsdetaljer per tidsrom må den løpende perioden splittes ved beregningsgrensene.
- *
- * Eksempel:
- * Et vedtak fattes med to beregningsperioder:
- * - `[2024-07, 2024-09)`: samværsklasse 1 (beregning B1)
- * - `[2024-09, null)`: samværsklasse 2 (beregning B2)
- * Hvis løpende bidrag fra beløpshistorikk kommer inn som én periode `[2024-07, null)`,
- * splittes den i `[2024-07, 2024-09)` med B1 og `[2024-09, null)` med B2.
- *
- * Delperioder som ingen beregning dekker (hull før, mellom eller etter beregningene, f.eks.
- * når et senere justeringsvedtak peker tilbake på et eldre grunnlagsvedtak) får nyeste
- * beregning som fallback. [beregninger] forventes sortert synkende på fom.
- * Perioder er halvåpne `[fom, til)`, der `til == null` betyr åpen slutt.
- */
-private fun BidragPeriode.splittMotBeregninger(
-    beregninger: List<BidragBeregningResponsDto.BidragBeregning>,
-    løpendePeriode: BidragPeriode,
-): List<LøpendeBidragPeriodeMedBeregning> {
-    fun lagDelperiode(
-        delperiode: ÅrMånedsperiode,
-        beregning: BidragBeregningResponsDto.BidragBeregning?,
-    ) = LøpendeBidragPeriodeMedBeregning(
-        periode = delperiode,
-        løpendeBeløp = løpendeBeløp,
-        valutakode = valutakode,
-        beregning = beregning,
-        periodeVedtaksid = løpendePeriode.vedtaksid,
-
-    )
-
-    val nyesteBeregning = beregninger.firstOrNull()
-
-    // Klipp beregningene til denne bidragsperioden og sorter kronologisk (tidligste fom først).
-    val overlappendeBeregninger = beregninger
-        .mapNotNull { beregning -> beregning.periode?.snittHalvåpent(periode)?.let { overlapp -> overlapp to beregning } }
-        .sortedWith(compareBy<Pair<ÅrMånedsperiode, *>> { it.first.fom }.thenBy(nullsLast()) { it.first.til })
-
-    if (overlappendeBeregninger.isEmpty()) {
-        return listOf(lagDelperiode(periode, nyesteBeregning))
-    }
-
-    val delperioder = mutableListOf<LøpendeBidragPeriodeMedBeregning>()
-    var nesteUdekketeFom = periode.fom
-    val periodeTil = periode.til
-
-    for ((overlapp, beregning) in overlappendeBeregninger) {
-        // Stopp når hele bidragsperioden er dekket.
-        if (periodeTil != null && nesteUdekketeFom >= periodeTil) break
-
-        // Fyll eventuelt hull før denne beregningen med nyeste beregning (fallback).
-        if (nesteUdekketeFom < overlapp.fom) {
-            delperioder.add(lagDelperiode(ÅrMånedsperiode(nesteUdekketeFom, overlapp.fom), nyesteBeregning))
-            nesteUdekketeFom = overlapp.fom
-        }
-
-        // To beregninger kan overlappe hverandre; hopp over denne hvis den allerede er dekket.
-        val overlappTil = overlapp.til
-        if (overlappTil != null && nesteUdekketeFom >= overlappTil) continue
-
-        delperioder.add(lagDelperiode(ÅrMånedsperiode(nesteUdekketeFom, overlappTil), beregning))
-
-        // Åpen slutt (til == null) dekker resten av bidragsperioden.
-        if (overlappTil == null) return delperioder
-        nesteUdekketeFom = overlappTil
-    }
-
-    // Fyll eventuell gjenstående del på slutten av bidragsperioden med nyeste beregning (fallback).
-    if (periodeTil == null || nesteUdekketeFom < periodeTil) {
-        delperioder.add(lagDelperiode(ÅrMånedsperiode(nesteUdekketeFom, periodeTil), nyesteBeregning))
-    }
-
-    return delperioder
-}
-
-private fun ÅrMånedsperiode.overlapperHalvåpent(annenPeriode: ÅrMånedsperiode): Boolean = (til == null || annenPeriode.fom < til) && (annenPeriode.til == null || fom < annenPeriode.til)
-
 private fun ÅrMånedsperiode.snittHalvåpent(annenPeriode: ÅrMånedsperiode): ÅrMånedsperiode? {
-    if (!overlapperHalvåpent(annenPeriode)) return null
+    val overlapper = (til == null || annenPeriode.fom < til) && (annenPeriode.til == null || fom < annenPeriode.til)
+    if (!overlapper) return null
     return ÅrMånedsperiode(maxOf(fom, annenPeriode.fom), listOfNotNull(til, annenPeriode.til).minOrNull())
 }
 
@@ -644,7 +570,7 @@ private data class ManuelleVedtakOppslag(
         .orEmpty()
         .firstOrNull { manueltVedtak ->
             manueltVedtak.vedtaksid !in ekskluderVedtaksider &&
-                manueltVedtak.stønadsendring.periodeListe.any { it.periode.overlapperHalvåpent(periode) }
+                manueltVedtak.stønadsendring.periodeListe.any { periode.omsluttesAv(it.periode) }
         }
 }
 
