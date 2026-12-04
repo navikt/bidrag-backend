@@ -688,4 +688,92 @@ class BBMServiceTest : CommonTestRunner() {
             samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
         }
     }
+
+    @Test
+    fun `skal bruke perioden på gjeldende ident når samme periode finnes på to identer for barnet`() {
+        val dnrBarn = "41011512345"
+        val fnrBarn = "01011512345"
+        Mockito.`when`(identConsumer.hentPersonidenter(fnrBarn)).thenReturn(
+            listOf(
+                PersonidentDto(fnrBarn, false, Identgruppe.FOLKEREGISTERIDENT),
+                PersonidentDto(dnrBarn, true, Identgruppe.FOLKEREGISTERIDENT),
+            ),
+        )
+        testdataManager.lagrePeriodeBidragListe(
+            listOf(
+                opprettPeriodeBidragKomplett(
+                    saksnummer = "1234567",
+                    barnId = dnrBarn,
+                    datoSøknad = LocalDate.parse("2024-01-01"),
+                    datoFom = LocalDate.parse("2024-07-01"),
+                    beregnetBeløp = BigDecimal.valueOf(1000),
+                    faktiskBeløp = BigDecimal.valueOf(1000),
+                    beløpSamvær = BigDecimal.valueOf(100),
+                ),
+                opprettPeriodeBidragKomplett(
+                    saksnummer = "1234567",
+                    barnId = fnrBarn,
+                    datoSøknad = LocalDate.parse("2024-01-01"),
+                    datoFom = LocalDate.parse("2024-07-01"),
+                    beregnetBeløp = BigDecimal.valueOf(2000),
+                    faktiskBeløp = BigDecimal.valueOf(2000),
+                    beløpSamvær = BigDecimal.valueOf(200),
+                ),
+                opprettPeriodeBidragKomplett(
+                    saksnummer = "1234567",
+                    barnId = fnrBarn,
+                    datoSøknad = LocalDate.parse("2024-01-01"),
+                    datoFom = LocalDate.parse("2024-09-01"),
+                    beregnetBeløp = BigDecimal.valueOf(3000),
+                    faktiskBeløp = BigDecimal.valueOf(3000),
+                    beløpSamvær = BigDecimal.valueOf(300),
+                ),
+            ),
+        )
+        testdataManager.lagreSamværListe(
+            listOf(
+                opprettSamværKomplett(
+                    saksnummer = "1234567",
+                    barnId = dnrBarn,
+                    datoSøknad = LocalDate.parse("2024-01-01"),
+                    datoFom = LocalDate.parse("2024-07-01"),
+                    datoTom = null,
+                    samværskode = Samværsklasse.SAMVÆRSKLASSE_1,
+                ),
+                opprettSamværKomplett(
+                    saksnummer = "1234567",
+                    barnId = fnrBarn,
+                    datoSøknad = LocalDate.parse("2024-01-01"),
+                    datoFom = LocalDate.parse("2024-07-01"),
+                    datoTom = null,
+                    samværskode = Samværsklasse.SAMVÆRSKLASSE_2,
+                ),
+            ),
+        )
+
+        val respons =
+            bbmService.hentAlleBeregningerOgSamværForVedtak(
+                BidragBeregningRequestDto(
+                    listOf(
+                        BidragBeregningRequestDto.HentBidragBeregning(
+                            saksnummer = "1234567",
+                            personidentBarn = Personident(fnrBarn),
+                            datoSøknad = LocalDate.parse("2024-01-01"),
+                            stønadstype = Stønadstype.BIDRAG,
+                        ),
+                    ),
+                ),
+            )
+
+        respons.beregningListe shouldHaveSize 2
+        assertSoftly(respons.beregningListe[0]) {
+            periode shouldBe ÅrMånedsperiode(YearMonth.parse("2024-07"), YearMonth.parse("2024-09"))
+            beregnetBeløp shouldBe BigDecimal("2000.00")
+            samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
+        }
+        assertSoftly(respons.beregningListe[1]) {
+            periode shouldBe ÅrMånedsperiode(YearMonth.parse("2024-09"), null)
+            beregnetBeløp shouldBe BigDecimal("3000.00")
+        }
+    }
 }
