@@ -40,6 +40,10 @@ class SpringTestRunner {
         Mockito.`when`(identConsumer.hentPersonidenter(ArgumentMatchers.anyString())).thenAnswer {
             listOf(PersonidentDto(it.getArgument(0), false, Identgruppe.FOLKEREGISTERIDENT))
         }
+        // Bulk-oppslaget svarer det samme som enkeltoppslaget for hver ident, så overstyringer av enkeltoppslaget gjelder også her.
+        Mockito.`when`(identConsumer.hentPersonidenterBulk(ArgumentMatchers.anySet())).thenAnswer { kall ->
+            kall.getArgument<Set<String>>(0).associateWith { ident -> identConsumer.hentPersonidenter(ident) ?: emptyList() }
+        }
     }
 
     val rootUri get() = LOCALHOST + port

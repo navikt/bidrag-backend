@@ -690,6 +690,27 @@ class BBMServiceTest : CommonTestRunner() {
     }
 
     @Test
+    fun `skal hente identene til barna i ett kall for hele forespørselen`() {
+        val barnListe = listOf(personidentBarn, PERSONIDENT_BARN_2)
+        val forespørsel =
+            BidragBeregningRequestDto(
+                (barnListe + barnListe).map { barn ->
+                    BidragBeregningRequestDto.HentBidragBeregning(
+                        saksnummer = SAKSNUMMER_1,
+                        personidentBarn = Personident(barn),
+                        datoSøknad = LocalDate.parse("2024-01-01"),
+                        stønadstype = Stønadstype.BIDRAG,
+                    )
+                },
+            )
+
+        bbmService.hentSisteBidragOgSamvær(forespørsel)
+        bbmService.hentAlleBeregningerOgSamværForVedtak(forespørsel)
+
+        Mockito.verify(identConsumer, Mockito.times(2)).hentPersonidenterBulk(barnListe.toSet())
+    }
+
+    @Test
     fun `skal bruke perioden på gjeldende ident når samme periode finnes på to identer for barnet`() {
         val dnrBarn = "41011512345"
         val fnrBarn = "01011512345"

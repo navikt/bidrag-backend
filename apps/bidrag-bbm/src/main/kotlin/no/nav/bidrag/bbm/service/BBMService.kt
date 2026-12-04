@@ -30,13 +30,16 @@ class BBMService(
     private val søknadRepository: SøknadRepository,
     private val identConsumer: IdentConsumer,
 ) {
-    /** Alle identene til barnet, slik at beregninger som er lagret på en tidligere ident for samme barn, også blir funnet. */
-    private fun alleIdenter(personidentBarn: Personident): List<String> = identitet(personidentBarn).alle.map { it.verdi }
-
-    private fun identitet(personidentBarn: Personident): KanoniskPersonidentitet = KanoniskPersonidentitet
+    /**
+     * Identitetene til alle barna i forespørselen, hentet i ett kall til bidrag-person. Identitetene brukes til å finne beregninger
+     * som er lagret på en tidligere ident for samme barn.
+     */
+    private fun BidragBeregningRequestDto.identiteterBarn(): Map<Personident, KanoniskPersonidentitet> = KanoniskPersonidentitet
         .builder(identConsumer)
-        .ident(personidentBarn)
-        .build()
+        .identer(hentBeregningerFor.map { it.personidentBarn })
+        .buildBulk()
+
+    private fun KanoniskPersonidentitet.identverdier(): List<String> = alle.map { it.verdi }
 
     /**
      * Samme periode kan finnes på flere identer for barnet, for eksempel når BBM har lagret beregningen for søknaden på nytt
@@ -74,19 +77,21 @@ class BBMService(
     }
 
     fun hentSisteBidragOgSamvær(request: BidragBeregningRequestDto): BidragBeregningResponsDto {
+        val identiteter = request.identiteterBarn()
         val beregninger =
             request.hentBeregningerFor.mapNotNull {
                 val datoSøknad = it.finnDatoSøknad()
 
                 val søknadstyper = it.stønadstype.konverterTilBisyskode()
+                val identer = identiteter.getValue(it.personidentBarn).identverdier()
                 val samvær =
                     samværRepository
-                        .finnSisteSamvær(it.saksnummer, alleIdenter(it.personidentBarn), datoSøknad, søknadstyper)
+                        .finnSisteSamvær(it.saksnummer, identer, datoSøknad, søknadstyper)
                 val periodeBidrag =
                     periodeBidragRepository
                         .finnSisteBidragPeriode(
                             it.saksnummer,
-                            alleIdenter(it.personidentBarn),
+                            identer,
                             datoSøknad,
                             søknadstyper,
                         )
@@ -146,13 +151,14 @@ class BBMService(
 
     fun hentAlleBeregningerOgSamværForVedtak(request: BidragBeregningRequestDto): BidragBeregningResponsDto {
         val bidragBeregningListe = mutableListOf<BidragBeregningResponsDto.BidragBeregning>()
+        val identiteter = request.identiteterBarn()
 
         request.hentBeregningerFor.map {
             val datoSøknad = it.finnDatoSøknad()
 
             val søknadstyper = it.stønadstype.konverterTilBisyskode()
-            val identitet = identitet(it.personidentBarn)
-            val identer = identitet.alle.map { ident -> ident.verdi }
+            val identitet = identiteter.getValue(it.personidentBarn)
+            val identer = identitet.identverdier()
 
             // Samvær på gjeldende ident først, slik at det velges når samme periode finnes på flere identer.
             val samværsklasseListe =
