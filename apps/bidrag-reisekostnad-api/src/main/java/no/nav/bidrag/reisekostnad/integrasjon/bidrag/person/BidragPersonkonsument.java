@@ -88,9 +88,9 @@ public class BidragPersonkonsument {
           });
       var personidenter = respons.getBody();
       if (personidenter == null || personidenter.isEmpty()) {
-        // bidrag-person svarer 204 når PDL ikke kjenner identen.
+        // bidrag-person svarer 204 når PDL ikke kjenner identen. Statusen sendes videre til klienten, så den må være en feilstatus.
         SIKKER_LOGG.warn("Fant ingen identer i bidrag-person for personident {}", sanitizeForLog(personident));
-        throw new Persondatafeil(PDL_PERSON_IKKE_FUNNET, respons.getStatusCode());
+        throw new Persondatafeil(PDL_PERSON_IKKE_FUNNET, HttpStatus.NOT_FOUND);
       }
       var identer = new HashSet<String>();
       identer.add(personident);
