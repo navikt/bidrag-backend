@@ -30,6 +30,7 @@ import no.nav.bidrag.domene.enums.behandling.SøknadGruppeKombinasjon
 import no.nav.bidrag.domene.enums.behandling.SøknadsknytningStatus
 import no.nav.bidrag.domene.enums.rolle.SøktAvType
 import no.nav.bidrag.domene.ident.KanoniskPersonidentitet
+import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.transport.behandling.beregning.felles.FeilregistrerSøknadRequest
 import no.nav.bidrag.transport.behandling.beregning.felles.FeilregistrerSøknadsBarnRequest
 import no.nav.bidrag.transport.behandling.beregning.felles.HentBPsÅpneSøknaderResponse
@@ -243,6 +244,15 @@ class BisysService(
             }
         }
 
+        // Henter identene til alle barna i ett kall før første skriving, slik at kallet til bidrag-person ikke holder skrivelåser i DB2.
+        val identerBarn =
+            KanoniskPersonidentitet
+                .builder(identConsumer)
+                .identer(request.barnListe.map { Personident(it.personident) })
+                .buildBulk()
+                .mapKeys { (ident, _) -> ident.verdi }
+                .mapValues { (_, identitet) -> identitet.alle.map { it.verdi } }
+
         // Oppretter først blankett som alle søknader skal knyttes til
         val blankett =
             try {
@@ -269,6 +279,7 @@ class BisysService(
                     behandleBidrag(
                         opprettSøknad = request,
                         blankettid = blankett.blankettid!!,
+                        identerBarn = identerBarn,
                     )
                 }
 
@@ -276,6 +287,7 @@ class BisysService(
                     behandleBidrag18År(
                         opprettSøknad = request,
                         blankettid = blankett.blankettid!!,
+                        identerBarn = identerBarn,
                     )
                 }
 
@@ -283,6 +295,7 @@ class BisysService(
                     behandleOppfostringsbidrag(
                         opprettSøknad = request,
                         blankettid = blankett.blankettid!!,
+                        identerBarn = identerBarn,
                     )
                 }
 
@@ -291,6 +304,7 @@ class BisysService(
                         behandleRevurderingForskudd(
                             opprettSøknad = request,
                             blankettid = blankett.blankettid!!,
+                            identerBarn = identerBarn,
                         )
                     } else {
                         throw HttpClientErrorException(
@@ -350,6 +364,7 @@ class BisysService(
     private fun behandleBidrag(
         opprettSøknad: OpprettSøknadRequest,
         blankettid: Long,
+        identerBarn: Map<String, List<String>>,
     ): Long {
         val søknadBidrag =
             opprettOgLagreSøknad(
@@ -367,7 +382,7 @@ class BisysService(
 
         opprettSøknad.barnListe.forEach { barn ->
             try {
-                val rolleid = rolleRepository.finnBaRmISak(opprettSøknad.saksnummer, alleIdenter(barn.personident)).first().rolleid
+                val rolleid = rolleRepository.finnBaRmISak(opprettSøknad.saksnummer, identerBarn.getValue(barn.personident)).first().rolleid
                 søknadslinjeRepository
                     .save(
                         Søknadslinje(
@@ -405,7 +420,7 @@ class BisysService(
 
             opprettSøknad.barnListe.forEach { barn ->
                 try {
-                    val rolleid = rolleRepository.finnBaRmISak(opprettSøknad.saksnummer, alleIdenter(barn.personident)).first().rolleid
+                    val rolleid = rolleRepository.finnBaRmISak(opprettSøknad.saksnummer, identerBarn.getValue(barn.personident)).first().rolleid
                     søknadslinjeRepository
                         .save(
                             Søknadslinje(
@@ -431,6 +446,7 @@ class BisysService(
     private fun behandleBidrag18År(
         opprettSøknad: OpprettSøknadRequest,
         blankettid: Long,
+        identerBarn: Map<String, List<String>>,
     ): Long {
         val søknadBidrag =
             opprettOgLagreSøknad(
@@ -447,7 +463,7 @@ class BisysService(
 
         opprettSøknad.barnListe.forEach { barn ->
             try {
-                val rolleid = rolleRepository.finnBaRmISak(opprettSøknad.saksnummer, alleIdenter(barn.personident)).first().rolleid
+                val rolleid = rolleRepository.finnBaRmISak(opprettSøknad.saksnummer, identerBarn.getValue(barn.personident)).first().rolleid
                 søknadslinjeRepository
                     .save(
                         Søknadslinje(
@@ -485,7 +501,7 @@ class BisysService(
 
             opprettSøknad.barnListe.forEach { barn ->
                 try {
-                    val rolleid = rolleRepository.finnBaRmISak(opprettSøknad.saksnummer, alleIdenter(barn.personident)).first().rolleid
+                    val rolleid = rolleRepository.finnBaRmISak(opprettSøknad.saksnummer, identerBarn.getValue(barn.personident)).first().rolleid
                     søknadslinjeRepository
                         .save(
                             Søknadslinje(
@@ -511,6 +527,7 @@ class BisysService(
     private fun behandleRevurderingForskudd(
         opprettSøknad: OpprettSøknadRequest,
         blankettid: Long,
+        identerBarn: Map<String, List<String>>,
     ): Long {
         val søknadForskudd =
             opprettOgLagreSøknad(
@@ -520,7 +537,7 @@ class BisysService(
 
         opprettSøknad.barnListe.forEach { barn ->
             try {
-                val rolleid = rolleRepository.finnBaRmISak(opprettSøknad.saksnummer, alleIdenter(barn.personident)).first().rolleid
+                val rolleid = rolleRepository.finnBaRmISak(opprettSøknad.saksnummer, identerBarn.getValue(barn.personident)).first().rolleid
                 søknadslinjeRepository
                     .save(
                         Søknadslinje(
@@ -548,6 +565,7 @@ class BisysService(
     private fun behandleOppfostringsbidrag(
         opprettSøknad: OpprettSøknadRequest,
         blankettid: Long,
+        identerBarn: Map<String, List<String>>,
     ): Long {
         val søknadBidrag =
             opprettOgLagreSøknad(
@@ -557,7 +575,7 @@ class BisysService(
 
         opprettSøknad.barnListe.forEach { barn ->
             try {
-                val rolleid = rolleRepository.finnBaRmISak(opprettSøknad.saksnummer, alleIdenter(barn.personident)).first().rolleid
+                val rolleid = rolleRepository.finnBaRmISak(opprettSøknad.saksnummer, identerBarn.getValue(barn.personident)).first().rolleid
                 søknadslinjeRepository
                     .save(
                         Søknadslinje(
@@ -599,7 +617,7 @@ class BisysService(
 
             opprettSøknad.barnListe.forEach { barn ->
                 try {
-                    val rolleid = rolleRepository.finnBaRmISak(opprettSøknad.saksnummer, alleIdenter(barn.personident)).first().rolleid
+                    val rolleid = rolleRepository.finnBaRmISak(opprettSøknad.saksnummer, identerBarn.getValue(barn.personident)).first().rolleid
                     søknadslinjeRepository
                         .save(
                             Søknadslinje(

@@ -440,6 +440,34 @@ class BisysServiceTest(
     }
 
     @Test
+    fun `henter identene til barna i ett kall ved opprettelse av søknad med innkreving`() {
+        testdataManager.lagreKodeSøknadsstatus(listOf(opprettKodeSøknadStatus(kode = "UB", lukketStatus = "0")))
+        testdataManager.lagreRoller(
+            listOf(
+                opprettRolle(saksnummer = SAKSNUMMER_1, fnr = PERSONIDENT_BP_1, rolletype = "BP"),
+                opprettRolle(saksnummer = SAKSNUMMER_1, fnr = PERSONIDENT_BM_1, rolletype = "BM"),
+                opprettRolle(saksnummer = SAKSNUMMER_1, fnr = PERSONIDENT_BARN_1, rolletype = "BA"),
+                opprettRolle(saksnummer = SAKSNUMMER_1, fnr = PERSONIDENT_BARN_2, rolletype = "BA"),
+            ),
+        )
+
+        bisysService.opprettSøknader(
+            OpprettSøknadRequest(
+                saksnummer = SAKSNUMMER_1,
+                behandlingsid = 1L,
+                behandlerenhet = "enhet1",
+                behandlingstema = Behandlingstema.BIDRAG,
+                søknadFomDato = LocalDate.now(),
+                innkreving = true,
+                barnListe = listOf(Barn(personident = PERSONIDENT_BARN_1), Barn(personident = PERSONIDENT_BARN_2)),
+                behandlingstype = null,
+            ),
+        )
+
+        Mockito.verify(identConsumer, Mockito.times(1)).hentPersonidenterBulk(setOf(PERSONIDENT_BARN_1, PERSONIDENT_BARN_2))
+    }
+
+    @Test
     fun `kaster feil for ugyldig stønadstype`() {
         val request =
             OpprettSøknadRequest(
