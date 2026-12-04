@@ -22,6 +22,8 @@ import no.nav.bidrag.behandling.transformers.vedtak.erOpphørEllerInnkreving
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregnTilDato
 import no.nav.bidrag.behandling.transformers.vedtak.stønadstype
 import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.IdentIkkeKjentIPdlException
+import no.nav.bidrag.commons.util.KanoniskPersonidentitetException
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.behandling.tilStønadstype
 import no.nav.bidrag.domene.enums.vedtak.Innkrevingstype
@@ -61,6 +63,12 @@ class VedtakHendelseListener(
         val vedtak = parseVedtakHendelse(melding)
         try {
             vedtak.oppdaterÅpenFFBehandlingHvisOpphørEllerInnkreving()
+        } catch (e: KanoniskPersonidentitetException) {
+            // Uten identene til BP kan åpne FF-behandlinger lagret på en tidligere ident bli oversett.
+            // Feiler bidrag-person, kastes feilen videre slik at Kafka prøver meldingen på nytt.
+            // Kjenner ikke PDL identen, hjelper ikke et nytt forsøk, og feilen logges som før.
+            if (e !is IdentIkkeKjentIPdlException) throw e
+            secureLogger.error(e) { "Det skjedde en feil ved behandling ${vedtak.behandlingId} for vedtaksid ${vedtak.id}" }
         } catch (e: Exception) {
             secureLogger.error(e) { "Det skjedde en feil ved behandling ${vedtak.behandlingId} for vedtaksid ${vedtak.id}" }
         }
