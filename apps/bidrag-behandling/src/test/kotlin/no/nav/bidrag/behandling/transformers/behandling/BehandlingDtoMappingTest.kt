@@ -14,13 +14,21 @@ import no.nav.bidrag.behandling.database.datamodell.Notat
 import no.nav.bidrag.behandling.database.datamodell.Utgiftspost
 import no.nav.bidrag.behandling.database.datamodell.konvertereData
 import no.nav.bidrag.behandling.dto.v1.grunnlag.BpsBarnUtenLøpendeBidragDto
+import no.nav.bidrag.behandling.dto.v2.behandling.DatoperiodeDto
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
+import no.nav.bidrag.behandling.dto.v2.behandling.PersoninfoDto
+import no.nav.bidrag.behandling.dto.v2.privatavtale.PrivatAvtaleAndreBarnDetaljerDtoV2
+import no.nav.bidrag.behandling.dto.v2.privatavtale.PrivatAvtaleAndreBarnDtoV2
+import no.nav.bidrag.behandling.dto.v2.privatavtale.PrivatAvtaleBarnDtoV2
+import no.nav.bidrag.behandling.dto.v2.privatavtale.PrivatAvtaleDtoV3
+import no.nav.bidrag.behandling.dto.v2.privatavtale.PrivatAvtalePeriodeDto
 import no.nav.bidrag.behandling.service.BarnebidragGrunnlagInnhenting
 import no.nav.bidrag.behandling.service.BehandlingService
 import no.nav.bidrag.behandling.service.BeregningEvnevurderingService
 import no.nav.bidrag.behandling.service.PersonService
 import no.nav.bidrag.behandling.service.TilgangskontrollService
 import no.nav.bidrag.behandling.service.ValiderBehandlingService
+import no.nav.bidrag.behandling.service.tilNotatPrivatAvtaler
 import no.nav.bidrag.behandling.transformers.Dtomapper
 import no.nav.bidrag.behandling.transformers.beregning.ValiderBeregning
 import no.nav.bidrag.behandling.transformers.boforhold.tilBoforholdVoksneRequest
@@ -42,9 +50,11 @@ import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.person.Bostatuskode
 import no.nav.bidrag.domene.enums.person.Familierelasjon
+import no.nav.bidrag.domene.enums.privatavtale.PrivatAvtaleType
 import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.sak.Bidragssakstatus
 import no.nav.bidrag.domene.enums.sak.Sakskategori
+import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.særbidrag.Særbidragskategori
 import no.nav.bidrag.domene.enums.særbidrag.Utgiftstype
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
@@ -168,6 +178,87 @@ class BehandlingDtoMappingTest {
         assertSoftly(resultat.andreBarn!!.barn.single()) {
             this.saksnummer shouldBe forventetSaksnummer
             erSakskategoriUtland shouldBe forventetUtland
+        }
+    }
+
+    @Test
+    fun `skal mappe privat avtale for andre barn med utland og valuta til notat`() {
+        // Given
+        val behandling =
+            oppretteTestbehandling(
+                inkludereBp = true,
+                inkludereBoforhold = false,
+                inkludereSivilstand = false,
+            )
+        val annetBarn =
+            PersoninfoDto(
+                navn = "Barn i utlandet",
+                fødselsdato = LocalDate.of(2015, 1, 1),
+                medIBehandlingen = false,
+                erRevurderingsbarn = false,
+            )
+        val privatAvtale =
+            PrivatAvtaleBarnDtoV2(
+                id = 1,
+                avtaleDato = LocalDate.of(2024, 1, 1),
+                avtaleType = PrivatAvtaleType.PRIVAT_AVTALE,
+                gjelderUtland = true,
+                valideringsfeil = null,
+                perioder =
+                listOf(
+                    PrivatAvtalePeriodeDto(
+                        periode =
+                        DatoperiodeDto(
+                            LocalDate.of(2024, 1, 1),
+                            null,
+                        ),
+                        beløp = BigDecimal("1250"),
+                        valutakode = Valutakode.EUR,
+                    ),
+                ),
+                manuelleVedtakUtenInnkreving = null,
+            )
+        val privatAvtaleDto =
+            PrivatAvtaleDtoV3(
+                andreBarn =
+                PrivatAvtaleAndreBarnDetaljerDtoV2(
+                    begrunnelse = "Begrunnelse for andre barn",
+                    barn =
+                    listOf(
+                        PrivatAvtaleAndreBarnDtoV2(
+                            gjelderBarn = annetBarn,
+                            privatAvtale = privatAvtale,
+                            saksnummer = "2222222",
+                        ),
+                        PrivatAvtaleAndreBarnDtoV2(
+                            gjelderBarn = annetBarn,
+                            privatAvtale = privatAvtale,
+                            saksnummer = "2222222",
+                        ),
+                        PrivatAvtaleAndreBarnDtoV2(
+                            gjelderBarn = annetBarn.copy(navn = "Barn i annen sak"),
+                            privatAvtale = privatAvtale,
+                            saksnummer = "1111111",
+                        ),
+                    ),
+                ),
+            )
+
+        // When
+        val resultat =
+            privatAvtaleDto.tilNotatPrivatAvtaler(
+                behandling = behandling,
+                saksnummer = "2222222",
+                søknadsbarnIdForNotat = emptySet(),
+            )
+
+        // Then
+        assertSoftly(resultat.single()) {
+            gjelderBarn.navn shouldBe "Barn i utlandet"
+            gjelderBarn.rolle shouldBe null
+            utlandsbidrag shouldBe true
+            begrunnelse?.innhold shouldBe "Begrunnelse for andre barn"
+            perioder.single().valutakode shouldBe Valutakode.EUR
         }
     }
 
