@@ -6,7 +6,6 @@ import io.micrometer.core.annotation.Timed
 import no.nav.bidrag.beregn.barnebidrag.service.external.BeregningBBMConsumer
 import no.nav.bidrag.beregn.barnebidrag.service.external.BeregningPersonConsumer
 import no.nav.bidrag.beregn.barnebidrag.service.external.VedtakService
-import no.nav.bidrag.beregn.core.util.justerVedtakstidspunkt
 import no.nav.bidrag.beregn.core.util.justerVedtakstidspunktVedtak
 import no.nav.bidrag.beregn.vedtak.Vedtaksfiltrering
 import no.nav.bidrag.commons.util.secureLogger
@@ -82,185 +81,201 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
         bpIdent: Personident,
         beregningsperiode: ÅrMånedsperiode,
         request: BidragsberegningOrkestratorRequestV2,
-    ): List<LøpendeBidragMedBeregning> {
-        try {
-            // Søknadsbarn med full beregningsperiode beregnes i sin helhet i denne behandlingen,
-            // og skal derfor ikke inkluderes som løpende bidrag.
-            val søknadsbarnMedFullBeregningsperiode = request.beregningBarn
-                .filter { it.beregningsperiode.fom == beregningsperiode.fom }
-                .mapNotNull { beregningBarn ->
-                    request.grunnlagsliste
-                        .find {
-                            it.type == Grunnlagstype.PERSON_SØKNADSBARN &&
-                                it.referanse == beregningBarn.søknadsbarnreferanse
-                        }
-                        ?.innholdTilObjekt<Person>()
-                        ?.ident
-                        ?.let {
-                            PersonStønad(
-                                ident = it.verdi,
-                                stønadstype = beregningBarn.stønadstype,
-                            )
-                        }
-                }
-
-            // Henter løpende bidrag for BP i beregningsperioden og ekskluderer søknadsbarn med full beregningsperiode.
-            // Sammenligner både ident og stønadstype for å skille f.eks. ordinært barnebidrag og 18-årsbidrag.
-            val løpendeBidragIPerioden = vedtakService.hentAlleStønaderForBidragspliktig(
-                LøpendeBidragPeriodeRequest(bpIdent, beregningsperiode),
-            ).filtrerForPeriode(beregningsperiode)
-                .filterNot {
-                    PersonStønad(ident = it.kravhaver.verdi, stønadstype = it.type) in søknadsbarnMedFullBeregningsperiode
-                }
-
-            secureLogger.info {
-                "Hentet løpende bidrag i perioden: ${løpendeBidragIPerioden.joinToString { it.toString() }} " +
-                    "for BP: ${bpIdent.verdi}"
-            }
-
-            if (løpendeBidragIPerioden.isEmpty()) {
-                secureLogger.info { "Ingen løpende bidrag funnet i perioden for BP: ${bpIdent.verdi}. Returnerer tomt resultat." }
-                return emptyList()
-            }
-
-            // Henter alle manuelle vedtak for BP (uavhengig av beregningsperiode) for stønadene som løper i perioden.
-            // Hele historikken trengs slik at automatiske justeringsvedtak kan finne et eldre grunnlagsvedtak før perioden.
-            val alleManuelleVedtakForLøpendeBidrag = vedtakService.finnAlleManuelleVedtakForBp(
-                HentManuelleVedtakRequest(
-                    skyldner = bpIdent,
-                ),
-            ).filter { vedtak ->
-                løpendeBidragIPerioden.any {
-                    it.sak == vedtak.stønadsendring.sak &&
-                        it.type == vedtak.stønadsendring.type &&
-                        it.kravhaver == vedtak.stønadsendring.kravhaver
-                }
-            }
-
-            secureLogger.info {
-                "Hentede manuelle vedtak filtrert mot løpende bidrag: ${
-                    alleManuelleVedtakForLøpendeBidrag.joinToString {
-                        it.toString()
-                    }
-                } for BP: ${bpIdent.verdi}"
-            }
-
-            val manuelleVedtakOppslag = alleManuelleVedtakForLøpendeBidrag.tilOppslag(bpIdent)
-
-            // Begrenser manuelle vedtak til de som dekker beregningsperioden, slik at vi ikke henter beregninger for gamle vedtak unødvendig.
-            val manuelleVedtakIBeregningsperioden =
-                manuelleVedtakOppslag.perStønad.filtrerVedtakMotBeregningsperiode(beregningsperiode)
-
-            val periodevedtak = løpendeBidragIPerioden.periodevedtak(bpIdent)
-
-            // Perioder som peker på vedtak utenfor listen av manuelle vedtak (f.eks. automatiske justeringsvedtak eller
-            // innkrevingsvedtak med RESULTAT_FRA_VEDTAK). Finner enten egen/referert beregning på vedtaket eller nærmeste
-            // tidligere manuelle grunnlagsvedtak som overlapper den løpende perioden.
-            val beregningsgrunnlagForAutomatiskeVedtak = finnBeregningsgrunnlagForAutomatiskeVedtak(
-                bpIdent = bpIdent,
-                periodevedtak = periodevedtak,
-                manuelleVedtakOppslag = manuelleVedtakOppslag,
-            )
-
-            // Beholder også manuelle vedtak som eksplisitt refereres av overlevende løpende perioder, selv om
-            // datofilteret over stoppet ved et nyere tidsavgrenset vedtak (f.eks. når beløpshistorikk beholder
-            // opprinnelig vedtaksid for resten av perioden).
-            val referertePeriodevedtak = periodevedtak.mapTo(mutableSetOf()) { it.beregningsreferanse }
-            val manuelleVedtakReferertAvLøpendePerioder = alleManuelleVedtakForLøpendeBidrag
-                .filter { it.tilBeregningsreferanse(bpIdent) in referertePeriodevedtak }
-
-            // Slår sammen manuelle vedtak i beregningsperioden, manuelt refererte periodevedtak og grunnlagsvedtakene for automatiske vedtak.
-            val manuelleVedtakSomSkalHentes = (
-                manuelleVedtakIBeregningsperioden +
-                    manuelleVedtakReferertAvLøpendePerioder +
-                    beregningsgrunnlagForAutomatiskeVedtak.grunnlagsvedtakPerAutomatiskPeriode.values
-                ).distinctBy { it.tilBeregningsreferanse(bpIdent) }
-
-            val beregningerPerPeriodevedtak =
-                manuelleVedtakSomSkalHentes.hentBeregningerPerVedtak(bpIdent, manuelleVedtakOppslag) +
-                    beregningsgrunnlagForAutomatiskeVedtak.direkteBeregningerPerPeriodevedtak
-            secureLogger.info { "Hentede beregningsdata i manuelle vedtak: $beregningerPerPeriodevedtak" }
-
-            // Kartlegger automatiske periodevedtak per løpende periode til referansen for sitt grunnlagsvedtak ved oppslag av beregningsdata.
-            val grunnlagsvedtakPerAutomatiskPeriode =
-                beregningsgrunnlagForAutomatiskeVedtak.grunnlagsvedtakPerAutomatiskPeriode.mapValues { (_, grunnlagsvedtak) ->
-                    grunnlagsvedtak.tilBeregningsreferanse(bpIdent)
-                }
-
-            return løpendeBidragIPerioden.medBeregning(
-                bpIdent = bpIdent,
-                beregningerPerPeriodevedtak = beregningerPerPeriodevedtak,
-                grunnlagsvedtakPerAutomatiskPeriode = grunnlagsvedtakPerAutomatiskPeriode,
-            )
-        } catch (e: Exception) {
-            log.error(e) { "Det skjedde en feil ved opprettelse av grunnlag for løpende bidrag for BP evnevurdering: ${e.message}" }
-            throw e
+    ): List<LøpendeBidragMedBeregning> = try {
+        val løpendeBidrag = hentLøpendeBidragSomIkkeBeregnesIBehandlingen(bpIdent, beregningsperiode, request)
+        if (løpendeBidrag.isEmpty()) {
+            emptyList()
+        } else {
+            val manuelleVedtakForLøpendeBidrag = hentManuelleVedtakForLøpendeBidrag(bpIdent, løpendeBidrag)
+            val beregninger = hentBeregningerForLøpendeBidrag(bpIdent, beregningsperiode, løpendeBidrag, manuelleVedtakForLøpendeBidrag)
+            løpendeBidrag.medBeregning(bpIdent, beregninger)
         }
+    } catch (e: Exception) {
+        log.error(e) { "Det skjedde en feil ved opprettelse av grunnlag for løpende bidrag for BP evnevurdering: ${e.message}" }
+        throw e
     }
 
-    private fun finnBeregningsgrunnlagForAutomatiskeVedtak(
+    // Henter løpende bidrag for BP i beregningsperioden og ekskluderer søknadsbarn med full beregningsperiode.
+    // Sammenligner både ident og stønadstype for å skille f.eks. ordinært barnebidrag og 18-årsbidrag.
+    private fun hentLøpendeBidragSomIkkeBeregnesIBehandlingen(
+        bpIdent: Personident,
+        beregningsperiode: ÅrMånedsperiode,
+        request: BidragsberegningOrkestratorRequestV2,
+    ): List<LøpendeBidrag> {
+        val søknadsbarnMedFullBeregningsperiode = request.søknadsbarnMedFullBeregningsperiode(beregningsperiode)
+        val løpendeBidrag = vedtakService.hentAlleStønaderForBidragspliktig(
+            LøpendeBidragPeriodeRequest(bpIdent, beregningsperiode),
+        ).filtrerForPeriode(beregningsperiode)
+            .filterNot { PersonStønad(ident = it.kravhaver.verdi, stønadstype = it.type) in søknadsbarnMedFullBeregningsperiode }
+
+        secureLogger.info { "Hentet løpende bidrag i perioden: ${løpendeBidrag.joinToString()} for BP: ${bpIdent.verdi}" }
+        if (løpendeBidrag.isEmpty()) {
+            secureLogger.info { "Ingen løpende bidrag funnet i perioden for BP: ${bpIdent.verdi}. Returnerer tomt resultat." }
+        }
+        return løpendeBidrag
+    }
+
+    // Henter alle manuelle vedtak for BP (uavhengig av beregningsperiode) for stønadene som løper i perioden.
+    // Hele historikken trengs slik at automatiske justeringsvedtak kan finne et eldre grunnlagsvedtak før perioden.
+    private fun hentManuelleVedtakForLøpendeBidrag(
+        bpIdent: Personident,
+        løpendeBidrag: List<LøpendeBidrag>,
+    ): List<VedtakForStønad> {
+        val løpendeStønader = løpendeBidrag.mapTo(mutableSetOf()) { it.tilStønadsid(bpIdent) }
+        return vedtakService.finnAlleManuelleVedtakForBp(HentManuelleVedtakRequest(skyldner = bpIdent))
+            .filter { it.tilStønadsid(bpIdent) in løpendeStønader }
+            .also {
+                secureLogger.info { "Hentede manuelle vedtak filtrert mot løpende bidrag: ${it.joinToString()} for BP: ${bpIdent.verdi}" }
+            }
+    }
+
+    private fun hentBeregningerForLøpendeBidrag(
+        bpIdent: Personident,
+        beregningsperiode: ÅrMånedsperiode,
+        løpendeBidrag: List<LøpendeBidrag>,
+        manuelleVedtakForLøpendeBidrag: List<VedtakForStønad>,
+    ): BeregningerForLøpendeBidrag {
+        val manuelleVedtakOppslag = manuelleVedtakForLøpendeBidrag.tilOppslag(bpIdent)
+        // Finn vedtaksid og stønadsid per periode for løpende bidrag
+        val periodevedtakForLøpendePerioder = løpendeBidrag.tilVedtaksidPerPeriode(bpIdent)
+        val beregningsgrunnlagUtenforManuelleVedtak = finnBeregningsgrunnlagForPeriodevedtakUtenforManuelleVedtak(
+            bpIdent = bpIdent,
+            periodevedtak = periodevedtakForLøpendePerioder,
+            manuelleVedtakOppslag = manuelleVedtakOppslag,
+        )
+        val manuelleVedtakSomSkalHentes = manuelleVedtakSomSkalHentes(
+            manuelleVedtakOppslag = manuelleVedtakOppslag,
+            beregningsperiode = beregningsperiode,
+            periodevedtak = periodevedtakForLøpendePerioder,
+            beregningsgrunnlagUtenforManuelleVedtak = beregningsgrunnlagUtenforManuelleVedtak,
+            bpIdent = bpIdent,
+        )
+
+        // Nøklene fra manuelle vedtak og direkte beregninger på periodevedtak utenfor manuelle vedtak er disjunkte, så + overskriver ingenting.
+        val beregningerPerVedtak =
+            manuelleVedtakSomSkalHentes.hentBeregningerPerVedtak(bpIdent, manuelleVedtakOppslag) +
+                beregningsgrunnlagUtenforManuelleVedtak.direkteBeregningerPerPeriodevedtak
+        secureLogger.info { "Hentede beregningsdata i manuelle vedtak: $beregningerPerVedtak" }
+
+        return BeregningerForLøpendeBidrag(
+            beregningerPerVedtak = beregningerPerVedtak,
+            grunnlagsvedtakNøkkelPerAutomatiskPeriode =
+            beregningsgrunnlagUtenforManuelleVedtak.grunnlagForAutomatiskeVedtakPeriode.mapValues { (_, grunnlagsvedtak) ->
+                grunnlagsvedtak.tilVedtakForStønadNøkkel(bpIdent)
+            },
+        )
+    }
+
+    // Tre grunner til å hente beregning for et manuelt vedtak:
+    // 1) det dekker beregningsperioden,
+    // 2) en løpende periode peker direkte på det (selv om datofilteret stoppet ved et nyere tidsavgrenset vedtak),
+    // 3) det er grunnlagsvedtak for et automatisk justeringsvedtak.
+    private fun manuelleVedtakSomSkalHentes(
+        manuelleVedtakOppslag: ManuelleVedtakOppslag,
+        beregningsperiode: ÅrMånedsperiode,
+        periodevedtak: List<PeriodevedtakReferanse>,
+        beregningsgrunnlagUtenforManuelleVedtak: BeregningsgrunnlagForPeriodevedtakUtenforManuelleVedtak,
+        bpIdent: Personident,
+    ): List<VedtakForStønad> = buildList {
+        addAll(manuelleVedtakOppslag.vedtakPerStønadNyesteFørst.filtrerVedtakMotBeregningsperiode(beregningsperiode))
+        addAll(periodevedtak.mapNotNull { manuelleVedtakOppslag.vedtakPerNøkkel[it.vedtakNøkkel] })
+        addAll(beregningsgrunnlagUtenforManuelleVedtak.grunnlagForAutomatiskeVedtakPeriode.values)
+    }.distinctBy { it.tilVedtakForStønadNøkkel(bpIdent) }
+
+    // Perioder som peker på vedtak utenfor listen av manuelle vedtak (f.eks. automatiske justeringsvedtak eller
+    // innkrevingsvedtak med RESULTAT_FRA_VEDTAK). Finner enten egen/referert beregning på vedtaket eller nærmeste
+    // tidligere manuelle grunnlagsvedtak som overlapper den løpende perioden.
+    private fun finnBeregningsgrunnlagForPeriodevedtakUtenforManuelleVedtak(
         bpIdent: Personident,
         periodevedtak: List<PeriodevedtakReferanse>,
         manuelleVedtakOppslag: ManuelleVedtakOppslag,
-    ): BeregningsgrunnlagForAutomatiskeVedtak {
-        val ukjentePeriodevedtakPerVedtaksid = periodevedtak
-            .filterNot { it.beregningsreferanse in manuelleVedtakOppslag.perReferanse }
-            .groupBy { it.beregningsreferanse.vedtaksid }
+    ): BeregningsgrunnlagForPeriodevedtakUtenforManuelleVedtak {
+        val periodevedtakUtenforManuelleVedtakPerVedtaksid = periodevedtak
+            .filterNot { it.vedtakNøkkel in manuelleVedtakOppslag.vedtakPerNøkkel }
+            .groupBy { it.vedtakNøkkel.vedtaksid }
 
-        if (ukjentePeriodevedtakPerVedtaksid.isEmpty()) {
-            return BeregningsgrunnlagForAutomatiskeVedtak(emptyMap(), emptyMap())
+        if (periodevedtakUtenforManuelleVedtakPerVedtaksid.isEmpty()) {
+            return BeregningsgrunnlagForPeriodevedtakUtenforManuelleVedtak(emptyMap(), emptyMap())
         }
 
-        val direkteBeregningerPerPeriodevedtak = mutableMapOf<Beregningsreferanse, List<BidragBeregningResponsDto.BidragBeregning>>()
-        val grunnlagsvedtakPerAutomatiskPeriode = mutableMapOf<PeriodevedtakReferanse, VedtakForStønad>()
+        val direkteBeregningerPerPeriodevedtak = mutableMapOf<VedtakForStønadNøkkel, List<BidragBeregningResponsDto.BidragBeregning>>()
+        val grunnlagForAutomatiskeVedtakPeriode = mutableMapOf<PeriodevedtakReferanse, VedtakForStønad>()
 
-        ukjentePeriodevedtakPerVedtaksid.forEach { (vedtaksid, periodevedtakListe) ->
+        for ((vedtaksid, periodevedtakForVedtaksid) in periodevedtakUtenforManuelleVedtakPerVedtaksid) {
             val vedtakDto = vedtakService.hentVedtak(vedtaksid)?.justerVedtakstidspunktVedtak()
             if (vedtakDto == null) {
                 log.warn { "Fant ikke vedtak $vedtaksid i bidrag-vedtak. Løpende perioder for vedtaket får ikke beregning" }
-                return@forEach
+                continue
             }
-            val erAutomatiskJusteringsvedtak = vedtakDto.erAutomatiskJusteringsvedtak()
 
-            periodevedtakListe.groupBy { it.beregningsreferanse }.forEach { (beregningsreferanse, perioderForVedtak) ->
-                if (!erAutomatiskJusteringsvedtak || vedtakDto.type == Vedtakstype.ALDERSJUSTERING) {
-                    val egneBeregninger = ekstraherBeregningerFraVedtakDto(
-                        vedtakDto = vedtakDto,
-                        sak = beregningsreferanse.stønadsid.sak,
-                        stønadstype = beregningsreferanse.stønadsid.type,
-                        kravhaver = beregningsreferanse.stønadsid.kravhaver,
-                        bpIdent = bpIdent,
-                        manuelleVedtakOppslag = manuelleVedtakOppslag,
-                    ).sortedByDescending { it.periode?.fom }
-
-                    if (egneBeregninger.isNotEmpty()) {
-                        direkteBeregningerPerPeriodevedtak[beregningsreferanse] = egneBeregninger
-                        return@forEach
+            for ((vedtakNøkkel, periodevedtakForNøkkel) in periodevedtakForVedtaksid.groupBy { it.vedtakNøkkel }) {
+                when {
+                    vedtakDto.type == Vedtakstype.ALDERSJUSTERING -> {
+                        val egneBeregninger = hentBeregningerIVedtak(vedtakDto, vedtakNøkkel.stønadsid, bpIdent, manuelleVedtakOppslag)
+                        if (egneBeregninger.isNotEmpty()) {
+                            direkteBeregningerPerPeriodevedtak[vedtakNøkkel] = egneBeregninger
+                        } else {
+                            grunnlagForAutomatiskeVedtakPeriode += finnGrunnlagsvedtakPerPeriode(
+                                vedtakDto,
+                                vedtakNøkkel.stønadsid,
+                                periodevedtakForNøkkel,
+                                manuelleVedtakOppslag,
+                            )
+                        }
                     }
-                }
 
-                if (!erAutomatiskJusteringsvedtak) return@forEach
+                    vedtakDto.erAutomatiskJusteringsvedtak() -> {
+                        grunnlagForAutomatiskeVedtakPeriode += finnGrunnlagsvedtakPerPeriode(
+                            vedtakDto,
+                            vedtakNøkkel.stønadsid,
+                            periodevedtakForNøkkel,
+                            manuelleVedtakOppslag,
+                        )
+                    }
 
-                perioderForVedtak.forEach { periodevedtak ->
-                    val grunnlagsvedtak = finnTidligereManueltGrunnlagsvedtak(
-                        justeringsvedtak = vedtakDto,
-                        stønadsid = beregningsreferanse.stønadsid,
-                        periode = periodevedtak.periode,
-                        manuelleVedtakOppslag = manuelleVedtakOppslag,
-                    )
-
-                    if (grunnlagsvedtak != null) {
-                        grunnlagsvedtakPerAutomatiskPeriode[periodevedtak] = grunnlagsvedtak
+                    else -> {
+                        val beregningerIVedtak = hentBeregningerIVedtak(vedtakDto, vedtakNøkkel.stønadsid, bpIdent, manuelleVedtakOppslag)
+                        if (beregningerIVedtak.isNotEmpty()) {
+                            direkteBeregningerPerPeriodevedtak[vedtakNøkkel] = beregningerIVedtak
+                        }
                     }
                 }
             }
         }
 
-        return BeregningsgrunnlagForAutomatiskeVedtak(
+        return BeregningsgrunnlagForPeriodevedtakUtenforManuelleVedtak(
             direkteBeregningerPerPeriodevedtak = direkteBeregningerPerPeriodevedtak,
-            grunnlagsvedtakPerAutomatiskPeriode = grunnlagsvedtakPerAutomatiskPeriode,
+            grunnlagForAutomatiskeVedtakPeriode = grunnlagForAutomatiskeVedtakPeriode,
         )
     }
+
+    private fun hentBeregningerIVedtak(
+        vedtakDto: VedtakDto,
+        stønadsid: Stønadsid,
+        bpIdent: Personident,
+        manuelleVedtakOppslag: ManuelleVedtakOppslag,
+    ): List<BidragBeregningResponsDto.BidragBeregning> = ekstraherBeregningerFraVedtakDto(
+        vedtakDto = vedtakDto,
+        sak = stønadsid.sak,
+        stønadstype = stønadsid.type,
+        kravhaver = stønadsid.kravhaver,
+        bpIdent = bpIdent,
+        manuelleVedtakOppslag = manuelleVedtakOppslag,
+    ).sortedByDescending { it.periode?.fom }
+
+    private fun finnGrunnlagsvedtakPerPeriode(
+        justeringsvedtak: VedtakDto,
+        stønadsid: Stønadsid,
+        periodevedtakListe: List<PeriodevedtakReferanse>,
+        manuelleVedtakOppslag: ManuelleVedtakOppslag,
+    ): Map<PeriodevedtakReferanse, VedtakForStønad> = periodevedtakListe.mapNotNull { periodevedtak ->
+        finnTidligereManueltGrunnlagsvedtak(
+            justeringsvedtak = justeringsvedtak,
+            stønadsid = stønadsid,
+            periode = periodevedtak.periode,
+            manuelleVedtakOppslag = manuelleVedtakOppslag,
+        )?.let { grunnlagsvedtak -> periodevedtak to grunnlagsvedtak }
+    }.toMap()
 
     private fun finnTidligereManueltGrunnlagsvedtak(
         justeringsvedtak: VedtakDto,
@@ -269,7 +284,7 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
         manuelleVedtakOppslag: ManuelleVedtakOppslag,
     ): VedtakForStønad? {
         val justeringsvedtakTidspunkt = justeringsvedtak.vedtakstidspunkt ?: justeringsvedtak.opprettetTidspunkt
-        return manuelleVedtakOppslag.perStønad[stønadsid]
+        return manuelleVedtakOppslag.vedtakPerStønadNyesteFørst[stønadsid]
             .orEmpty()
             .firstOrNull { manueltVedtak ->
                 val erFørJusteringsvedtak =
@@ -286,12 +301,12 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
     private fun List<VedtakForStønad>.hentBeregningerPerVedtak(
         bpIdent: Personident,
         manuelleVedtakOppslag: ManuelleVedtakOppslag,
-    ): Map<Beregningsreferanse, List<BidragBeregningResponsDto.BidragBeregning>> {
+    ): Map<VedtakForStønadNøkkel, List<BidragBeregningResponsDto.BidragBeregning>> {
         val (vedtakFraBidragVedtak, vedtakFraBBM) = partition { it.skalHenteBeregningFraBidragVedtak() }
 
         val beregningerFraBidragVedtak = vedtakFraBidragVedtak.map { vedtak ->
             secureLogger.info { "Henter beregning fra bidrag-vedtak for VedtakForStønad: $vedtak" }
-            vedtak.tilBeregningsreferanse(bpIdent) to finnAlleBeregningerIBidragVedtak(
+            vedtak.tilVedtakForStønadNøkkel(bpIdent) to finnAlleBeregningerIBidragVedtak(
                 vedtakForStønad = vedtak,
                 bpIdent = bpIdent,
                 manuelleVedtakOppslag = manuelleVedtakOppslag,
@@ -302,14 +317,14 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
 
         return (beregningerFraBidragVedtak + beregningerFraBBM)
             .groupBy(keySelector = { it.first }, valueTransform = { it.second })
-            .mapValues { (_, beregningListe) -> beregningListe.flatten().sortedByDescending { it.periode?.fom } }
+            .mapValues { (_, beregningerPerKilde) -> beregningerPerKilde.flatten().sortedByDescending { it.periode?.fom } }
     }
 
     // Henter beregninger fra BBM basert på søknadens mottatt dato. Vedtak der siste vedtakshendelse for søknaden ikke er registrert
     // med beregning i BBM (FRA_BBM = 0) filtreres bort. Vedtak der søknad eller vedtakshendelse ikke finnes beholdes.
     private fun List<VedtakForStønad>.hentBeregningerFraBBM(
         bpIdent: Personident,
-    ): List<Pair<Beregningsreferanse, List<BidragBeregningResponsDto.BidragBeregning>>> {
+    ): List<Pair<VedtakForStønadNøkkel, List<BidragBeregningResponsDto.BidragBeregning>>> {
         val vedtakMedSøknadsid = mapNotNull { vedtak ->
             val søknadsid = vedtak.behandlingsreferanser.søknadsid
             if (søknadsid == null) {
@@ -319,7 +334,7 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
         }
         if (vedtakMedSøknadsid.isEmpty()) return emptyList()
 
-        val request = HentBeregningForSøknaderRequest(
+        val bbmForespørsel = HentBeregningForSøknaderRequest(
             vedtakMedSøknadsid.map { (vedtak, søknadsid) ->
                 HentBeregningForSøknad(
                     søknadsid = søknadsid,
@@ -329,19 +344,19 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
                 )
             },
         )
-        secureLogger.info { "Henter beregninger fra BBM: $request" }
-        val respons = bbmConsumer.hentBeregningForSøknader(request)
-        secureLogger.info { "Respons fra BBM: $respons" }
+        secureLogger.info { "Henter beregninger fra BBM: $bbmForespørsel" }
+        val bbmRespons = bbmConsumer.hentBeregningForSøknader(bbmForespørsel)
+        secureLogger.info { "Respons fra BBM: $bbmRespons" }
 
-        check(respons.søknadListe.size == vedtakMedSøknadsid.size) {
-            "Antall søknader i respons fra BBM (${respons.søknadListe.size}) samsvarer ikke med antall i forespørselen (${vedtakMedSøknadsid.size})"
+        check(bbmRespons.søknadListe.size == vedtakMedSøknadsid.size) {
+            "Antall søknader i respons fra BBM (${bbmRespons.søknadListe.size}) samsvarer ikke med antall i forespørselen (${vedtakMedSøknadsid.size})"
         }
 
         // BBM returnerer ett element per element i forespørselen i samme rekkefølge
-        return vedtakMedSøknadsid.zip(respons.søknadListe).mapNotNull { (vedtakOgSøknadsid, beregningForSøknad) ->
+        return vedtakMedSøknadsid.zip(bbmRespons.søknadListe).mapNotNull { (vedtakOgSøknadsid, beregningForSøknad) ->
             val vedtak = vedtakOgSøknadsid.first
             if (beregningForSøknad.skalBeholde(vedtak)) {
-                vedtak.tilBeregningsreferanse(bpIdent) to beregningForSøknad.beregningerForMottattDato(vedtak.vedtaksid)
+                vedtak.tilVedtakForStønadNøkkel(bpIdent) to beregningForSøknad.beregningerForMottattDato(vedtak.vedtaksid)
             } else {
                 null
             }
@@ -417,34 +432,34 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
         besøkteVedtaksider: Set<Int> = emptySet(),
     ): List<BidragBeregningResponsDto.BidragBeregning> {
         if (vedtakDto.vedtaksid in besøkteVedtaksider) return emptyList()
-        val bidragBeregningListe = mutableListOf<BidragBeregningResponsDto.BidragBeregning>()
+        val beregninger = mutableListOf<BidragBeregningResponsDto.BidragBeregning>()
 
-        val stønadsendringDto =
-            vedtakDto.stønadsendringListe.firstOrNull { stønadsendringDto ->
-                stønadsendringDto.type == stønadstype &&
-                    stønadsendringDto.sak == sak &&
-                    (skyldner == null || stønadsendringDto.skyldner == skyldner) &&
-                    stønadsendringDto.kravhaver == kravhaver
+        val stønadsendring =
+            vedtakDto.stønadsendringListe.firstOrNull { kandidat ->
+                kandidat.type == stønadstype &&
+                    kandidat.sak == sak &&
+                    (skyldner == null || kandidat.skyldner == skyldner) &&
+                    kandidat.kravhaver == kravhaver
             }
-        if (stønadsendringDto == null) {
+        if (stønadsendring == null) {
             secureLogger.warn { "Fant ikke stønadsendring for vedtak ${vedtakDto.vedtaksid} i bidrag-vedtak." }
             return emptyList()
         }
-        secureLogger.info { "Fant stønadsendring for vedtak ${vedtakDto.vedtaksid} i bidrag-vedtak: $stønadsendringDto" }
+        secureLogger.info { "Fant stønadsendring for vedtak ${vedtakDto.vedtaksid} i bidrag-vedtak: $stønadsendring" }
 
         val nesteBesøkteVedtaksider = besøkteVedtaksider + vedtakDto.vedtaksid
-        val hentedeKildevedtak = mutableMapOf<Int, VedtakDto?>()
-        val oppløsteKildevedtak = mutableMapOf<Pair<Int, ÅrMånedsperiode>, List<BidragBeregningResponsDto.BidragBeregning>>()
+        val kildevedtakCache = mutableMapOf<Int, VedtakDto?>()
+        val kildeberegningerPerVedtakOgPeriode = mutableMapOf<Pair<Int, ÅrMånedsperiode>, List<BidragBeregningResponsDto.BidragBeregning>>()
 
-        stønadsendringDto.periodeListe.forEach { periode ->
-            fun beregning(
+        stønadsendring.periodeListe.forEach { vedtaksperiode ->
+            fun lagBeregning(
                 beregnetBeløp: BigDecimal,
                 faktiskBeløp: BigDecimal,
                 stønadstype: Stønadstype,
                 samværsklasse: Samværsklasse?,
                 detaljer: DokumentmalSluttberegningBarnebidragDetaljer? = null,
             ) = BidragBeregningResponsDto.BidragBeregning(
-                periode = periode.periode,
+                periode = vedtaksperiode.periode,
                 saksnummer = sak.verdi,
                 personidentBarn = kravhaver,
                 datoSøknad = LocalDate.now(), // Brukes ikke
@@ -463,15 +478,15 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
             // Finner sluttberegning-grunnlaget. Hvis perioden kun refererer til et annet vedtak (RESULTAT_FRA_VEDTAK),
             // løses beregningen fra kildevedtaket (inkludert automatiske justeringsvedtak) og avgrenses til denne perioden.
             val sluttberegningGrunnlag =
-                vedtakDto.grunnlagListe.finnSluttberegningIReferanser(periode.grunnlagReferanseListe)
+                vedtakDto.grunnlagListe.finnSluttberegningIReferanser(vedtaksperiode.grunnlagReferanseListe)
             if (sluttberegningGrunnlag == null) {
                 val kildeVedtaksid =
-                    vedtakDto.grunnlagListe.finnResultatFraAnnenVedtak(periode.grunnlagReferanseListe)?.vedtaksid ?: return@forEach
-                val kildeBeregninger = oppløsteKildevedtak.getOrPut(kildeVedtaksid to periode.periode) {
-                    val kildeVedtak = hentedeKildevedtak.getOrPut(kildeVedtaksid) {
+                    vedtakDto.grunnlagListe.finnResultatFraAnnenVedtak(vedtaksperiode.grunnlagReferanseListe)?.vedtaksid ?: return@forEach
+                val kildeBeregninger = kildeberegningerPerVedtakOgPeriode.getOrPut(kildeVedtaksid to vedtaksperiode.periode) {
+                    val kildeVedtak = kildevedtakCache.getOrPut(kildeVedtaksid) {
                         vedtakService.hentVedtak(kildeVedtaksid)?.justerVedtakstidspunktVedtak()
                     }
-                    val fraBidragVedtak = kildeVedtak?.let {
+                    val beregningerFraKildevedtak = kildeVedtak?.let {
                         ekstraherBeregningerFraVedtakDto(
                             vedtakDto = it,
                             sak = sak,
@@ -484,19 +499,19 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
                         )
                     }.orEmpty()
 
-                    if (fraBidragVedtak.isNotEmpty()) {
-                        fraBidragVedtak
+                    if (beregningerFraKildevedtak.isNotEmpty()) {
+                        beregningerFraKildevedtak
                     } else {
                         val stønadsid = Stønadsid(type = stønadstype, kravhaver = kravhaver, skyldner = bpIdent, sak = sak)
                         val grunnlagsvedtak = if (kildeVedtak != null && kildeVedtak.erAutomatiskJusteringsvedtak()) {
                             finnTidligereManueltGrunnlagsvedtak(
                                 justeringsvedtak = kildeVedtak,
                                 stønadsid = stønadsid,
-                                periode = periode.periode,
+                                periode = vedtaksperiode.periode,
                                 manuelleVedtakOppslag = manuelleVedtakOppslag,
                             )
                         } else {
-                            manuelleVedtakOppslag.perReferanse[Beregningsreferanse(vedtaksid = kildeVedtaksid, stønadsid = stønadsid)]
+                            manuelleVedtakOppslag.vedtakPerNøkkel[VedtakForStønadNøkkel(vedtaksid = kildeVedtaksid, stønadsid = stønadsid)]
                                 ?.takeUnless { it.skalHenteBeregningFraBidragVedtak() }
                         }
 
@@ -504,7 +519,7 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
                             grunnlagsvedtak == null -> emptyList()
 
                             grunnlagsvedtak.skalHenteBeregningFraBidragVedtak() -> {
-                                val grunnlagsvedtakDto = hentedeKildevedtak.getOrPut(grunnlagsvedtak.vedtaksid) {
+                                val grunnlagsvedtakDto = kildevedtakCache.getOrPut(grunnlagsvedtak.vedtaksid) {
                                     vedtakService.hentVedtak(grunnlagsvedtak.vedtaksid)?.justerVedtakstidspunktVedtak()
                                 }
                                 grunnlagsvedtakDto?.let {
@@ -523,28 +538,28 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
 
                             else -> listOf(grunnlagsvedtak)
                                 .hentBeregningerFraBBM(bpIdent)
-                                .flatMap { (_, beregninger) -> beregninger }
+                                .flatMap { (_, bbmBeregninger) -> bbmBeregninger }
                         }
                     }
                 }
                 kildeBeregninger.forEach { kildeBeregning ->
-                    val snittPeriode = kildeBeregning.periode?.snittHalvåpent(periode.periode) ?: return@forEach
-                    bidragBeregningListe.add(kildeBeregning.copy(periode = snittPeriode))
+                    val overlappendePeriode = kildeBeregning.periode?.snittHalvåpent(vedtaksperiode.periode) ?: return@forEach
+                    beregninger.add(kildeBeregning.copy(periode = overlappendePeriode))
                 }
                 return@forEach
             }
 
             when (sluttberegningGrunnlag.type) {
                 Grunnlagstype.SLUTTBEREGNING_BARNEBIDRAG -> {
-                    val beregningsdetaljer = vedtakDto.grunnlagListe.byggSluttberegningBarnebidragDetaljer(periode.grunnlagReferanseListe)
+                    val beregningsdetaljer = vedtakDto.grunnlagListe.byggSluttberegningBarnebidragDetaljer(vedtaksperiode.grunnlagReferanseListe)
 
                     // Hent av samvær skal bare gjøres hvis barnet ikke er regnet som selvforsørget i perioden
-                    val hentSamvær = beregningsdetaljer?.barnetErSelvforsørget != true
+                    val skalHenteSamværsklasse = beregningsdetaljer?.barnetErSelvforsørget != true
 
-                    val samværsklasse = if (hentSamvær) vedtakDto.grunnlagListe.finnSamværsklasse(sluttberegningGrunnlag) else null
+                    val samværsklasse = if (skalHenteSamværsklasse) vedtakDto.grunnlagListe.finnSamværsklasse(sluttberegningGrunnlag) else null
 
-                    bidragBeregningListe.add(
-                        beregning(
+                    beregninger.add(
+                        lagBeregning(
                             beregnetBeløp = beregningsdetaljer?.beregnetBeløp ?: BigDecimal.ZERO,
                             faktiskBeløp = beregningsdetaljer?.resultatBeløp ?: BigDecimal.ZERO,
                             stønadstype = Stønadstype.BIDRAG,
@@ -565,8 +580,8 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
                         ?.innholdTilObjekt<KopiSamværsperiodeGrunnlag>()
                         ?.samværsklasse
 
-                    bidragBeregningListe.add(
-                        beregning(
+                    beregninger.add(
+                        lagBeregning(
                             beregnetBeløp = aldersjustering.beregnetBeløp,
                             faktiskBeløp = aldersjustering.resultatBeløp,
                             stønadstype = stønadstype,
@@ -578,39 +593,39 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
                 else -> return@forEach
             }
         }
-        return bidragBeregningListe
+        return beregninger
     }
 
     private fun LøpendeBidragPeriodeResponse.filtrerForPeriode(beregningsperiode: ÅrMånedsperiode): List<LøpendeBidrag> = // Fjerner perioder som ikke overlapper med beregningsperioden
         bidragListe.mapNotNull { bidrag ->
             val beregningsperiodeTil = beregningsperiode.til
-            val periodeListe = bidrag.periodeListe.filter {
+            val perioderIBeregningsperioden = bidrag.periodeListe.filter {
                 it.periode.overlapper(beregningsperiode) &&
                     it.periode.fom != beregningsperiode.til &&
                     it.periode.til != beregningsperiode.fom
-            }.map { periode ->
+            }.map { løpendePeriode ->
                 // Justerer periode.til til beregningsperiode.til hvis til er null eller etter beregningsperiode.til
-                val periodeTil = periode.periode.til
-                val justerTil = beregningsperiodeTil != null && (periodeTil == null || periodeTil.isAfter(beregningsperiodeTil))
+                val periodeTil = løpendePeriode.periode.til
+                val skalAvkorteTil = beregningsperiodeTil != null && (periodeTil == null || periodeTil.isAfter(beregningsperiodeTil))
 
                 // Justerer periode.fom til beregningsperiode.fom hvis fom er før beregningsperiode.fom
-                val justerFom = periode.periode.fom.isBefore(beregningsperiode.fom)
+                val skalAvkorteFom = løpendePeriode.periode.fom.isBefore(beregningsperiode.fom)
 
-                if (justerFom || justerTil) {
-                    val nyFom = if (justerFom) beregningsperiode.fom else periode.periode.fom
-                    val nyTil = if (justerTil) beregningsperiodeTil else periodeTil
-                    periode.copy(periode = periode.periode.copy(fom = nyFom, til = nyTil))
+                if (skalAvkorteFom || skalAvkorteTil) {
+                    val nyFom = if (skalAvkorteFom) beregningsperiode.fom else løpendePeriode.periode.fom
+                    val nyTil = if (skalAvkorteTil) beregningsperiodeTil else periodeTil
+                    løpendePeriode.copy(periode = løpendePeriode.periode.copy(fom = nyFom, til = nyTil))
                 } else {
-                    periode
+                    løpendePeriode
                 }
             }
-            if (periodeListe.isNotEmpty()) {
+            if (perioderIBeregningsperioden.isNotEmpty()) {
                 LøpendeBidrag(
                     sak = bidrag.sak,
                     type = bidrag.type,
                     kravhaver = bidrag.kravhaver,
                     mottaker = bidrag.mottaker,
-                    periodeListe = periodeListe,
+                    periodeListe = perioderIBeregningsperioden,
                 )
             } else {
                 null
@@ -637,8 +652,7 @@ data class LøpendeBidragPeriodeMedBeregning(
 // BBM-listen er allerede filtrert på søknadens mottatt dato.
 private fun List<LøpendeBidrag>.medBeregning(
     bpIdent: Personident,
-    beregningerPerPeriodevedtak: Map<Beregningsreferanse, List<BidragBeregningResponsDto.BidragBeregning>>,
-    grunnlagsvedtakPerAutomatiskPeriode: Map<PeriodevedtakReferanse, Beregningsreferanse> = emptyMap(),
+    beregninger: BeregningerForLøpendeBidrag,
 ): List<LøpendeBidragMedBeregning> = map { løpendeBidrag ->
     val stønadsid = løpendeBidrag.tilStønadsid(bpIdent)
     LøpendeBidragMedBeregning(
@@ -646,122 +660,167 @@ private fun List<LøpendeBidrag>.medBeregning(
         type = løpendeBidrag.type,
         kravhaver = løpendeBidrag.kravhaver,
         mottaker = løpendeBidrag.mottaker,
-        periodeListe = løpendeBidrag.periodeListe.flatMap { løpendeBidragPeriode ->
-            val periodevedtak =
-                løpendeBidragPeriode.vedtaksid?.let {
-                    Beregningsreferanse(vedtaksid = it, stønadsid = stønadsid)
-                }
-            val oppslagsreferanse = periodevedtak?.let {
-                grunnlagsvedtakPerAutomatiskPeriode[PeriodevedtakReferanse(it, løpendeBidragPeriode.periode)] ?: it
-            }
-            val beregningListe = beregningerPerPeriodevedtak[oppslagsreferanse].orEmpty()
-            løpendeBidragPeriode.splittMotBeregninger(beregningListe)
+        periodeListe = løpendeBidrag.periodeListe.flatMap { løpendePeriode ->
+            val beregningerForPerioden = løpendePeriode.tilPeriodevedtakReferanse(stønadsid)
+                ?.let(beregninger::beregningerFor)
+                .orEmpty()
+            løpendePeriode.splittMotBeregninger(beregningerForPerioden)
         },
     )
 }
 
-// Deler av perioden som ingen beregning dekker får nyeste beregning. beregningListe er sortert synkende på fom.
+/**
+ * Splitter den løpende bidragsperioden i delperioder slik at hver delperiode kobles til
+ * beregningen som gjelder for det tidsrommet.
+ *
+ * Hvorfor vi splitter:
+ * Et vedtak kan ha flere beregningsperioder (f.eks. ved endring i samværsklasse eller
+ * underholdskostnad), mens beløpshistorikken likevel kan ha én sammenhengende løpende periode
+ * (f.eks. når løpende beløp er likt eller etter indeksregulering). For å få med riktige
+ * beregningsdetaljer per tidsrom må den løpende perioden splittes ved beregningsgrensene.
+ *
+ * Eksempel:
+ * Et vedtak fattes med to beregningsperioder:
+ * - `[2024-07, 2024-09)`: samværsklasse 1 (beregning B1)
+ * - `[2024-09, null)`: samværsklasse 2 (beregning B2)
+ * Hvis løpende bidrag fra beløpshistorikk kommer inn som én periode `[2024-07, null)`,
+ * splittes den i `[2024-07, 2024-09)` med B1 og `[2024-09, null)` med B2.
+ *
+ * Delperioder som ingen beregning dekker (hull før, mellom eller etter beregningene, f.eks.
+ * når et senere justeringsvedtak peker tilbake på et eldre grunnlagsvedtak) får nyeste
+ * beregning som fallback. [beregninger] forventes sortert synkende på fom.
+ * Perioder er halvåpne `[fom, til)`, der `til == null` betyr åpen slutt.
+ */
 private fun BidragPeriode.splittMotBeregninger(
-    beregningListe: List<BidragBeregningResponsDto.BidragBeregning>,
+    beregninger: List<BidragBeregningResponsDto.BidragBeregning>,
 ): List<LøpendeBidragPeriodeMedBeregning> {
-    fun delperiode(periode: ÅrMånedsperiode, beregning: BidragBeregningResponsDto.BidragBeregning?) = LøpendeBidragPeriodeMedBeregning(
-        periode = periode,
+    fun lagDelperiode(
+        delperiode: ÅrMånedsperiode,
+        beregning: BidragBeregningResponsDto.BidragBeregning?,
+    ) = LøpendeBidragPeriodeMedBeregning(
+        periode = delperiode,
         løpendeBeløp = løpendeBeløp,
         valutakode = valutakode,
         beregning = beregning,
     )
 
-    val nyesteBeregning = beregningListe.firstOrNull()
-    val overlappendeBeregninger = beregningListe
-        .mapNotNull { beregning -> beregning.periode?.snittHalvåpent(periode)?.let { snitt -> snitt to beregning } }
+    val nyesteBeregning = beregninger.firstOrNull()
+
+    // Klipp beregningene til denne bidragsperioden og sorter kronologisk (tidligste fom først).
+    val overlappendeBeregninger = beregninger
+        .mapNotNull { beregning -> beregning.periode?.snittHalvåpent(periode)?.let { overlapp -> overlapp to beregning } }
         .sortedWith(compareBy<Pair<ÅrMånedsperiode, *>> { it.first.fom }.thenBy(nullsLast()) { it.first.til })
 
     if (overlappendeBeregninger.isEmpty()) {
-        return listOf(delperiode(periode, nyesteBeregning))
+        return listOf(lagDelperiode(periode, nyesteBeregning))
     }
 
-    val resultat = mutableListOf<LøpendeBidragPeriodeMedBeregning>()
-    var gjeldendeFom = periode.fom
-    val løpendeTil = periode.til
+    val delperioder = mutableListOf<LøpendeBidragPeriodeMedBeregning>()
+    var nesteUdekketeFom = periode.fom
+    val periodeTil = periode.til
 
-    overlappendeBeregninger.forEach { (snitt, beregning) ->
-        if (løpendeTil != null && gjeldendeFom >= løpendeTil) return@forEach
+    for ((overlapp, beregning) in overlappendeBeregninger) {
+        // Stopp når hele bidragsperioden er dekket.
+        if (periodeTil != null && nesteUdekketeFom >= periodeTil) break
 
-        val segmentFom = maxOf(gjeldendeFom, snitt.fom)
-        val segmentTil = snitt.til
-
-        if (gjeldendeFom < segmentFom) {
-            resultat.add(delperiode(ÅrMånedsperiode(gjeldendeFom, segmentFom), nyesteBeregning))
+        // Fyll eventuelt hull før denne beregningen med nyeste beregning (fallback).
+        if (nesteUdekketeFom < overlapp.fom) {
+            delperioder.add(lagDelperiode(ÅrMånedsperiode(nesteUdekketeFom, overlapp.fom), nyesteBeregning))
+            nesteUdekketeFom = overlapp.fom
         }
 
-        if (segmentTil == null || segmentFom < segmentTil) {
-            resultat.add(delperiode(ÅrMånedsperiode(segmentFom, segmentTil), beregning))
-            if (segmentTil == null) {
-                return resultat
-            }
-            gjeldendeFom = segmentTil
-        }
+        // To beregninger kan overlappe hverandre; hopp over denne hvis den allerede er dekket.
+        val overlappTil = overlapp.til
+        if (overlappTil != null && nesteUdekketeFom >= overlappTil) continue
+
+        delperioder.add(lagDelperiode(ÅrMånedsperiode(nesteUdekketeFom, overlappTil), beregning))
+
+        // Åpen slutt (til == null) dekker resten av bidragsperioden.
+        if (overlappTil == null) return delperioder
+        nesteUdekketeFom = overlappTil
     }
 
-    if (løpendeTil == null || gjeldendeFom < løpendeTil) {
-        resultat.add(delperiode(ÅrMånedsperiode(gjeldendeFom, løpendeTil), nyesteBeregning))
+    // Fyll eventuell gjenstående del på slutten av bidragsperioden med nyeste beregning (fallback).
+    if (periodeTil == null || nesteUdekketeFom < periodeTil) {
+        delperioder.add(lagDelperiode(ÅrMånedsperiode(nesteUdekketeFom, periodeTil), nyesteBeregning))
     }
 
-    return resultat
+    return delperioder
 }
 
-private fun ÅrMånedsperiode.overlapperHalvåpent(annen: ÅrMånedsperiode): Boolean = (til == null || annen.fom < til) && (annen.til == null || fom < annen.til)
+private fun ÅrMånedsperiode.overlapperHalvåpent(annenPeriode: ÅrMånedsperiode): Boolean = (til == null || annenPeriode.fom < til) && (annenPeriode.til == null || fom < annenPeriode.til)
 
-private fun ÅrMånedsperiode.snittHalvåpent(annen: ÅrMånedsperiode): ÅrMånedsperiode? {
-    if (!overlapperHalvåpent(annen)) return null
-    return ÅrMånedsperiode(maxOf(fom, annen.fom), listOfNotNull(til, annen.til).minOrNull())
+private fun ÅrMånedsperiode.snittHalvåpent(annenPeriode: ÅrMånedsperiode): ÅrMånedsperiode? {
+    if (!overlapperHalvåpent(annenPeriode)) return null
+    return ÅrMånedsperiode(maxOf(fom, annenPeriode.fom), listOfNotNull(til, annenPeriode.til).minOrNull())
 }
 
-// Oppslag i manuelle vedtak med justert vedtakstidspunkt, slik at de kan sammenlignes med justeringsvedtak som også er justert.
-// perStønad er sortert med nyeste vedtak først.
+// Søknadsbarn med full beregningsperiode beregnes i sin helhet i denne behandlingen,
+// og skal derfor ikke inkluderes som løpende bidrag.
+private fun BidragsberegningOrkestratorRequestV2.søknadsbarnMedFullBeregningsperiode(
+    beregningsperiode: ÅrMånedsperiode,
+): Set<PersonStønad> = beregningBarn
+    .filter { it.beregningsperiode.fom == beregningsperiode.fom }
+    .mapNotNullTo(mutableSetOf()) { barn ->
+        grunnlagsliste
+            .find { it.type == Grunnlagstype.PERSON_SØKNADSBARN && it.referanse == barn.søknadsbarnreferanse }
+            ?.innholdTilObjekt<Person>()
+            ?.ident
+            ?.let { PersonStønad(ident = it.verdi, stønadstype = barn.stønadstype) }
+    }
+
+// Oppslag i manuelle vedtak. Vedtakstidspunktet for Bisys-vedtak er allerede justert i Vedtaksfiltrering.
 private data class ManuelleVedtakOppslag(
-    val perReferanse: Map<Beregningsreferanse, VedtakForStønad>,
-    val perStønad: Map<Stønadsid, List<VedtakForStønad>>,
+    val vedtakPerNøkkel: Map<VedtakForStønadNøkkel, VedtakForStønad>,
+    /** Sortert nyeste først (vedtakstidspunkt, deretter vedtaksid). */
+    val vedtakPerStønadNyesteFørst: Map<Stønadsid, List<VedtakForStønad>>,
 )
 
-private fun List<VedtakForStønad>.tilOppslag(bpIdent: Personident): ManuelleVedtakOppslag {
-    val justerteVedtak = this
-    return ManuelleVedtakOppslag(
-        perReferanse = justerteVedtak.associateBy { it.tilBeregningsreferanse(bpIdent) },
-        perStønad = justerteVedtak
-            .sortedWith(compareByDescending<VedtakForStønad> { it.vedtakstidspunkt }.thenByDescending { it.vedtaksid })
-            .groupBy { it.tilStønadsid(bpIdent) },
+private fun List<VedtakForStønad>.tilOppslag(bpIdent: Personident) = ManuelleVedtakOppslag(
+    vedtakPerNøkkel = associateBy { it.tilVedtakForStønadNøkkel(bpIdent) },
+    vedtakPerStønadNyesteFørst = sortedWith(compareByDescending<VedtakForStønad> { it.vedtakstidspunkt }.thenByDescending { it.vedtaksid })
+        .groupBy { it.tilStønadsid(bpIdent) },
+)
+
+private fun List<LøpendeBidrag>.tilVedtaksidPerPeriode(bpIdent: Personident): List<PeriodevedtakReferanse> = flatMap { løpendeBidrag ->
+    val stønadsid = løpendeBidrag.tilStønadsid(bpIdent)
+    løpendeBidrag.periodeListe.mapNotNull { it.tilPeriodevedtakReferanse(stønadsid) }
+}.distinct()
+
+private fun BidragPeriode.tilPeriodevedtakReferanse(stønadsid: Stønadsid): PeriodevedtakReferanse? = vedtaksid?.let {
+    PeriodevedtakReferanse(
+        vedtakNøkkel = VedtakForStønadNøkkel(vedtaksid = it, stønadsid = stønadsid),
+        periode = periode,
     )
 }
-
-private fun List<LøpendeBidrag>.periodevedtak(bpIdent: Personident): List<PeriodevedtakReferanse> = flatMap { løpendeBidrag ->
-    val stønadsid = løpendeBidrag.tilStønadsid(bpIdent)
-    løpendeBidrag.periodeListe.mapNotNull { periode ->
-        periode.vedtaksid?.let { vedtaksid ->
-            PeriodevedtakReferanse(
-                beregningsreferanse = Beregningsreferanse(vedtaksid = vedtaksid, stønadsid = stønadsid),
-                periode = periode.periode,
-            )
-        }
-    }
-}.distinct()
 
 private fun VedtakForStønad.skalHenteBeregningFraBidragVedtak() = erFattetIBidragBehandling() || inneholderGrunnlag
 
 private fun VedtakForStønad.erFattetIBidragBehandling() = behandlingsreferanser.any { it.kilde == BehandlingsrefKilde.BEHANDLING_ID }
 
-private data class BeregningsgrunnlagForAutomatiskeVedtak(
-    val direkteBeregningerPerPeriodevedtak: Map<Beregningsreferanse, List<BidragBeregningResponsDto.BidragBeregning>>,
-    val grunnlagsvedtakPerAutomatiskPeriode: Map<PeriodevedtakReferanse, VedtakForStønad>,
+private data class BeregningerForLøpendeBidrag(
+    val beregningerPerVedtak: Map<VedtakForStønadNøkkel, List<BidragBeregningResponsDto.BidragBeregning>>,
+    val grunnlagsvedtakNøkkelPerAutomatiskPeriode: Map<PeriodevedtakReferanse, VedtakForStønadNøkkel>,
+) {
+    // Automatiske justeringsvedtak har ingen egen beregning og bruker beregningen fra grunnlagsvedtaket.
+    fun beregningerFor(periodevedtak: PeriodevedtakReferanse): List<BidragBeregningResponsDto.BidragBeregning> {
+        val vedtakNøkkelMedBeregning = grunnlagsvedtakNøkkelPerAutomatiskPeriode[periodevedtak] ?: periodevedtak.vedtakNøkkel
+        return beregningerPerVedtak[vedtakNøkkelMedBeregning].orEmpty()
+    }
+}
+
+private data class BeregningsgrunnlagForPeriodevedtakUtenforManuelleVedtak(
+    val direkteBeregningerPerPeriodevedtak: Map<VedtakForStønadNøkkel, List<BidragBeregningResponsDto.BidragBeregning>>,
+    val grunnlagForAutomatiskeVedtakPeriode: Map<PeriodevedtakReferanse, VedtakForStønad>,
 )
 
-private data class Beregningsreferanse(
+private data class VedtakForStønadNøkkel(
     val vedtaksid: Int,
     val stønadsid: Stønadsid,
 )
 
 private data class PeriodevedtakReferanse(
-    val beregningsreferanse: Beregningsreferanse,
+    val vedtakNøkkel: VedtakForStønadNøkkel,
     val periode: ÅrMånedsperiode,
 )
 
@@ -783,7 +842,7 @@ private fun VedtakDto.erAutomatiskJusteringsvedtak(): Boolean = kilde == Vedtaks
     type == Vedtakstype.INDEKSREGULERING ||
     type == Vedtakstype.ALDERSJUSTERING
 
-private fun VedtakForStønad.tilBeregningsreferanse(bpIdent: Personident) = Beregningsreferanse(
+private fun VedtakForStønad.tilVedtakForStønadNøkkel(bpIdent: Personident) = VedtakForStønadNøkkel(
     vedtaksid = vedtaksid,
     stønadsid = tilStønadsid(bpIdent),
 )
