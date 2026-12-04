@@ -17,15 +17,14 @@ import org.springframework.util.LinkedMultiValueMap
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.util.UUID
 
 private val NORSK_TIDSSTEMPEL_FORMAT = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+private const val AUTOMATISK_JOBB = "Automatisk jobb"
 private val NORSK_DATO_FORMAT = DateTimeFormatter.ofPattern("dd.MM.uuuu")
 
 const val METADATA_NØKKEL_BEHANDLING_ID = "BEHANDLING_ID"
 const val METADATA_NØKKEL_SØKNAD_ID = "SOKNAD_ID"
 const val METADATA_NØKKEL_NORM_DATO = "NORM_DATO"
-private const val PARAMETER_JOURNALPOST_ID = "journalpostId"
 private const val PARAMETER_OPPGAVE_TYPE = "oppgavetype"
 private const val PARAMETER_SAKSREFERANSE = "saksreferanse"
 private const val PARAMETER_TEMA = "tema"
@@ -53,10 +52,6 @@ data class OppgaveSokRequest(
     fun copy(): OppgaveSokRequest = OppgaveSokRequest(LinkedMultiValueMap(parametreMap.deepCopy()))
 
     fun brukBehandlingSomOppgaveType(): OppgaveSokRequest = leggTilParameter(PARAMETER_OPPGAVE_TYPE, OppgaveType.BEH_SAK)
-
-    fun brukVurderDokumentSomOppgaveType(): OppgaveSokRequest = leggTilParameter(PARAMETER_OPPGAVE_TYPE, OppgaveType.VUR)
-
-    fun brukJournalforingSomOppgaveType(): OppgaveSokRequest = leggTilParameter(PARAMETER_OPPGAVE_TYPE, OppgaveType.JFR)
 
     fun leggTilJournalpostId(journalpostId: String): OppgaveSokRequest {
         leggTilParameter(PARAMETER_JOURNALPOSTID, journalpostId)
@@ -106,13 +101,6 @@ data class OppgaveSokRequest(
     private fun hentJournalpostIdUtenPrefiks(journalpostId: String) = if (harJournalpostIdPrefiks(journalpostId)) journalpostId.split('-')[1] else journalpostId
 
     private fun hentPrefiks(journalpostId: String) = journalpostId.split('-')[0]
-
-    private fun fjernParameter(
-        navn: String,
-    ): OppgaveSokRequest {
-        parametreMap.remove(navn)
-        return this
-    }
 
     private fun leggTilParameter(
         navn: String,
@@ -185,6 +173,8 @@ data class OppgaveData(
 
     fun endretAvArbeidsflyt(): Boolean = endretAv?.startsWith("bidrag-arbeidsflyt") == true
 
+    fun endretVedEnhetsbytte(): Boolean = endretAv?.startsWith("bidrag-oppgave") == true
+
     fun erTemaBIDEllerFAR(): Boolean = tema == "BID" || tema == "FAR"
 
     fun erAapenJournalforingsoppgave(): Boolean = erStatusKategoriAapen && erJournalforingOppgave
@@ -245,47 +235,6 @@ class DefaultOpprettOppgaveRequest(
     var metadata: Map<String, String>? = null,
 )
 
-data class BrukerDto(
-    val ident: String,
-    val type: OppgaveBrukertype,
-)
-
-enum class OppgaveBrukertype {
-    PERSON,
-    ARBEIDSGIVER,
-    SAMHANDLER,
-}
-
-data class OpprettOppgaveRequestV2(
-    var aktoerId: String? = null,
-    var personident: String? = null,
-    var npidOrFolkeregisterIdent: String? = null,
-    var orgnr: String? = null,
-    var bnr: String? = null,
-    var samhandlernr: String? = null,
-    var tildeltEnhetsnr: String? = null,
-    var opprettetAvEnhetsnr: String? = null,
-    var journalpostId: String? = null,
-    var journalpostkilde: String? = null,
-    var behandlesAvApplikasjon: String? = null,
-    var saksreferanse: String? = null,
-    var tilordnetRessurs: String? = null,
-    var temagruppe: String? = null,
-    var tema: String? = null,
-    var behandlingstema: String? = null,
-    var oppgavetype: String? = null,
-    var behandlingstype: String? = null,
-    var mappeId: Long? = null,
-    var aktivDato: String = formatterDatoForOppgave(LocalDate.now()),
-    var fristFerdigstillelse: String = formatterDatoForOppgave(VirkedagerProvider.nesteVirkedag()),
-    var prioritet: Prioritet? = null,
-    var uuid: UUID? = null,
-    var metadata: Map<String, String>? = null,
-    @JsonIgnore
-    var kommentar: String,
-    val saksbehandlersInfo: String,
-)
-
 @Suppress("unused") // used by jackson...
 class GjenopprettSøknadsoppgaveRequest(
     søknadsid: Long?,
@@ -323,7 +272,7 @@ class GjenopprettSøknadsoppgaveRequest(
                 } else {
                     METADATA_NØKKEL_NORM_DATO to null
                 },
-            ).filter { !it.value.isNullOrEmpty() }.takeIf { it.isNotEmpty() } as Map<String, String>?
+            ).utenTommeVerdier()
     }
 }
 
@@ -368,7 +317,7 @@ class OpprettSøknadsoppgaveRequest(
                 METADATA_NØKKEL_SØKNAD_ID to søknadsid?.toString(),
                 METADATA_NØKKEL_BEHANDLING_ID to behandlingsid?.toString(),
                 METADATA_NØKKEL_NORM_DATO to formatterDatoForOppgaveMetadata(frist),
-            ).filter { !it.value.isNullOrEmpty() }.takeIf { it.isNotEmpty() } as Map<String, String>?
+            ).utenTommeVerdier()
     }
 }
 
@@ -430,7 +379,7 @@ open class PatchOppgaveRequest(
     open var tildeltEnhetsnr: String? = null,
     open var tilordnetRessurs: String? = null,
     open var beskrivelse: String? = null,
-    open var mappeId: Int? = null,
+    open var mappeId: Long? = null,
     open var metadata: Map<String, String>? = null,
 ) {
     @JsonIgnore
@@ -439,8 +388,6 @@ open class PatchOppgaveRequest(
     // mappeId = null blir ikke serialisert pga NON_NULL, så den må legges til eksplisitt når mappe skal fjernes
     @JsonAnyGetter
     fun nullstillMappeFelt(): Map<String, Any?> = if (nullstillMappe) mapOf("mappeId" to null) else emptyMap()
-
-    fun leggOppgaveIdPa(contextUrl: String) = "$contextUrl/$id".replace("//", "/")
 
     protected fun leggTilObligatoriskeVerdier(oppgaveDataForHendelse: OppgaveData) {
         id = oppgaveDataForHendelse.id
@@ -474,7 +421,7 @@ data class OpprettBehandleDokumentOppgaveRequest(
     private var tittel: String,
     private var dokumentDato: LocalDate?,
     private var saksbehandlersInfo: String,
-    private var sporingsdata: no.nav.bidrag.transport.dokument.Sporingsdata,
+    private var sporingsdata: Sporingsdata,
 ) : DefaultOpprettOppgaveRequest(
     beskrivelse =
     lagBeskrivelseHeader(saksbehandlersInfo) +
@@ -498,7 +445,7 @@ class OppdaterOppgave() : PatchOppgaveRequest() {
     @Suppress("ktlint:standard:backing-property-naming")
     private var _hasChanged: Boolean = false
     private var eksisterendeMappeNavn: String? = null
-    private var saksbehandlerInfo: String = "Automatisk jobb"
+    private var saksbehandlerInfo: String = AUTOMATISK_JOBB
     private var oppgaveDataForHendelse: OppgaveData? = null
 
     constructor(oppgaveDataForHendelse: OppgaveData, saksbehandlersInfo: String? = null) : this() {
@@ -705,30 +652,6 @@ class OppdaterOppgaveRequest(
     }
 }
 
-class EndreTemaOppgaveRequest(
-    override var tema: String?,
-    override var tildeltEnhetsnr: String?,
-) : PatchOppgaveRequest() {
-    @JsonInclude(JsonInclude.Include.ALWAYS)
-    override var tilordnetRessurs: String? = null
-
-    constructor(
-        oppgaveDataForHendelse: OppgaveData,
-        tema: String?,
-        tildeltEnhetsnr: String?,
-        saksbehandlersInfo: String,
-    ) : this(tema = tema, tildeltEnhetsnr = tildeltEnhetsnr) {
-        leggTilObligatoriskeVerdier(oppgaveDataForHendelse)
-        val dateFormatted = LocalDateTime.now().format(NORSK_TIDSSTEMPEL_FORMAT)
-        this.beskrivelse = "--- $dateFormatted $saksbehandlersInfo ---\r\n" +
-            "${"Saksbehandler endret fra $saksbehandlersInfo til ikke valgt"}\r\n\r\n" +
-            "${oppgaveDataForHendelse.beskrivelse}"
-        this.beskrivelse = "--- $dateFormatted $saksbehandlersInfo ---\r\n" +
-            "${"Oppgave overført fra tema ${oppgaveDataForHendelse.tema} til $tema"}\r\n\r\n" +
-            "${this.beskrivelse}"
-    }
-}
-
 class FerdigstillOppgaveRequest(
     override var status: String?,
 ) : PatchOppgaveRequest() {
@@ -742,13 +665,6 @@ enum class Prioritet {
     HOY,
     NORM,
     LAV,
-}
-
-enum class OppgaveIdentType {
-    AKTOERID,
-    ORGNR,
-    SAMHANDLERNR,
-    BNR,
 }
 
 enum class OppgaveStatus {
@@ -779,8 +695,7 @@ enum class OppgaveType(
 
     companion object {
         fun descriptionFrom(value: String?): String = OppgaveType
-            .values()
-            .asList()
+            .entries
             .find { it.name == value }
             ?.description ?: value ?: "Ukjent"
     }
@@ -799,7 +714,6 @@ internal fun lagBeskrivelseHeader(saksbehandlersInfo: String): String {
     return "--- $dateFormatted $saksbehandlersInfo ---\r\n"
 }
 
-private fun fieldToString(
-    fieldName: String,
-    value: String?,
-) = if (value != null) "$fieldName=$value, " else ""
+private fun Map<String, String?>.utenTommeVerdier(): Map<String, String>? = mapNotNull { (nøkkel, verdi) ->
+    verdi?.takeIf { it.isNotEmpty() }?.let { nøkkel to it }
+}.toMap().takeIf { it.isNotEmpty() }

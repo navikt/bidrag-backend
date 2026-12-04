@@ -33,6 +33,13 @@ spec:
           - application: {{this.application}}
             namespace: {{this.namespace}}
             cluster: {{this.cluster}}
+            {{#if this.permissions}}
+            permissions:
+              roles:
+              {{#each this.permissions.roles}}
+                - "{{this}}"
+              {{/each}}
+            {{/if}}
       {{/each}}
     outbound:
       external:

@@ -12,6 +12,9 @@ package no.nav.bidrag.oppgave.consumer.oppgaveapi.model
 enum class FellesKodeverkTema {
     /** Bidrag */
     BID,
+    BII,
+    MOT,
+    OVR,
 
     /** Helsetjenester og ortopediske hjelpemidler */
     HEL,

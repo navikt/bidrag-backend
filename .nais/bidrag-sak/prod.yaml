@@ -56,6 +56,12 @@ azure_access_inbound:
   - application: bidrag-arbeidsflyt
     namespace: bidrag
     cluster: prod-gcp
+  - application: bidrag-bbm
+    namespace: bidrag
+    cluster: prod-fss
+  - application: bidrag-oppgave
+    namespace: bidrag
+    cluster: prod-gcp
   - application: bidrag-tilgangskontroll
     namespace: bidrag
     cluster: prod-gcp

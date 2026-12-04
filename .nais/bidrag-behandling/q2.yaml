@@ -58,6 +58,9 @@ azure_access_inbound:
   - application: bidrag-arbeidsflyt
     namespace: bidrag
     cluster: dev-gcp
+    permissions:
+      roles:
+        - "flytt-behandlinger"
   - application: bidrag-frontend-q2
     namespace: bidrag
     cluster: dev-gcp
