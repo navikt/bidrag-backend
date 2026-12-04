@@ -99,14 +99,20 @@ class FlyttetilgangTest {
 
     @Test
     fun `brukertoken med flytterolle gir 403`() {
-        assertThat(kall(token(subject = "bruker", ekstraClaims = mapOf("NAVident" to "Z000001", "scp" to "user_impersonation"))))
+        assertThat(kall(token(subject = "bruker", ekstraClaims = mapOf("idtyp" to null, "NAVident" to "Z000001", "scp" to "user_impersonation"))))
             .hasStatus(HttpStatus.FORBIDDEN)
         verifyNoInteractions(flyttOppgaverService)
     }
 
     @Test
-    fun `token uten oid gir 403`() {
-        assertThat(kall(token(ekstraClaims = mapOf("oid" to null)))).hasStatus(HttpStatus.FORBIDDEN)
+    fun `maskintoken med flytterolle trenger ikke oid claim`() {
+        assertThat(kall(token(ekstraClaims = mapOf("oid" to null)))).hasStatus(HttpStatus.NO_CONTENT)
+        verify(flyttOppgaverService).flytt(FlyttOppgaverRequest("1234567", setOf("4806"), "4812"))
+    }
+
+    @Test
+    fun `token uten idtyp gir 403`() {
+        assertThat(kall(token(ekstraClaims = mapOf("idtyp" to null)))).hasStatus(HttpStatus.FORBIDDEN)
         verifyNoInteractions(flyttOppgaverService)
     }
 
@@ -189,6 +195,7 @@ class FlyttetilgangTest {
             val claims = JwtClaimsSet.builder().issuer(issuer).subject(subject).audience(listOf(audience))
                 .issuedAt(now.minusSeconds(600)).expiresAt(if (utløpt) now.minusSeconds(300) else now.plusSeconds(300))
                 .claim("oid", "maskin")
+                .claim("idtyp", "app")
                 .apply { roller?.let { claim("roles", it) } }
                 .claims { claims -> ekstraClaims.forEach { (key, value) -> if (value == null) claims.remove(key) else claims[key] = value } }
                 .build()

@@ -60,6 +60,9 @@ azure_access_inbound:
   - application: bidrag-arbeidsflyt
     namespace: bidrag
     cluster: prod-gcp
+    permissions:
+      roles:
+        - "flytt-behandlinger"
   - application: bidrag-frontend
     namespace: bidrag
     cluster: prod-gcp

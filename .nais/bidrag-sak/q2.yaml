@@ -70,6 +70,12 @@ azure_access_inbound:
   - application: bidrag-arbeidsflyt
     namespace: bidrag
     cluster: dev-gcp
+  - application: bidrag-bbm
+    namespace: bidrag
+    cluster: dev-fss
+  - application: bidrag-oppgave-q2
+    namespace: bidrag
+    cluster: dev-gcp
   - application: azure-token-generator
     namespace: nais
     cluster: dev-gcp

@@ -6,6 +6,7 @@ import jakarta.validation.constraints.AssertTrue
 import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
 import no.nav.bidrag.oppgave.service.FlyttOppgaverService
+import no.nav.bidrag.transport.dokument.Sporingsdata
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -28,6 +29,7 @@ data class FlyttOppgaverRequest(
     val fraEnheter: Set<String>,
     @field:Pattern(regexp = "[0-9]{4}", message = "Ugyldig mål-enhet")
     val tilEnhet: String,
+    val sporing: Sporingsdata? = null,
 ) {
     @AssertTrue(message = "Ugyldig fra-enhet")
     @JsonIgnore

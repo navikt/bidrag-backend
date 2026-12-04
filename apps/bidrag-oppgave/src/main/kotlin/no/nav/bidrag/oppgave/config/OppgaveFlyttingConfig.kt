@@ -5,6 +5,7 @@ import no.nav.bidrag.mdc.CallIdClientRequestInterceptor
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.OppgaveClient
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.OppgaveProperties
 import no.nav.bidrag.oppgave.consumer.organisasjon.OrganisasjonClient
+import no.nav.bidrag.oppgave.consumer.sak.BidragSakConsumer
 import no.nav.bidrag.oppgave.service.FlyttOppgaverService
 import no.nav.bidrag.texas.NaisTokenService
 import org.springframework.beans.factory.annotation.Value
@@ -22,7 +23,10 @@ class OppgaveFlyttingConfig {
         meterRegistry: MeterRegistry,
         @Value("\${app.organisasjon.url:http://bidrag-organisasjon}") organisasjonUrl: String,
         @Value("\${app.organisasjon.audience:}") organisasjonAudience: String,
+        @Value("\${app.sak.url:http://bidrag-sak}") sakUrl: String,
+        @Value("\${app.sak.audience:}") sakAudience: String,
     ): FlyttOppgaverService = FlyttOppgaverService(
+        BidragSakConsumer(maskinKlient(RestClient.builder(), sakUrl, sakAudience, tokenService)),
         OppgaveClient(maskinKlient(RestClient.builder(), oppgaveProperties.url, oppgaveProperties.audience, tokenService)),
         OrganisasjonClient(maskinKlient(RestClient.builder(), organisasjonUrl, organisasjonAudience, tokenService)),
         Clock.systemDefaultZone(),

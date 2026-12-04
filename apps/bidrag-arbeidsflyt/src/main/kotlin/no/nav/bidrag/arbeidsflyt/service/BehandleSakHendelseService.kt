@@ -2,12 +2,17 @@ package no.nav.bidrag.arbeidsflyt.service
 
 import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.bidrag.arbeidsflyt.UnleashFeatures
+import no.nav.bidrag.arbeidsflyt.consumer.BidragBBMConsumer
+import no.nav.bidrag.arbeidsflyt.consumer.BidragBehandlingConsumer
 import no.nav.bidrag.arbeidsflyt.consumer.BidragOppgaveConsumer
 import no.nav.bidrag.arbeidsflyt.consumer.BidragSakConsumer
+import no.nav.bidrag.arbeidsflyt.consumer.FlyttBehandlingerVedEnhetsbytteRequest
 import no.nav.bidrag.arbeidsflyt.consumer.FlyttOppgaverVedEnhetsbytteRequest
+import no.nav.bidrag.arbeidsflyt.consumer.FlyttSøknaderVedEnhetsbytteRequest
 import no.nav.bidrag.arbeidsflyt.persistence.entity.Sak
 import no.nav.bidrag.arbeidsflyt.persistence.repository.SakRepository
 import no.nav.bidrag.domene.enums.sak.Tilgangstype
+import no.nav.bidrag.transport.dokument.Sporingsdata
 import no.nav.bidrag.transport.sak.SakHendelse
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
@@ -20,6 +25,8 @@ private val LOGGER = KotlinLogging.logger {}
 @Service
 class BehandleSakHendelseService(
     private val sakConsumer: BidragSakConsumer,
+    private val behandlingConsumer: BidragBehandlingConsumer,
+    private val bbmConsumer: BidragBBMConsumer,
     private val bidragOppgaveConsumer: BidragOppgaveConsumer,
     private val sakRepository: SakRepository,
 ) {
@@ -28,20 +35,26 @@ class BehandleSakHendelseService(
         val saksnummer = hendelse.saksnummer.verdi
         val eierfogd = sakConsumer.hentSakUtenCache(saksnummer).eierfogd.verdi
         if (UnleashFeatures.FLYTT_OPPGAVER_VED_ENHETSBYTTE.isEnabled) {
-            flyttOppgaverTilEierfogd(saksnummer, eierfogd)
+            flyttOppgaverTilEierfogd(saksnummer, eierfogd, hendelse.sporing)
         } else {
             lagreEierfogdUtenFlytting(saksnummer, eierfogd)
         }
     }
 
-    private fun flyttOppgaverTilEierfogd(saksnummer: String, eierfogd: String) {
+    private fun flyttOppgaverTilEierfogd(saksnummer: String, eierfogd: String, sporing: Sporingsdata?) {
         val lagretSak = sakRepository.findBySaksnummer(saksnummer)
             ?: sakRepository.save(Sak(saksnummer = saksnummer, eierfogd = forrigeEierfogdFraHistorikk(saksnummer) ?: eierfogd))
         val flytterFraEierfogder = lagretSak.flytterFraEierfogder + lagretSak.eierfogd - eierfogd
         if (flytterFraEierfogder.isEmpty()) return
         val sak = lagre(lagretSak.copy(eierfogd = eierfogd, flytterFraEierfogder = flytterFraEierfogder))
-        bidragOppgaveConsumer.flyttOppgaverVedEnhetsbytte(FlyttOppgaverVedEnhetsbytteRequest(saksnummer, flytterFraEierfogder, eierfogd))
-        LOGGER.info { "Flyttet oppgaver i sak $saksnummer fra enhetene $flytterFraEierfogder til $eierfogd" }
+        bbmConsumer.flyttSøknaderVedEnhetsbytte(
+            FlyttSøknaderVedEnhetsbytteRequest(saksnummer, flytterFraEierfogder, eierfogd),
+        )
+        behandlingConsumer.flyttBehandlingerVedEnhetsbytte(
+            FlyttBehandlingerVedEnhetsbytteRequest(saksnummer, flytterFraEierfogder, eierfogd),
+        )
+        bidragOppgaveConsumer.flyttOppgaverVedEnhetsbytte(FlyttOppgaverVedEnhetsbytteRequest(saksnummer, flytterFraEierfogder, eierfogd, sporing))
+        LOGGER.info { "Flyttet behandlinger, søknader og oppgaver i sak $saksnummer fra enhetene $flytterFraEierfogder til $eierfogd" }
         lagre(sak.copy(flytterFraEierfogder = emptySet()))
     }
 
@@ -54,10 +67,17 @@ class BehandleSakHendelseService(
     private fun lagreEierfogdUtenFlytting(saksnummer: String, eierfogd: String) {
         val lagretSak = sakRepository.findBySaksnummer(saksnummer)
         when {
-            lagretSak == null -> sakRepository.save(Sak(saksnummer = saksnummer, eierfogd = eierfogd))
+            lagretSak == null -> {
+                val tidligereEierfogd = forrigeEierfogdFraHistorikk(saksnummer)?.takeIf { it != eierfogd }
+                sakRepository.save(
+                    Sak(saksnummer = saksnummer, eierfogd = eierfogd, flytterFraEierfogder = setOfNotNull(tidligereEierfogd)),
+                )
+            }
 
-            lagretSak.eierfogd != eierfogd || lagretSak.flytterFraEierfogder.isNotEmpty() ->
-                lagre(lagretSak.copy(eierfogd = eierfogd, flytterFraEierfogder = emptySet()))
+            lagretSak.eierfogd != eierfogd -> {
+                val nyeFraEnheter = lagretSak.flytterFraEierfogder + lagretSak.eierfogd
+                lagre(lagretSak.copy(eierfogd = eierfogd, flytterFraEierfogder = nyeFraEnheter))
+            }
         }
     }
 

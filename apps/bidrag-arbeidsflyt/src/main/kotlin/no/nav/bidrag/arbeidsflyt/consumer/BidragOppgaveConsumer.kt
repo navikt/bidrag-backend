@@ -1,6 +1,7 @@
 package no.nav.bidrag.arbeidsflyt.consumer
 
 import no.nav.bidrag.commons.web.client.AbstractRestClient
+import no.nav.bidrag.transport.dokument.Sporingsdata
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.retry.annotation.Backoff
@@ -10,7 +11,12 @@ import org.springframework.web.client.RestOperations
 import org.springframework.web.util.UriComponentsBuilder
 import java.net.URI
 
-data class FlyttOppgaverVedEnhetsbytteRequest(val saksnummer: String, val fraEnheter: Set<String>, val tilEnhet: String)
+data class FlyttOppgaverVedEnhetsbytteRequest(
+    val saksnummer: String,
+    val fraEnheter: Set<String>,
+    val tilEnhet: String,
+    val sporing: Sporingsdata? = null,
+)
 
 @Service
 class BidragOppgaveConsumer(

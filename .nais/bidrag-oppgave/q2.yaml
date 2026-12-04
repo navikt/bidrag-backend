@@ -9,6 +9,8 @@ env:
   APP_OPPGAVE_AUDIENCE: api://dev-fss.oppgavehandtering.oppgave/.default
   APP_ORGANISASJON_URL: https://bidrag-organisasjon.dev-fss-pub.nais.io/bidrag-organisasjon
   APP_ORGANISASJON_AUDIENCE: api://dev-fss.bidrag.bidrag-organisasjon/.default
+  APP_SAK_URL: https://bidrag-sak-q2.dev-fss-pub.nais.io
+  APP_SAK_AUDIENCE: api://dev-fss.bidrag.bidrag-sak-q2/.default
   APP_TILGANGSKONTROLL_URL: http://bidrag-tilgangskontroll
   APP_TILGANGSKONTROLL_AUDIENCE: api://dev-gcp.bidrag.bidrag-tilgangskontroll/.default
 
@@ -37,3 +39,4 @@ outbound:
   external:
     - oppgave.dev-fss-pub.nais.io
     - bidrag-organisasjon.dev-fss-pub.nais.io
+    - bidrag-sak-q2.dev-fss-pub.nais.io

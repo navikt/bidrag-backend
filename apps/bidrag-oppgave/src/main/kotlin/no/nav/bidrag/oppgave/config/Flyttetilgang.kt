@@ -6,12 +6,11 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 class Flyttetilgang {
     fun harTilgang(authentication: Authentication): Boolean {
         if (authentication !is JwtAuthenticationToken || !authentication.isAuthenticated) return false
-        val jwt = authentication.token
-        val oid = jwt.getClaimAsString("oid")
-        return !oid.isNullOrBlank() && jwt.subject == oid && erFlytteklient(authentication)
+        return erFlytteklient(authentication)
     }
 
     fun erFlytteklient(authentication: Authentication): Boolean = authentication is JwtAuthenticationToken &&
+        authentication.token.getClaimAsString("idtyp") == "app" &&
         authentication.token.getClaimAsStringList("roles")?.contains(ROLLE) == true
 
     companion object {

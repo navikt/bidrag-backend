@@ -34,6 +34,8 @@ internal class SakHendelseListenerTest : AbstractKafkaHendelseTest() {
         fun postgresProperties(registry: DynamicPropertyRegistry) = BehandlingRepositoryPostgresTest.postgresProperties(registry)
 
         private const val FLYTT_URL = "/bidrag-oppgave/api/oppgaver/enhetsbytte"
+        private const val FLYTT_BBM_URL = "/bbm/api/beregning/enhetsbytte"
+        private const val FLYTT_BEHANDLINGER_URL = "/behandling/api/v2/behandling/enhetsbytte"
     }
 
     @Test
@@ -50,6 +52,8 @@ internal class SakHendelseListenerTest : AbstractKafkaHendelseTest() {
         stubHentSak(sak)
         testDataGenerator.opprettSak("1234567", "4833")
         enableUnleashFeature(UnleashFeatures.FLYTT_OPPGAVER_VED_ENHETSBYTTE)
+        stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(204)))
+        stubFor(post(FLYTT_BEHANDLINGER_URL).willReturn(aResponse().withStatus(204)))
         stubFor(post(FLYTT_URL).willReturn(aResponse().withStatus(204)))
         val hendelse = SakHendelse(sak.saksnummer, SakKafkaHendelsestype.ENDRING)
 

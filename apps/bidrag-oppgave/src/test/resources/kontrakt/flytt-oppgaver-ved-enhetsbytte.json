@@ -1,5 +1,6 @@
 {
   "saksnummer": "1234567",
   "fraEnheter": ["4833"],
-  "tilEnhet": "4806"
+  "tilEnhet": "4806",
+  "sporing": null
 }

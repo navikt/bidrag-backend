@@ -1,6 +1,7 @@
 package no.nav.bidrag.oppgave.consumer.oppgaveapi
 
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.model.EksternOppgaveId
+import no.nav.bidrag.oppgave.consumer.oppgaveapi.model.FellesKodeverkTema
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.model.FinnOppgaverParams
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.model.OppgaveDto
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.model.OpprettOppgaveRequest
@@ -63,13 +64,14 @@ class OppgaveClient(
         .body<SokOppgaverResponse>()
         ?: throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "Oppgavesøket mangler svar")
 
-    fun hentAlleÅpneOppgaverForSak(saksnummer: String): List<OppgaveDto> {
+    fun hentAlleÅpneOppgaverForSak(saksnummer: String, temaer: List<FellesKodeverkTema>? = null): List<OppgaveDto> {
         val oppgaver = mutableListOf<OppgaveDto>()
         do {
             val respons = finnOppgaver(
                 FinnOppgaverParams(
                     saksreferanse = listOf(saksnummer),
                     statuskategori = "AAPEN",
+                    tema = temaer,
                     limit = 100,
                     offset = oppgaver.size,
                 ),

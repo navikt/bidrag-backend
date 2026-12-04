@@ -3,12 +3,14 @@ package no.nav.bidrag.arbeidsflyt.hendelse
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
 import com.github.tomakehurst.wiremock.client.WireMock.equalTo
 import com.github.tomakehurst.wiremock.client.WireMock.equalToJson
+import com.github.tomakehurst.wiremock.client.WireMock.findAll
 import com.github.tomakehurst.wiremock.client.WireMock.get
 import com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath
 import com.github.tomakehurst.wiremock.client.WireMock.post
 import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.stubFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
+import com.github.tomakehurst.wiremock.client.WireMock.urlMatching
 import com.github.tomakehurst.wiremock.client.WireMock.verify
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
@@ -24,6 +26,7 @@ import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.sak.Tilgangstype
 import no.nav.bidrag.domene.organisasjon.Enhetsnummer
 import no.nav.bidrag.domene.sak.Saksnummer
+import no.nav.bidrag.transport.dokument.Sporingsdata
 import no.nav.bidrag.transport.sak.BidragssakDto
 import no.nav.bidrag.transport.sak.FogdhistorikkDto
 import no.nav.bidrag.transport.sak.SakHendelse
@@ -36,6 +39,7 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
+import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.HttpServerErrorException
 import java.io.File
 import java.time.LocalDate
@@ -65,6 +69,8 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
     @BeforeEach
     fun settOppSak() {
         stubHentSak(sak)
+        stubFor(post(FLYTT_BEHANDLINGER_URL).willReturn(aResponse().withStatus(204)))
+        stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(204)))
         stubFor(post(FLYTT_URL).willReturn(aResponse().withStatus(204)))
         testDataGenerator.opprettSak("1234567", "4833")
         enableUnleashFeature(UnleashFeatures.FLYTT_OPPGAVER_VED_ENHETSBYTTE)
@@ -73,16 +79,81 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
     @Nested
     inner class Flytting {
         @Test
+        fun `prøver ikke BBM på nytt ved konflikt`() {
+            stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(409)))
+
+            shouldThrow<HttpClientErrorException.Conflict> { service.behandleHendelse(hendelse) }
+
+            verify(1, postRequestedFor(urlEqualTo(FLYTT_BBM_URL)))
+            verify(0, postRequestedFor(urlEqualTo(FLYTT_BEHANDLINGER_URL)))
+            verify(0, postRequestedFor(urlEqualTo(FLYTT_URL)))
+        }
+
+        @Test
+        fun `prøver ikke behandling på nytt ved konflikt`() {
+            stubFor(post(FLYTT_BEHANDLINGER_URL).willReturn(aResponse().withStatus(409)))
+
+            shouldThrow<HttpClientErrorException.Conflict> { service.behandleHendelse(hendelse) }
+
+            verify(1, postRequestedFor(urlEqualTo(FLYTT_BBM_URL)))
+            verify(1, postRequestedFor(urlEqualTo(FLYTT_BEHANDLINGER_URL)))
+            verify(0, postRequestedFor(urlEqualTo(FLYTT_URL)))
+        }
+
+        @Test
         fun `skal be bidrag-oppgave flytte oppgavene fra forrige eierfogd`() {
             service.behandleHendelse(hendelse)
 
             verify(
                 1,
+                postRequestedFor(urlEqualTo(FLYTT_BEHANDLINGER_URL))
+                    .withRequestBody(equalToJson("""{"saksnummer":"1234567","fraEnheter":["4833"],"tilEnhet":"4806"}""")),
+            )
+            verify(
+                1,
+                postRequestedFor(urlEqualTo(FLYTT_BBM_URL))
+                    .withRequestBody(equalToJson("""{"saksnummer":"1234567","fraEnheter":["4833"],"tilEnhet":"4806"}""")),
+            )
+            verify(
+                1,
                 postRequestedFor(urlEqualTo(FLYTT_URL))
                     .withRequestBody(equalToJson(File(KONTRAKT_BIDRAG_OPPGAVE).readText())),
             )
+            findAll(postRequestedFor(urlMatching("$FLYTT_BEHANDLINGER_URL|$FLYTT_BBM_URL|$FLYTT_URL")))
+                .map { it.url } shouldBe listOf(FLYTT_BBM_URL, FLYTT_BEHANDLINGER_URL, FLYTT_URL)
             lagretSak().eierfogd shouldBe "4806"
             lagretSak().flytterFraEierfogder shouldBe emptySet()
+        }
+
+        @Test
+        fun `skal sende hendelsens sporingsdata bare til bidrag-oppgave`() {
+            val sporing = Sporingsdata(
+                correlationId = "test-correlation-id",
+                brukerident = "Z123456",
+                saksbehandlersNavn = "Test Saksbehandler",
+                enhetsnummer = "4806",
+            )
+            service.behandleHendelse(hendelse.copy(sporing = sporing))
+
+            verify(
+                1,
+                postRequestedFor(urlEqualTo(FLYTT_BEHANDLINGER_URL))
+                    .withRequestBody(equalToJson("""{"saksnummer":"1234567","fraEnheter":["4833"],"tilEnhet":"4806"}""")),
+            )
+            verify(
+                1,
+                postRequestedFor(urlEqualTo(FLYTT_BBM_URL))
+                    .withRequestBody(equalToJson("""{"saksnummer":"1234567","fraEnheter":["4833"],"tilEnhet":"4806"}""")),
+            )
+            verify(
+                1,
+                postRequestedFor(urlEqualTo(FLYTT_URL))
+                    .withRequestBody(
+                        equalToJson(
+                            """{"saksnummer":"1234567","fraEnheter":["4833"],"tilEnhet":"4806","sporing":{"correlationId":"test-correlation-id","brukerident":"Z123456","saksbehandlersNavn":"Test Saksbehandler","enhetsnummer":"4806"}}""",
+                        ),
+                    ),
+            )
         }
 
         @Test
@@ -93,6 +164,46 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
 
             verify(0, postRequestedFor(urlEqualTo(FLYTT_URL)))
             lagretSak().eierfogd shouldBe "4806"
+            lagretSak().flytterFraEierfogder shouldBe setOf("4833")
+        }
+
+        @Test
+        fun `skal samle fra-enheter mens flagget er av og flytte dem når flagget slås på`() {
+            val enhetA = "4801"
+            val enhetB = "4802"
+            val enhetC = "4803"
+            val enhetD = "4804"
+            testDataGenerator.sakRepository.deleteAll()
+            testDataGenerator.sakRepository.save(Sak(saksnummer = "1234567", eierfogd = enhetA))
+            disableUnleashFeature(UnleashFeatures.FLYTT_OPPGAVER_VED_ENHETSBYTTE)
+
+            stubHentSak(sak.copy(eierfogd = Enhetsnummer(enhetB)))
+            service.behandleHendelse(hendelse)
+
+            stubHentSak(sak.copy(eierfogd = Enhetsnummer(enhetC)))
+            service.behandleHendelse(hendelse)
+
+            enableUnleashFeature(UnleashFeatures.FLYTT_OPPGAVER_VED_ENHETSBYTTE)
+            stubHentSak(sak.copy(eierfogd = Enhetsnummer(enhetD)))
+            service.behandleHendelse(hendelse)
+
+            val forventetForespørsel = """{"saksnummer":"1234567","fraEnheter":["$enhetA","$enhetB","$enhetC"],"tilEnhet":"$enhetD"}"""
+            val forventetOppgaveforespørsel = """{"saksnummer":"1234567","fraEnheter":["$enhetA","$enhetB","$enhetC"],"tilEnhet":"$enhetD","sporing":null}"""
+            verify(
+                1,
+                postRequestedFor(urlEqualTo(FLYTT_BEHANDLINGER_URL))
+                    .withRequestBody(equalToJson(forventetForespørsel, true, false)),
+            )
+            verify(
+                1,
+                postRequestedFor(urlEqualTo(FLYTT_BBM_URL))
+                    .withRequestBody(equalToJson(forventetForespørsel, true, false)),
+            )
+            verify(
+                1,
+                postRequestedFor(urlEqualTo(FLYTT_URL))
+                    .withRequestBody(equalToJson(forventetOppgaveforespørsel, true, false)),
+            )
         }
 
         @Test
@@ -146,6 +257,19 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
             lagretSak().eierfogd shouldBe "4806"
             lagretSak().flytterFraEierfogder shouldBe setOf("4833")
         }
+
+        @Test
+        fun `skal beholde ventende fra-enheter nar BBM-flyttingen feiler`() {
+            stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(500)))
+
+            shouldThrow<HttpServerErrorException> { service.behandleHendelse(hendelse) }
+
+            lagretSak().eierfogd shouldBe "4806"
+            lagretSak().flytterFraEierfogder shouldBe setOf("4833")
+            verify(0, postRequestedFor(urlEqualTo(FLYTT_BEHANDLINGER_URL)))
+            verify(postRequestedFor(urlEqualTo(FLYTT_BBM_URL)))
+            verify(0, postRequestedFor(urlEqualTo(FLYTT_URL)))
+        }
     }
 
     @Nested
@@ -165,7 +289,7 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
             verify(
                 1,
                 postRequestedFor(urlEqualTo(FLYTT_URL))
-                    .withRequestBody(equalToJson("""{"saksnummer":"1234567","fraEnheter":["4833","4806"],"tilEnhet":"4802"}""", true, false)),
+                    .withRequestBody(equalToJson("""{"saksnummer":"1234567","fraEnheter":["4833","4806"],"tilEnhet":"4802","sporing":null}""", true, false)),
             )
             lagretSak().eierfogd shouldBe "4802"
             lagretSak().flytterFraEierfogder shouldBe emptySet()
@@ -180,7 +304,7 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
             verify(
                 1,
                 postRequestedFor(urlEqualTo(FLYTT_URL))
-                    .withRequestBody(equalToJson("""{"saksnummer":"1234567","fraEnheter":["4806"],"tilEnhet":"4833"}""")),
+                    .withRequestBody(equalToJson("""{"saksnummer":"1234567","fraEnheter":["4806"],"tilEnhet":"4833","sporing":null}""")),
             )
             lagretSak().eierfogd shouldBe "4833"
             lagretSak().flytterFraEierfogder shouldBe emptySet()
@@ -245,6 +369,8 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
     }
 
     private companion object {
+        const val FLYTT_BEHANDLINGER_URL = "/behandling/api/v2/behandling/enhetsbytte"
+        const val FLYTT_BBM_URL = "/bbm/api/beregning/enhetsbytte"
         const val FLYTT_URL = "/bidrag-oppgave/api/oppgaver/enhetsbytte"
         const val KONTRAKT_BIDRAG_OPPGAVE = "../bidrag-oppgave/src/test/resources/kontrakt/flytt-oppgaver-ved-enhetsbytte.json"
     }
