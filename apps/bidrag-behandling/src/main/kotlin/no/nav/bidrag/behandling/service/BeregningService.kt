@@ -183,9 +183,9 @@ class BeregningService(
                     val beregningRequest =
                         mapper.byggGrunnlagForBeregning(behandling, søknasdbarn)
                     val beregnGrunnlag = beregningRequest.beregnGrunnlag
-                beregnSærbidragApi
-                    .beregn(
-                        beregnGrunnlag,
+                    beregnSærbidragApi
+                        .beregn(
+                            beregnGrunnlag,
                             behandling.omgjøringsdetaljer?.opprinneligVedtakstype ?: behandling.vedtakstype,
                         ).also { it.validerForSærbidrag() }
                 } catch (e: ManglerVurderingAvRimeligÅInnvilgeException) {
@@ -389,7 +389,7 @@ class BeregningService(
                 byggGrunnlagForSimuleringPrivatAvtale(behandling, grunnlagslisteSøknadsbarn.toSet())
             }
         return BidragsberegningOrkestratorRequestV2(
-            skalHensyntaLøpendeBidrag = UnleashFeatures.BEHANDLE_BARNEBIDRAG_FLERE_BARN_LØPENDE_BIDRAG.isEnabled,
+            skalHensyntaLøpendeBidrag = true,
             beregningsperiode = beregningsperiode,
             grunnlagsliste = (grunnlagslisteSøknadsbarn + grunnlagslisteSimulertPrivatAvtale).toSet().toList(),
             erDirekteAvslag = behandling.erDirekteAvslag(),
