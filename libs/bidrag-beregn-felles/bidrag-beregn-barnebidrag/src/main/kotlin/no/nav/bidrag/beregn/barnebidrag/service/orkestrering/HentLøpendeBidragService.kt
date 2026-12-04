@@ -309,6 +309,7 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
                     manuelleVedtakOppslag = manuelleVedtakOppslag,
                     besøkteVedtaksider = nesteBesøkteVedtaksider,
                 ).mapNotNull { beregning ->
+                    // Avkort beregningene fra det refererte vedtaket til delen som faktisk gjelder i denne vedtaksperioden
                     beregning.periode?.snittHalvåpent(vedtaksperiode.periode)?.let { beregning.copy(periode = it) }
                 }
 
@@ -502,6 +503,16 @@ private fun List<LøpendeBidrag>.medBeregning(
     )
 }
 
+/**
+ * Beregner snittet mellom to halvåpne månedsperioder `[fom, til)`, der `til` er eksklusiv og `null` betyr åpen periode.
+ *
+ * Kan ikke erstattes av [ÅrMånedsperiode.snitt], fordi den behandler `til` som inklusiv:
+ * for tilstøtende perioder som `[2025-01, 2025-04)` og `[2025-04, 2025-08)` returnerer `snitt` en tom/feilaktig
+ * periode `2025-04..2025-04`, mens `snittHalvåpent` returnerer `null`.
+ *
+ * Brukes til å avkorte beregninger hentet fra et referert kildevedtak til den delen som faktisk overlapper med
+ * vedtaksperioden i det gjeldende vedtaket.
+ */
 private fun ÅrMånedsperiode.snittHalvåpent(annenPeriode: ÅrMånedsperiode): ÅrMånedsperiode? {
     val overlapper = (til == null || annenPeriode.fom < til) && (annenPeriode.til == null || fom < annenPeriode.til)
     if (!overlapper) return null
