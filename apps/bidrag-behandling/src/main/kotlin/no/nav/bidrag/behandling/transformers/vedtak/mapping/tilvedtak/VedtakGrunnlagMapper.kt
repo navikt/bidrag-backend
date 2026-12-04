@@ -554,7 +554,7 @@ class VedtakGrunnlagMapper(
         } else {
             val personGrunnlag = behandling.grunnlagslisteFraVedtak!!.hentPerson(gjelderBarn.ident, gjelderBarn.stønadstype)
             behandling.grunnlagslisteFraVedtak!!.filter {
-                it.gjelderBarnReferanse == personGrunnlag!!.referanse
+                it.erPerson() || it.gjelderBarnReferanse == personGrunnlag!!.referanse
             }
         }
     }
