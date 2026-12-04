@@ -5,6 +5,7 @@ import no.nav.bidrag.beregn.core.dto.SjablonResultatGrunnlagCore
 import no.nav.bidrag.beregn.core.exception.UgyldigInputException
 import no.nav.bidrag.beregn.core.mapping.mapTilGrunnlag
 import no.nav.bidrag.beregn.core.service.BeregnService
+import no.nav.bidrag.beregn.core.service.ValutakursService
 import no.nav.bidrag.beregn.særbidrag.ManglerVurderingAvRimeligÅInnvilgeException
 import no.nav.bidrag.beregn.særbidrag.core.bidragsevne.BidragsevneCore
 import no.nav.bidrag.beregn.særbidrag.core.bidragsevne.dto.BeregnBidragsevneGrunnlagCore
@@ -34,6 +35,7 @@ import no.nav.bidrag.commons.service.sjablon.Sjablontall
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
+import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.sjablon.SjablonInnholdNavn
 import no.nav.bidrag.domene.enums.sjablon.SjablonNavn
 import no.nav.bidrag.domene.enums.sjablon.SjablonTallNavn
@@ -56,7 +58,9 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.SjablonSjablontallPeri
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SjablonTrinnvisSkattesats
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SjablonTrinnvisSkattesatsPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningSærbidrag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutakursGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.filtrerOgKonverterBasertPåEgenReferanse
+import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
 import no.nav.bidrag.transport.behandling.felles.grunnlag.opprettSluttberegningreferanse
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import org.springframework.stereotype.Service
@@ -71,6 +75,7 @@ internal class BeregnSærbidragService(
     private val bPsBeregnedeTotalbidragCore: BPsBeregnedeTotalbidragCore = BPsBeregnedeTotalbidragCore(),
     private val bpAndelSærbidragCore: BPsAndelSærbidragCore = BPsAndelSærbidragCore(),
     private val særbidragCore: SærbidragCore = SærbidragCore(),
+    private val valutakursService: ValutakursService? = null,
 ) : BeregnService() {
     fun beregn(grunnlag: BeregnGrunnlag, vedtakstype: Vedtakstype): BeregnetSærbidragResultat {
         secureLogger.debug { "Særbidragberegning - følgende request mottatt: ${commonObjectmapper.writeValueAsString(grunnlag)}" }
@@ -92,7 +97,64 @@ internal class BeregnSærbidragService(
         val sjablonListe = hentSjabloner()
 
         // Bygger grunnlag til core og utfører delberegninger
-        return utførDelberegninger(beregnGrunnlag = grunnlag, sjablontallMap = sjablontallMap, sjablonListe = sjablonListe, vedtakstype = vedtakstype)
+        val grunnlagMedValutakurser = hentManglendeValutakurser(grunnlag)
+        return utførDelberegninger(beregnGrunnlag = grunnlagMedValutakurser, sjablontallMap = sjablontallMap, sjablonListe = sjablonListe, vedtakstype = vedtakstype)
+    }
+
+    private fun hentManglendeValutakurser(grunnlag: BeregnGrunnlag): BeregnGrunnlag {
+        val løpendeGrunnlag = grunnlag.grunnlagListe.firstOrNull { it.type == Grunnlagstype.LØPENDE_BIDRAG } ?: return grunnlag
+        val løpendeBidrag = løpendeGrunnlag.innholdTilObjekt<LøpendeBidragGrunnlag>()
+        val valutaer = løpendeBidrag.løpendeBidragListe.map { it.valutakode }.distinct().filter { it != Valutakode.NOK }
+        if (valutaer.isEmpty()) return grunnlag
+
+        val kurser = grunnlag.grunnlagListe.filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }
+            .map { it.innholdTilObjekt<ValutakursGrunnlag>() }
+        val til = requireNotNull(grunnlag.periode.til) { "Beregningsperioden må ha en sluttdato ved henting av valutakurs" }
+        val manglendePerioder = valutaer.flatMap { valuta ->
+            val dekkedePerioder = kurser.filter { kurs ->
+                kurs.valutakursListe.any { it.valutakode1 == valuta && it.valutakode2 == Valutakode.NOK }
+            }.map { requireNotNull(it.periode) { "Valutakursgrunnlaget må ha en periode ved beregning" } }
+            val grenser = (listOf(grunnlag.periode.fom, til) + dekkedePerioder.flatMap { listOf(it.fom, it.tilEllerMax()) })
+                .filter { it >= grunnlag.periode.fom && it <= til }.distinct().sorted()
+            grenser.zipWithNext().map { (fom, til) -> ÅrMånedsperiode(fom, til) }
+                .filterNot { periode -> dekkedePerioder.any { it.inneholder(periode) } }
+                .map { valuta to it }
+        }
+        if (manglendePerioder.isEmpty()) return grunnlag
+        val tjeneste = valutakursService ?: throw UgyldigInputException(
+            "Kurs kreves for å regne ut bidrag i NOK. Oppgi ValutakursService eller komplette valutakursgrunnlag.",
+        )
+        val forespørsler = manglendePerioder.map { (valuta, periode) ->
+            grunnlag.copy(
+                periode = periode,
+                grunnlagListe = listOf(
+                    løpendeGrunnlag.copy(
+                        innhold = POJONode(løpendeBidrag.copy(løpendeBidragListe = løpendeBidrag.løpendeBidragListe.filter { it.valutakode == valuta })),
+                    ),
+                ),
+            )
+        }
+        val hentedeKurser = tjeneste.hentValutakursgrunnlag(forespørsler).flatMap { kursgrunnlag ->
+            val kurs = kursgrunnlag.innholdTilObjekt<ValutakursGrunnlag>()
+            val kursperiode = requireNotNull(kurs.periode) { "Valutakursgrunnlaget må ha en periode ved beregning" }
+            val valuta = kurs.valutakursListe.single { it.valutakode2 == Valutakode.NOK }.valutakode1
+            // Avgrens innhentede halvårskurser til hullene, slik at oppgitte kurser beholder prioritet.
+            manglendePerioder.filter {
+                it.first == valuta && it.second.fom < kursperiode.tilEllerMax() && kursperiode.fom < it.second.tilEllerMax()
+            }.map { (_, periode) ->
+                val avgrensetPeriode = ÅrMånedsperiode(maxOf(periode.fom, kursperiode.fom), minOf(periode.tilEllerMax(), kursperiode.tilEllerMax()))
+                kursgrunnlag.copy(
+                    referanse = "${kursgrunnlag.referanse}_${avgrensetPeriode.fom}_${avgrensetPeriode.til}",
+                    innhold = POJONode(
+                        kurs.copy(periode = avgrensetPeriode),
+                    ),
+                )
+            }
+        }
+        require(hentedeKurser.none { hentet -> grunnlag.grunnlagListe.any { it.referanse == hentet.referanse } }) {
+            "Innhentet valutakursgrunnlag har en referanse som allerede finnes"
+        }
+        return grunnlag.copy(grunnlagListe = grunnlag.grunnlagListe + hentedeKurser)
     }
 
     fun validerForBeregning(
@@ -131,7 +193,7 @@ internal class BeregnSærbidragService(
         return beregnBPAndelSærbidrag(bpAndelSærbidragGrunnlagTilCore).resultatPeriodeListe.any { it.resultat.barnetErSelvforsørget }
     }
 
-    fun validerValutakode(løpendeBidragGrunnlag: LøpendeBidragGrunnlag): Boolean = løpendeBidragGrunnlag.løpendeBidragListe.all { it.valutakode == "NOK" }
+    fun validerValutakode(løpendeBidragGrunnlag: LøpendeBidragGrunnlag): Boolean = løpendeBidragGrunnlag.løpendeBidragListe.all { it.valutakode == Valutakode.NOK }
 
     // ==================================================================================================================================================
     // Bygger grunnlag til core og kaller delberegninger
@@ -330,7 +392,7 @@ internal class BeregnSærbidragService(
         secureLogger.debug {
             "BPs Beregnede Totalbidrag - resultat av beregning: ${
                 commonObjectmapper.writeValueAsString(
-                    bPsBeregnedeTotalbidragResultatFraCore.resultatPeriode,
+                    bPsBeregnedeTotalbidragResultatFraCore.resultatPeriodeListe,
                 )
             }"
         }
@@ -517,8 +579,8 @@ internal class BeregnSærbidragService(
     ): MutableList<GrunnlagDto> {
         val resultatGrunnlagListe = mutableListOf<GrunnlagDto>()
         val grunnlagReferanseListe =
-            resultatFraCore.resultatPeriode
-                .grunnlagsreferanseListe
+            resultatFraCore.resultatPeriodeListe
+                .flatMap { it.grunnlagsreferanseListe }
                 .distinct()
 
         // Matcher mottatte grunnlag med grunnlag som er brukt i beregningen og mapper ut
@@ -646,7 +708,8 @@ internal class BeregnSærbidragService(
         // Filtrerer ut delberegninger som er brukt som grunnlag
         val bidragsevneListe = grunnlagTilCore.bidragsevnePeriodeListe
             .filter { grunnlagReferanseListe.contains(it.referanse) }
-        val bPsBeregnedeTotalbidrag = grunnlagTilCore.bPsBeregnedeTotalbidragPeriodeCore
+        val bPsBeregnedeTotalbidragListe = grunnlagTilCore.bPsBeregnedeTotalbidragPeriodeListe
+            .filter { grunnlagReferanseListe.contains(it.referanse) }
         val bPsAndelSærbidragListe = grunnlagTilCore.bPsAndelSærbidragPeriodeListe
             .filter { grunnlagReferanseListe.contains(it.referanse) }
 
@@ -660,12 +723,14 @@ internal class BeregnSærbidragService(
         )
 
         // Mapper ut delberegning sum løpende bidrag
-        resultatGrunnlagListe.add(
-            mapDelberegningBPsBeregnedeTotalbidrag(
-                bPsBeregnedeTotalbidrag = bPsBeregnedeTotalbidrag,
-                beregnBPsBeregnedeTotalbidragResultatCore = bPsBeregnedeTotalbidragResultatCore,
-                bidragspliktigReferanse = bidragspliktigReferanse,
-            ),
+        resultatGrunnlagListe.addAll(
+            bPsBeregnedeTotalbidragListe.map {
+                mapDelberegningBPsBeregnedeTotalbidrag(
+                    bPsBeregnedeTotalbidrag = it,
+                    beregnBPsBeregnedeTotalbidragResultatCore = bPsBeregnedeTotalbidragResultatCore,
+                    bidragspliktigReferanse = bidragspliktigReferanse,
+                )
+            },
         )
 
         // Mapper ut delberegning BPs andel særbidrag
@@ -739,7 +804,8 @@ internal class BeregnSærbidragService(
                 beregnetBidragPerBarnListe = bPsBeregnedeTotalbidrag.beregnetBidragPerBarnListe,
             ),
         ),
-        grunnlagsreferanseListe = beregnBPsBeregnedeTotalbidragResultatCore.resultatPeriode
+        grunnlagsreferanseListe = beregnBPsBeregnedeTotalbidragResultatCore.resultatPeriodeListe
+            .single { it.periode == bPsBeregnedeTotalbidrag.periode }
             .grunnlagsreferanseListe
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it }),
         gjelderReferanse = bidragspliktigReferanse,
