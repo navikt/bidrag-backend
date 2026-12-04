@@ -109,6 +109,8 @@ Systemene faller ikke lenger stille tilbake til én ident når bidrag-person sva
 
 At bidrag-person er nede, testes av utviklerne, ikke i denne testen.
 
+Får du en feilside, kan årsaken være at bidrag-person ikke svarer i Q2. Sjekk da om en annen person også gir feil, før du melder feil på endringen. Gir alle personer feil, er det bidrag-person.
+
 ## Steg som kan avvike
 
 Stegene i J3, F3, S4, A3, B5 og X8 kan avvike fra skjermbildet. Si fra hvis et steg ikke finnes.
