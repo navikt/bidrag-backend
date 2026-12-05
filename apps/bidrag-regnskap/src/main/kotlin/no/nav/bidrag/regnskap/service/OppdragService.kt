@@ -2,6 +2,7 @@ package no.nav.bidrag.regnskap.service
 
 import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.IdentIkkeKjentIPdlException
 import no.nav.bidrag.commons.util.IdentUtils
 import no.nav.bidrag.commons.util.SjekkForNyIdent
 import no.nav.bidrag.commons.util.builder
@@ -165,11 +166,19 @@ class OppdragService(
         return null
     }
 
-    /** Alle identene til personen fra bidrag-person. Identer som ikke er personidenter (for eksempel samhandler eller NAV), brukes som de er. */
-    private fun alleIdenter(ident: String): List<String> = if (Ident(ident).erPersonIdent()) {
-        KanoniskPersonidentitet.builder(identConsumer).ident(ident).build().alle.map { it.verdi }
-    } else {
-        listOf(ident)
+    /**
+     * Alle identene til personen fra bidrag-person. Identer som ikke er personidenter (for eksempel samhandler eller NAV), brukes som de er.
+     * Kjenner ikke PDL identen, finnes det ingen andre identer å søke på, og bare den gitte identen brukes. Svarer ikke bidrag-person,
+     * kastes feilen, slik at hendelsen prøves på nytt.
+     */
+    private fun alleIdenter(ident: String): List<String> {
+        if (!Ident(ident).erPersonIdent()) return listOf(ident)
+        return try {
+            KanoniskPersonidentitet.builder(identConsumer).ident(ident).build().alle.map { it.verdi }
+        } catch (e: IdentIkkeKjentIPdlException) {
+            LOGGER.warn { "PDL kjenner ikke identen. Søker oppdrag bare på den gitte identen." }
+            listOf(ident)
+        }
     }
 
     private fun opprettOppdrag(hendelse: Hendelse): Oppdrag {

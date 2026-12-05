@@ -11,6 +11,7 @@ import io.mockk.verify
 import no.nav.bidrag.commons.unleash.UnleashFeaturesProvider
 import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.commons.util.IdentUtils
+import no.nav.bidrag.commons.util.KanoniskPersonidentitetException
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -377,6 +379,36 @@ class OppdragServiceTest {
 
             verify(exactly = 0) { personhendelseService.oppdaterKravhaver(any(), any()) }
             verify(exactly = 0) { personhendelseService.oppdaterSkyldner(any(), any()) }
+        }
+
+        @Test
+        fun `skal søke bare på den gitte identen når PDL ikke kjenner identen`() {
+            val kravhaver = genererFødselsnummer()
+            val skyldner = genererFødselsnummer()
+            val hendelse = TestData.opprettHendelse(kravhaverIdent = kravhaver, skyldnerIdent = skyldner)
+
+            every { oppdragsperiodeService.opprettNyOppdragsperiode(any(), any(), any()) } returns TestData.opprettOppdragsperiode()
+            every { identConsumer.hentPersonidenter(kravhaver) } returns null
+            every { identConsumer.hentPersonidenter(skyldner) } returns null
+            every { persistenceService.hentOppdragPaUnikeIdentifikatorer(any(), any(), any(), any()) } returns null
+
+            oppdragService.lagreHendelse(hendelse)
+
+            verify { persistenceService.hentOppdragPaUnikeIdentifikatorer(any(), eq(kravhaver), eq(skyldner), any()) }
+            verify(exactly = 0) { personhendelseService.oppdaterKravhaver(any(), any()) }
+            verify(exactly = 0) { personhendelseService.oppdaterSkyldner(any(), any()) }
+        }
+
+        @Test
+        fun `skal kaste feilen når bidrag-person ikke svarer, så hendelsen prøves på nytt`() {
+            val kravhaver = genererFødselsnummer()
+            val skyldner = genererFødselsnummer()
+            val hendelse = TestData.opprettHendelse(kravhaverIdent = kravhaver, skyldnerIdent = skyldner)
+
+            every { identConsumer.hentPersonidenter(any()) } throws IllegalStateException("bidrag-person svarer ikke")
+            every { persistenceService.hentOppdragPaUnikeIdentifikatorer(any(), any(), any(), any()) } returns null
+
+            assertThrows<KanoniskPersonidentitetException> { oppdragService.lagreHendelse(hendelse) }
         }
 
         @Test
