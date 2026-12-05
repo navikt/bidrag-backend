@@ -47,6 +47,7 @@ import no.nav.bidrag.behandling.ugyldigForespørsel
 import no.nav.bidrag.commons.security.utils.TokenUtils
 import no.nav.bidrag.commons.service.forsendelse.bidragsmottaker
 import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.hentGjeldendeIdenter
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.behandling.Behandlingstatus
 import no.nav.bidrag.domene.enums.behandling.tilStønadstype
@@ -55,6 +56,7 @@ import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.vedtak.Innkrevingstype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
+import no.nav.bidrag.domene.ident.Ident
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.beregning.felles.FeilregistrerSøknadRequest
@@ -227,13 +229,14 @@ class ForholdsmessigFordelingService(
             }
             val behandlerEnhet = kravhaverService.finnEnhetForBarnIBehandling(behandling, request?.opprettetAvEnhet)
             val relevanteKravhavere = kravhaverService.hentAlleRelevanteKravhavere(behandling).toMutableSet()
-            val eksisterendeSøknadsbarn = finnEksisterendeSøknadsbarn(behandling, reevaluerSøkndasbarn)
-
             leggTilManglendeSøknadsbarnIKravhavere(reevaluerSøkndasbarn, relevanteKravhavere, behandling)
+
+            val nøkkel = barnNøkkel(behandling, relevanteKravhavere)
+            val eksisterendeSøknadsbarn = finnEksisterendeSøknadsbarn(behandling, reevaluerSøkndasbarn, nøkkel)
 
             val relevanteKravhavereIkkeSøknadsbarn =
                 relevanteKravhavere
-                    .filter { !eksisterendeSøknadsbarn.contains(it.distinctKey) }
+                    .filter { !eksisterendeSøknadsbarn.contains(nøkkel.kravhaver(it)) }
                     .toSet()
 
             overføringService.overførÅpneBehandlingTilHovedbehandling(behandling, relevanteKravhavereIkkeSøknadsbarn)
@@ -259,7 +262,7 @@ class ForholdsmessigFordelingService(
             }
 
             oppdaterGebyrDetaljerRollerIBehandling(behandling, relevanteKravhavere)
-            oppdaterFFDetaljerPåSøknadsbarn(behandling, relevanteKravhavere, eksisterendeSøknadsbarn, originalBM)
+            oppdaterFFDetaljerPåSøknadsbarn(behandling, relevanteKravhavere, eksisterendeSøknadsbarn, originalBM, nøkkel)
 
             overføringService.giSakTilgangTilEnhet(behandling, behandlerEnhet)
             syncGebyrSøknadReferanse(behandling)
@@ -377,14 +380,39 @@ class ForholdsmessigFordelingService(
     @Transactional
     fun leggTilEllerSlettBarnFraBehandlingSomErIFF(request: OppdaterBarnFraFFRequest) = barnService.leggTilEllerSlettBarnFraBehandlingSomErIFF(request)
 
+    /**
+     * Nøkler for barn med gjeldende ident i stedet for den lagrede identen, slik at et søknadsbarn og en kravhaver som er samme
+     * barn med ulike identer, gir samme nøkkel. Formatet er ellers det samme som `identStønadstypeNøkkel` og `distinctKey`.
+     */
+    class BarnNøkkel(
+        private val gjeldendeIdent: (String) -> String,
+    ) {
+        fun søknadsbarn(rolle: Rolle) = "${gjeldendeIdent(rolle.ident!!)}_${rolle.stønadstype ?: rolle.behandling.stonadstype ?: "null"}"
+
+        fun kravhaver(kravhaver: SakKravhaver) = "${gjeldendeIdent(kravhaver.kravhaver)}_${kravhaver.stønadstype ?: "null"}"
+    }
+
+    private fun barnNøkkel(
+        behandling: Behandling,
+        kravhavere: Collection<SakKravhaver>,
+    ): BarnNøkkel {
+        val identer =
+            (behandling.søknadsbarn.mapNotNull { it.ident } + kravhavere.map { it.kravhaver })
+                .filter { it.isNotEmpty() && Ident(it).erPersonIdent() }
+        if (identConsumer == null || identer.isEmpty()) return BarnNøkkel { it }
+        val gjeldende = identConsumer.hentGjeldendeIdenter(identer)
+        return BarnNøkkel { ident -> gjeldende[ident] ?: ident }
+    }
+
     private fun finnEksisterendeSøknadsbarn(
         behandling: Behandling,
         reevaluerSøkndasbarn: Pair<String, Stønadstype?>?,
+        nøkkel: BarnNøkkel,
     ): List<String> = behandling.søknadsbarn
         .filter {
             reevaluerSøkndasbarn == null ||
                 (!reevaluerSøkndasbarn.erSamme(it.ident!!, it.stønadstype))
-        }.map { it.identStønadstypeNøkkel }
+        }.map { nøkkel.søknadsbarn(it) }
 
     private fun leggTilManglendeSøknadsbarnIKravhavere(
         reevaluerSøkndasbarn: Pair<String, Stønadstype?>?,
@@ -446,8 +474,9 @@ class ForholdsmessigFordelingService(
         relevanteKravhavere: Set<SakKravhaver>,
         eksisterendeSøknadsbarn: List<String>,
         originalBM: String?,
+        nøkkel: BarnNøkkel,
     ) {
-        val søknaderSøknadsbarn = relevanteKravhavere.filter { eksisterendeSøknadsbarn.contains(it.distinctKey) }.toSet()
+        val søknaderSøknadsbarn = relevanteKravhavere.filter { eksisterendeSøknadsbarn.contains(nøkkel.kravhaver(it)) }.toSet()
 
         behandling.søknadsbarn.forEach { barn ->
             if (barn.forholdsmessigFordeling == null) {
@@ -656,7 +685,7 @@ class ForholdsmessigFordelingService(
 
         // Feilhåndtering hvis opprettelse av FF feilet
         if (behandling.metadata?.getOpprettelseEllerOppdateringAvFFFeilet() == true) {
-            oppdaterFFDetaljerPåSøknadsbarn(behandling, emptySet(), emptyList(), null)
+            oppdaterFFDetaljerPåSøknadsbarn(behandling, emptySet(), emptyList(), null, BarnNøkkel { it })
             val nyesteLøpendeBidragGrunnlag = sjekkBeregningKreverForholdsmessigFordeling(behandling, maskerSensitivInfo = false).løpendeBidragBarn
             val behandlerEnhet = kravhaverService.finnEnhetForBarnIBehandling(behandling)
             overføringService.giSakTilgangTilEnhet(behandling, behandlerEnhet)
@@ -1314,9 +1343,10 @@ class ForholdsmessigFordelingService(
                 }
         val behandlesAvEnhet = kravhaverService.finnEnhetForBarnIBehandling(behandling, opprettetAvEnhet)
 
-        val eksisterendeSøknadsbarn = behandling.søknadsbarn.map { it.identStønadstypeNøkkel }
         val relevanteKravhavere = kravhaverService.hentAlleRelevanteKravhavere(behandling)
-        val relevanteKravhavereIkkeSøknadsbarn = relevanteKravhavere.filter { !eksisterendeSøknadsbarn.contains(it.distinctKey) }
+        val nøkkel = barnNøkkel(behandling, relevanteKravhavere)
+        val eksisterendeSøknadsbarn = behandling.søknadsbarn.map { nøkkel.søknadsbarn(it) }
+        val relevanteKravhavereIkkeSøknadsbarn = relevanteKravhavere.filter { !eksisterendeSøknadsbarn.contains(nøkkel.kravhaver(it)) }
         val alleRelevanteKravhavere = relevanteKravhavereIkkeSøknadsbarn + relevanteKravhavere
         val bpsBarnMedLøpendeBidragEllerPrivatAvtale =
             if (relevanteKravhavereIkkeSøknadsbarn.isEmpty() && finnesLøpendeBidragSomOverlapperMedEldsteVirkning) {
