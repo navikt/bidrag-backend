@@ -46,6 +46,7 @@ import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregn
 import no.nav.bidrag.behandling.ugyldigForespørsel
 import no.nav.bidrag.commons.security.utils.TokenUtils
 import no.nav.bidrag.commons.service.forsendelse.bidragsmottaker
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.behandling.Behandlingstatus
 import no.nav.bidrag.domene.enums.behandling.tilStønadstype
@@ -99,6 +100,7 @@ class ForholdsmessigFordelingService(
     private val virkningstidspunktService: VirkningstidspunktService,
     private val underholdService: UnderholdService,
     private val transactionManager: PlatformTransactionManager? = null,
+    private val identConsumer: IdentConsumer? = null,
 ) {
     @Value($$"${min-antall-minutter-siden-synkroniser-forholdsmessig-fordeling:60}")
     lateinit var grenseSynkroniserFF: String
@@ -109,6 +111,7 @@ class ForholdsmessigFordelingService(
             behandlingRepository = behandlingRepository,
             beløpshistorikkConsumer = beløpshistorikkConsumer,
             bbmConsumer = bbmConsumer,
+            identConsumer = identConsumer,
         )
 
     private val søknadService =
