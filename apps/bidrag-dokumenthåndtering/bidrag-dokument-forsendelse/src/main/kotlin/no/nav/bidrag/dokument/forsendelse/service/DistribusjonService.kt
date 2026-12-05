@@ -48,7 +48,7 @@ class DistribusjonService(
     fun validerKanDistribuere(forsendelseId: Long) {
         val forsendelse = forsendelseTjeneste.medForsendelseId(forsendelseId) ?: fantIkkeForsendelse(forsendelseId)
 
-        forsendelse.validerKanDistribuere(forsendelse.mottakerErGjelder(identConsumer))
+        forsendelse.validerKanDistribuere { forsendelse.mottakerErGjelder(identConsumer) }
     }
 
     @Transactional
