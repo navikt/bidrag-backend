@@ -1169,6 +1169,57 @@ class BisysServiceTest(
     }
 
     @Test
+    fun `skal ikke legge til barn i FF-søknad på nytt når barnet allerede er under behandling i søknaden`() {
+        testdataManager.lagreKodeSøknadsstatus(
+            listOf(
+                opprettKodeSøknadStatus(kode = "UB", lukketStatus = "0"),
+            ),
+        )
+        val roller =
+            testdataManager.lagreRoller(
+                listOf(
+                    opprettRolle(saksnummer = SAKSNUMMER_1, fnr = PERSONIDENT_BP_1, rolletype = "BP"),
+                    opprettRolle(saksnummer = SAKSNUMMER_1, fnr = PERSONIDENT_BM_1, rolletype = "BM"),
+                    opprettRolle(saksnummer = SAKSNUMMER_1, fnr = PERSONIDENT_BARN_1, rolletype = "BA"),
+                ),
+            )
+        val blankett =
+            testdataManager
+                .lagreBlankettListe(
+                    listOf(
+                        opprettBlankett(saksnummer = SAKSNUMMER_1, søknadFraKode = "ET", søknadstype = "FF"),
+                    ),
+                ).first()
+        val søknad =
+            testdataManager
+                .lagreSøknadListe(
+                    listOf(
+                        opprettSøknad(
+                            saksnummer = SAKSNUMMER_1,
+                            blankettid = blankett.blankettid!!,
+                            søknadsgruppekode = "BI",
+                        ),
+                    ),
+                ).first()
+        testdataManager.lagreSøknadslinjeListe(
+            listOf(
+                opprettSøknadslinje(
+                    søknadsid = søknad.søknadsid!!,
+                    rolleid = roller[2].rolleid!!,
+                    innbetaltBeløp = null,
+                    søknadsstatuskode = "UB",
+                    gruppeKombinasjonskode = "BI",
+                    saksnummer = SAKSNUMMER_1,
+                ),
+            ),
+        )
+
+        bisysService.leggTilBarnIFFSøknad(LeggTilBarnIFFSøknadRequest(søknadsid = søknad.søknadsid!!, personidentBarn = PERSONIDENT_BARN_1))
+
+        testdataManager.hentSøknadslinjerForSøknadMedId(søknad.søknadsid!!)!!.shouldHaveSize(1)
+    }
+
+    @Test
     fun `skal resette søknadslinje til under behandling for barn i FF-søknad som ligger som feilregistrert i søknad fra før`() {
         testdataManager.lagreKodeSøknadsstatus(
             listOf(

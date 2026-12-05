@@ -930,6 +930,7 @@ class BisysService(
             if (søknadslinjeBarn.søknadStatuskode != Behandlingstatus.FEILREGISTRERT.bisysKode) {
                 val melding = "Barn med personident: ${request.personidentBarn} er allerede lagt til i søknad med id: ${request.søknadsid}"
                 secureLogger.info { melding }
+                return
             } else {
                 // Barnet er tidligere feilregistrert, oppdaterer status tilbake til UB
                 søknadslinjeBarn.søknadStatuskode = Behandlingstatus.UNDER_BEHANDLING.bisysKode
