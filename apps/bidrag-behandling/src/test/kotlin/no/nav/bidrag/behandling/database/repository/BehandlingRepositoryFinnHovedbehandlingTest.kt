@@ -10,6 +10,7 @@ import no.nav.bidrag.behandling.database.datamodell.json.Omgjøringsdetaljer
 import no.nav.bidrag.behandling.utils.testdata.oppretteTestbehandling
 import no.nav.bidrag.behandling.utils.testdata.testdataBP
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
+import no.nav.bidrag.generer.testdata.person.genererFødselsnummer
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.transaction.annotation.Transactional
@@ -31,7 +32,7 @@ class BehandlingRepositoryFinnHovedbehandlingTest : TestContainerRunner() {
         // When
         val funnet =
             behandlingRepository.finnHovedbehandlingForBpVedFF(
-                testdataBP.ident,
+                listOf(testdataBP.ident),
                 OPPRINNELIG_VEDTAKSID,
                 OMGJORT_VEDTAKSID_I_HOVEDBEHANDLING,
             )
@@ -49,7 +50,7 @@ class BehandlingRepositoryFinnHovedbehandlingTest : TestContainerRunner() {
         // When
         val funnet =
             behandlingRepository.finnHovedbehandlingForBpVedFF(
-                testdataBP.ident,
+                listOf(testdataBP.ident),
                 OPPRINNELIG_VEDTAKSID,
                 ANNET_OMGJORT_VEDTAKSID_I_KJEDEN,
             )
@@ -64,11 +65,46 @@ class BehandlingRepositoryFinnHovedbehandlingTest : TestContainerRunner() {
         val hovedbehandling = lagreKlageHovedbehandlingForFF()
 
         // When
-        val funnet = behandlingRepository.finnHovedbehandlingForBpVedFF(testdataBP.ident, OPPRINNELIG_VEDTAKSID)
+        val funnet = behandlingRepository.finnHovedbehandlingForBpVedFF(listOf(testdataBP.ident), OPPRINNELIG_VEDTAKSID)
 
         // Then
         funnet.shouldNotBeNull()
         funnet.id shouldBe hovedbehandling.id
+    }
+
+    @Test
+    fun `skal finne hovedbehandling for FF når BP er lagret med en annen av identene sine`() {
+        // Given
+        val hovedbehandling = lagreKlageHovedbehandlingForFF()
+
+        // When
+        val funnet =
+            behandlingRepository.finnHovedbehandlingForBpVedFF(
+                listOf(genererFødselsnummer(), testdataBP.ident),
+                OPPRINNELIG_VEDTAKSID,
+                OMGJORT_VEDTAKSID_I_HOVEDBEHANDLING,
+            )
+
+        // Then
+        funnet.shouldNotBeNull()
+        funnet.id shouldBe hovedbehandling.id
+    }
+
+    @Test
+    fun `skal ikke finne hovedbehandling for FF når ingen av identene er BP sine`() {
+        // Given
+        lagreKlageHovedbehandlingForFF()
+
+        // When
+        val funnet =
+            behandlingRepository.finnHovedbehandlingForBpVedFF(
+                listOf(genererFødselsnummer()),
+                OPPRINNELIG_VEDTAKSID,
+                OMGJORT_VEDTAKSID_I_HOVEDBEHANDLING,
+            )
+
+        // Then
+        funnet.shouldBeNull()
     }
 
     private fun lagreKlageHovedbehandlingForFF(): Behandling {

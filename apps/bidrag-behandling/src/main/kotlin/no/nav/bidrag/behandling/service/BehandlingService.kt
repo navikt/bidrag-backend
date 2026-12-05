@@ -348,7 +348,7 @@ class BehandlingService(
             !behandlingstyperSomIkkeSkalInkluderesIFF.contains(opprettBehandling.behandlingstype)
         ) {
             val bp = opprettBehandling.roller.find { it.rolletype == Rolletype.BIDRAGSPLIKTIG }
-            behandlingRepository.finnHovedbehandlingForBpVedFF(bp!!.ident!!.verdi)?.let { behandling ->
+            behandlingRepository.finnHovedbehandlingForBpVedFF(identConsumer.kanoniskPersonidentitet(bp!!.ident!!.verdi).identverdier())?.let { behandling ->
                 val bm = opprettBehandling.roller.find { it.rolletype == Rolletype.BIDRAGSMOTTAKER }
                 val søknadsdetaljer =
                     ForholdsmessigFordelingSøknadBarn(
@@ -846,7 +846,7 @@ class BehandlingService(
             behandlingRepository.findBehandlingById(behandlingId).get().let {
                 if (it.erIForholdsmessigFordeling && UnleashFeatures.BEHANDLE_BARNEBIDRAG_FLERE_BARN_LØPENDE_BIDRAG.isEnabled) {
                     behandlingRepository.finnHovedbehandlingForBpVedFF(
-                        it.bidragspliktig!!.ident!!,
+                        identConsumer.kanoniskPersonidentitet(it.bidragspliktig!!.ident!!).identverdier(),
                         it.omgjøringsdetaljer?.opprinneligVedtakId,
                         it.omgjøringsdetaljer?.omgjørVedtakId,
                     )!!

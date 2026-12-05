@@ -269,7 +269,7 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
         SELECT b.* FROM behandling b
         JOIN rolle br ON br.behandling_id = b.id
         WHERE br.rolletype = 'BIDRAGSPLIKTIG'
-          AND br.ident = :bpIdent
+          AND br.ident IN (:bpIdenter)
           and ((:opprinneligVedtakId is not null and b.klagedetaljer is not null) or (:opprinneligVedtakId is null and b.klagedetaljer is null))
           AND b.deleted = false
           AND b.vedtakstidspunkt IS NULL
@@ -281,7 +281,7 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
         nativeQuery = true,
     )
     fun finnHovedbehandlingForBpVedFF(
-        @Param("bpIdent") bpIdent: String,
+        @Param("bpIdenter") bpIdenter: Collection<String>,
         @Param("opprinneligVedtakId") opprinneligVedtakId: Int? = null,
         @Param("omgjørVedtakId") omgjørVedtakId: Int? = null,
     ): Behandling?
