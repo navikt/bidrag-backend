@@ -8,6 +8,8 @@ import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import no.nav.bidrag.commons.service.AppContext
 import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.transport.person.Identgruppe
+import no.nav.bidrag.transport.person.PersonidentDto
 import no.nav.security.mock.oauth2.MockOAuth2Server
 import no.nav.security.mock.oauth2.token.DefaultOAuth2TokenCallback
 import no.nav.security.token.support.spring.test.EnableMockOAuth2Server
@@ -48,6 +50,7 @@ class SpringH2TestRunner {
     @BeforeEach
     fun mockSetup() {
         every { identConsumer.hentAlleIdenter(any()) }.answers { listOf(firstArg()) }
+        every { identConsumer.hentPersonidenter(any()) }.answers { listOf(PersonidentDto(firstArg(), false, Identgruppe.FOLKEREGISTERIDENT)) }
         every { identConsumer.hentGjeldendeIdent(any()) }.answers { firstArg() }
         every { identConsumer.hentPersonInformasjon(any()) }.answers { null }
         mockkObject(AppContext)

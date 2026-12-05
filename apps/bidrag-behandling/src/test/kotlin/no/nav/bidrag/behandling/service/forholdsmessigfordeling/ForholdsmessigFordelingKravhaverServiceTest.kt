@@ -18,6 +18,7 @@ import no.nav.bidrag.behandling.database.datamodell.Behandling
 import no.nav.bidrag.behandling.database.datamodell.PrivatAvtale
 import no.nav.bidrag.behandling.database.datamodell.Rolle
 import no.nav.bidrag.behandling.database.repository.BehandlingRepository
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.domene.enums.behandling.Behandlingstatus
 import no.nav.bidrag.domene.enums.behandling.Behandlingstema
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
@@ -35,6 +36,8 @@ import no.nav.bidrag.transport.behandling.beregning.felles.HentBPsÅpneSøknader
 import no.nav.bidrag.transport.behandling.beregning.felles.HentSøknad
 import no.nav.bidrag.transport.behandling.beregning.felles.PartISøknad
 import no.nav.bidrag.transport.behandling.hendelse.BehandlingStatusType
+import no.nav.bidrag.transport.person.Identgruppe
+import no.nav.bidrag.transport.person.PersonidentDto
 import no.nav.bidrag.transport.sak.BidragssakDto
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -56,6 +59,9 @@ class ForholdsmessigFordelingKravhaverServiceTest {
     @MockK
     lateinit var bbmConsumer: BidragBBMConsumer
 
+    @MockK(relaxed = true)
+    lateinit var identConsumer: IdentConsumer
+
     private lateinit var service: ForholdsmessigFordelingKravhaverService
 
     @BeforeEach
@@ -68,6 +74,7 @@ class ForholdsmessigFordelingKravhaverServiceTest {
                     behandlingRepository = behandlingRepository,
                     beløpshistorikkConsumer = beløpshistorikkConsumer,
                     bbmConsumer = bbmConsumer,
+                    identConsumer = identConsumer,
                 ),
             )
     }
@@ -119,6 +126,21 @@ class ForholdsmessigFordelingKravhaverServiceTest {
         hentÅpenSøknad(Stønadstype.BIDRAG18AAR, "barn2") shouldBe null
         hentÅpenSøknad(Stønadstype.BIDRAG18AAR, null) shouldBe null
         hentÅpenSøknad(Stønadstype.BIDRAG18AAR, "barn1")?.søknadsid shouldBe 1
+    }
+
+    @Test
+    fun `hentÅpenSøknadFFForBP skal gjenbruke 18 års søknad som er lagret på en tidligere ident til barnet`() {
+        val tidligereIdent = "41017512345"
+        val gjeldendeIdent = "01017512345"
+        every { identConsumer.hentPersonidenter(gjeldendeIdent) } returns
+            listOf(
+                PersonidentDto(gjeldendeIdent, false, Identgruppe.FOLKEREGISTERIDENT),
+                PersonidentDto(tidligereIdent, true, Identgruppe.FOLKEREGISTERIDENT),
+            )
+        every { bbmConsumer.hentÅpneSøknaderForBp(any()) } returns
+            HentBPsÅpneSøknaderResponse(listOf(åpenFFSøknad(1, listOf(tidligereIdent), Behandlingstema.BIDRAG_18_ÅR)))
+
+        hentÅpenSøknad(Stønadstype.BIDRAG18AAR, gjeldendeIdent)?.søknadsid shouldBe 1
     }
 
     @Test

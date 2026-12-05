@@ -9,6 +9,7 @@ import jakarta.annotation.PostConstruct
 import no.nav.bidrag.commons.security.api.EnableSecurityConfiguration
 import no.nav.bidrag.commons.service.KodeverkProvider
 import no.nav.bidrag.commons.util.CustomJacksonHttpMessageConverter
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.commons.web.config.RestOperationsAzure
 import no.nav.bidrag.commons.web.interceptor.BearerTokenClientInterceptor
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragDokumentBestillingConsumer
@@ -44,7 +45,7 @@ import java.lang.reflect.Type
 
 @Configuration
 @EnableSecurityConfiguration
-@Import(RestOperationsAzure::class)
+@Import(RestOperationsAzure::class, IdentConsumer::class)
 class RestConfig(
     @Value($$"${KODEVERK_URL}") kodeverkUrl: String,
 ) : WebMvcConfigurer {

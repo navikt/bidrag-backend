@@ -37,11 +37,14 @@ import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.AldersjusteresManue
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.AldersjusteringOrchestrator
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.BeregnBasertPåVedtak
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.SkalIkkeAldersjusteresException
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.commons.util.RequestContextAsyncContext
 import no.nav.bidrag.commons.util.SecurityCoroutineContext
+import no.nav.bidrag.commons.util.builder
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
+import no.nav.bidrag.domene.ident.KanoniskPersonidentitet
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.domene.sak.Stønadsid
@@ -74,11 +77,12 @@ class AldersjusteringService(
     private val oppgaveService: OppgaveService,
     private val personConsumer: BidragPersonConsumer,
     private val forsendelseBestillingService: ForsendelseBestillingService,
+    private val identConsumer: IdentConsumer,
 ) {
     fun hentAldersjusteringstatusForBarnOgSak(request: HentAldersjusteringStatusRequest): AldersjusteringResultatlisteResponse = AldersjusteringResultatlisteResponse(
         request.barnListe.map {
             val barn =
-                barnRepository.findByKravhaverAndSaksnummer(it.verdi, request.saksnummer.verdi)
+                barnRepository.finnBarnForKravhaverIdenterOgSaksnummer(alleIdenter(it), request.saksnummer.verdi)
                     ?: ugyldigForespørsel("Fant ikke barn med fødselsnummer $it og sak ${request.saksnummer}")
             val alderBarn = request.år - (barn.fødselsdato?.year ?: 0)
             val aldersjustering =
@@ -113,6 +117,8 @@ class AldersjusteringService(
         },
     )
 
+    private fun alleIdenter(barn: Personident): List<String> = KanoniskPersonidentitet.builder(identConsumer).ident(barn).build().alle.map { it.verdi }
+
     fun kjørAldersjusteringForSak(
         saksnummer: Saksnummer,
         år: Int,
@@ -123,7 +129,7 @@ class AldersjusteringService(
         val barnISaken = sak.roller.filter { it.type == Rolletype.BARN }
         val barnListe =
             barnISaken
-                .flatMap { barnRepository.findAllByKravhaver(it.fødselsnummer!!.verdi) }
+                .flatMap { barnRepository.findAllByKravhaverIn(alleIdenter(it.fødselsnummer!!)) }
                 .filter { riktigAldersgruppeForAldersjustering(it, år) }
 
         return opprettOgUtførAldersjusteringForBarn(

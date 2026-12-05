@@ -10,6 +10,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.mockk.every
+import io.mockk.mockk
 import io.mockk.mockkStatic
 import no.nav.bidrag.commons.service.hentNavSkjemaKodeverk
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragDokumentConsumer
@@ -62,7 +63,7 @@ class EttersendingsOppgaveServiceTest {
                 brevkode to "Søknad om bidrag",
                 brevkode2 to "Søknad om forskudd",
             )
-        ettersendingsOppgaveService = EttersendingsOppgaveService(bidragDokumentConsumer, forsendelseTjeneste, innsendingConsumer)
+        ettersendingsOppgaveService = EttersendingsOppgaveService(bidragDokumentConsumer, forsendelseTjeneste, innsendingConsumer, mockk(relaxed = true))
         every { innsendingConsumer.hentEttersendingsoppgave(any()) } returns
             listOf(
                 DokumentSoknadDto(

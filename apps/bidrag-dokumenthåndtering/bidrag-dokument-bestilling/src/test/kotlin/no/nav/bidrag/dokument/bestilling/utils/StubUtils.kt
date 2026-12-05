@@ -56,6 +56,16 @@ class StubUtils {
         )
     }
 
+    fun stubHentPersonidenter() {
+        WireMock.stubFor(
+            WireMock.post(WireMock.urlMatching("/person/personidenter")).willReturn(
+                aClosedJsonResponse()
+                    .withStatus(HttpStatus.OK.value())
+                    .withBody("""[{"ident":"{{jsonPath request.body '$.ident'}}","historisk":false,"gruppe":"FOLKEREGISTERIDENT"}]""")
+                    .withTransformers("response-template"),
+            ),
+        )
+    }
     fun stubHentPersonSpraak(result: String = "nb") {
         WireMock.stubFor(
             WireMock.post(WireMock.urlMatching("/person/spraak")).willReturn(

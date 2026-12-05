@@ -12,6 +12,7 @@ import io.mockk.every
 import io.mockk.impl.annotations.InjectMockKs
 import io.mockk.impl.annotations.MockK
 import io.mockk.junit5.MockKExtension
+import io.mockk.mockk
 import no.nav.bidrag.dokument.bestilling.api.dto.DokumentBestillingForespørsel
 import no.nav.bidrag.dokument.bestilling.api.dto.MottakerAdresseTo
 import no.nav.bidrag.dokument.bestilling.api.dto.MottakerTo
@@ -140,6 +141,7 @@ internal class DokumentMetadataCollectorTest {
         sjablongService,
         saksbehandlerInfoManager,
         organisasjonService,
+        mockk(relaxed = true),
     )
 
     @AfterEach

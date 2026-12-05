@@ -3,6 +3,8 @@ package no.nav.bidrag.dokument.forsendelse.service
 import io.github.oshai.kotlinlogging.KotlinLogging
 import jakarta.transaction.Transactional
 import no.nav.bidrag.commons.service.hentNavSkjemaKodeverk
+import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.sammePersonSom
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragDokumentConsumer
 import no.nav.bidrag.dokument.forsendelse.consumer.InnsendingConsumer
@@ -29,15 +31,17 @@ class EttersendingsOppgaveService(
     val dokumentConsumer: BidragDokumentConsumer,
     val forsendelseService: ForsendelseTjeneste,
     val innsendingConsumer: InnsendingConsumer,
+    val identConsumer: IdentConsumer,
 ) {
     fun hentEksisterendeEttersendingsoppgaverForBruker(forsendelseId: Long): Map<String, List<DokumentSoknadDto>> {
         val forsendelse = forsendelseService.medForsendelseId(forsendelseId) ?: fantIkkeForsendelse(forsendelseId)
         val journal = dokumentConsumer.hentJournal(forsendelse.saksnummer)
         val navskjema = hentNavSkjemaKodeverk()
+        val erGjelder = identConsumer.sammePersonSom(forsendelse.gjelderIdent)
         val inngåendeJournalposter =
             journal
                 .filter {
-                    it.gjelderAktor?.ident == forsendelse.gjelderIdent
+                    erGjelder(it.gjelderAktor?.ident)
                 }.filter { it.dokumentType == DokumentType.INNGÅENDE }
                 .filter { navskjema.containsKey(it.brevkode?.kode) }
         val skjemaIder = inngåendeJournalposter.map { it.brevkode!!.kode!! }

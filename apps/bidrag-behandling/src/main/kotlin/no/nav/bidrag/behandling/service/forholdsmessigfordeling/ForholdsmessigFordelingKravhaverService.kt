@@ -15,8 +15,11 @@ import no.nav.bidrag.behandling.transformers.barn
 import no.nav.bidrag.behandling.transformers.behandling.finnes
 import no.nav.bidrag.behandling.transformers.filtrerSakerHvorPersonErBP
 import no.nav.bidrag.behandling.transformers.filtrerUtPrivatAvtalerSomIkkeErInnenforBeregningsperiode
+import no.nav.bidrag.behandling.transformers.identverdier
+import no.nav.bidrag.behandling.transformers.kanoniskPersonidentitet
 import no.nav.bidrag.behandling.transformers.tilDato18årsBidrag
 import no.nav.bidrag.commons.service.forsendelse.bidragsmottaker
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.tilStønadstype
@@ -42,6 +45,7 @@ class ForholdsmessigFordelingKravhaverService(
     private val behandlingRepository: BehandlingRepository,
     private val beløpshistorikkConsumer: BidragBeløpshistorikkConsumer,
     private val bbmConsumer: BidragBBMConsumer,
+    private val identConsumer: IdentConsumer? = null,
 ) {
     fun finnEnhetForBarnIBehandling(behandling: Behandling, utløsendeEnhet: String? = behandling.behandlerEnhet): String {
         if (behandling.erIForholdsmessigFordeling) return behandling.behandlerEnhet
@@ -100,7 +104,7 @@ class ForholdsmessigFordelingKravhaverService(
         val løpendeBidraggsakerBP = hentSisteLøpendeStønader(Personident(bidragspliktigFnr), beregningsperiode)
         val åpneBehandlinger =
             behandlingRepository
-                .finnÅpneBidragsbehandlingerForBp(bidragspliktigFnr, behandling.id!!)
+                .finnÅpneBidragsbehandlingerForBp(identConsumer.kanoniskPersonidentitet(bidragspliktigFnr).identverdier(), behandling.id!!)
                 .filter {
                     it.søknadstype != null && !behandlingstyperSomIkkeSkalInkluderesIFF.contains(it.søknadstype)
                 }.filter {
@@ -280,15 +284,18 @@ class ForholdsmessigFordelingKravhaverService(
         omgjøringsdetaljer: Omgjøringsdetaljer?,
         erKlageEllerOmgjøring: Boolean = omgjøringsdetaljer != null,
         barnIdent: String? = null,
-    ) = hentÅpneSøknader(bidragspliktigFnr, behandlingstype, omgjøringsdetaljer, erKlageEllerOmgjøring)
-        .filter { it.behandlingstype.erForholdsmessigFordeling }
-        .find {
-            (it.innkreving == medInnkreving) &&
-                it.saksnummer == saksnummer &&
-                it.søknadFomDato == søktFomDato &&
-                it.behandlingstema.tilStønadstype() == stønadstype &&
-                (stønadstype != Stønadstype.BIDRAG18AAR || it.søknadGjelderKunBarn(barnIdent))
-        }
+    ): HentSøknad? {
+        val barnet = barnIdent?.takeIf { stønadstype == Stønadstype.BIDRAG18AAR }?.let { identConsumer.kanoniskPersonidentitet(it) }
+        return hentÅpneSøknader(bidragspliktigFnr, behandlingstype, omgjøringsdetaljer, erKlageEllerOmgjøring)
+            .filter { it.behandlingstype.erForholdsmessigFordeling }
+            .find {
+                (it.innkreving == medInnkreving) &&
+                    it.saksnummer == saksnummer &&
+                    it.søknadFomDato == søktFomDato &&
+                    it.behandlingstema.tilStønadstype() == stønadstype &&
+                    (stønadstype != Stønadstype.BIDRAG18AAR || it.søknadGjelderKunBarn(barnet))
+            }
+    }
 
     fun hentÅpneSøknaderRevurdering(bidragspliktigFnr: String): List<HentSøknad> = bbmConsumer
         .hentÅpneSøknaderForBp(bidragspliktigFnr)
@@ -318,7 +325,7 @@ class ForholdsmessigFordelingKravhaverService(
                 .thenBy { it.søknadFomDato },
         )
 
-    fun hentSakerBp(bpIdent: String) = sakConsumer.hentSakerPerson(bpIdent).filtrerSakerHvorPersonErBP(bpIdent)
+    fun hentSakerBp(bpIdent: String) = sakConsumer.hentSakerPerson(bpIdent).filtrerSakerHvorPersonErBP(identConsumer.kanoniskPersonidentitet(bpIdent))
 
     fun hentBarnUtenLøpendeBidrag(
         behandling: Behandling,

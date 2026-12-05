@@ -9,7 +9,9 @@ import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
 import no.nav.bidrag.commons.unleash.UnleashFeaturesProvider
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.commons.util.IdentUtils
+import no.nav.bidrag.commons.util.KanoniskPersonidentitetException
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
@@ -17,7 +19,6 @@ import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.generer.testdata.person.genererFødselsnummer
 import no.nav.bidrag.regnskap.UnleashFeatures
-import no.nav.bidrag.regnskap.consumer.BidragPersonConsumer
 import no.nav.bidrag.regnskap.consumer.BidragSakConsumer
 import no.nav.bidrag.regnskap.persistence.entity.Oppdrag
 import no.nav.bidrag.regnskap.utils.TestData
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -50,7 +52,7 @@ class OppdragServiceTest {
     private lateinit var personhendelseService: PersonhendelseService
 
     @MockK(relaxed = true)
-    private lateinit var bidragPersonConsumer: BidragPersonConsumer
+    private lateinit var identConsumer: IdentConsumer
 
     @MockK(relaxed = true)
     private lateinit var endreMottakerService: EndreMottakerService
@@ -313,8 +315,8 @@ class OppdragServiceTest {
             val hendelse = TestData.opprettHendelse(kravhaverIdent = nyKravhaver, skyldnerIdent = skyldner)
 
             every { oppdragsperiodeService.opprettNyOppdragsperiode(any(), any(), any()) } returns TestData.opprettOppdragsperiode()
-            every { bidragPersonConsumer.hentAlleIdenterForPerson(nyKravhaver) } returns listOf(personident(nyKravhaver, false), personident(gammelKravhaver, true))
-            every { bidragPersonConsumer.hentAlleIdenterForPerson(skyldner) } returns listOf(personident(skyldner, false))
+            every { identConsumer.hentPersonidenter(nyKravhaver) } returns listOf(personident(nyKravhaver, false), personident(gammelKravhaver, true))
+            every { identConsumer.hentPersonidenter(skyldner) } returns listOf(personident(skyldner, false))
             every { persistenceService.hentOppdragPaUnikeIdentifikatorer(any(), eq(nyKravhaver), any(), any()) } returns null
             every { persistenceService.hentOppdragPaUnikeIdentifikatorer(any(), eq(gammelKravhaver), any(), any()) } returns oppdrag
 
@@ -333,8 +335,8 @@ class OppdragServiceTest {
             val hendelse = TestData.opprettHendelse(kravhaverIdent = kravhaver, skyldnerIdent = nySkyldner)
 
             every { oppdragsperiodeService.opprettNyOppdragsperiode(any(), any(), any()) } returns TestData.opprettOppdragsperiode()
-            every { bidragPersonConsumer.hentAlleIdenterForPerson(kravhaver) } returns listOf(personident(kravhaver, false))
-            every { bidragPersonConsumer.hentAlleIdenterForPerson(nySkyldner) } returns listOf(personident(nySkyldner, false), personident(gammelSkyldner, true))
+            every { identConsumer.hentPersonidenter(kravhaver) } returns listOf(personident(kravhaver, false))
+            every { identConsumer.hentPersonidenter(nySkyldner) } returns listOf(personident(nySkyldner, false), personident(gammelSkyldner, true))
             every { persistenceService.hentOppdragPaUnikeIdentifikatorer(any(), any(), eq(nySkyldner), any()) } returns null
             every { persistenceService.hentOppdragPaUnikeIdentifikatorer(any(), any(), eq(gammelSkyldner), any()) } returns oppdrag
 
@@ -352,8 +354,8 @@ class OppdragServiceTest {
             val hendelse = TestData.opprettHendelse(kravhaverIdent = kravhaver, skyldnerIdent = skyldner)
 
             every { oppdragsperiodeService.opprettNyOppdragsperiode(any(), any(), any()) } returns TestData.opprettOppdragsperiode()
-            every { bidragPersonConsumer.hentAlleIdenterForPerson(kravhaver) } returns listOf(personident(kravhaver, false))
-            every { bidragPersonConsumer.hentAlleIdenterForPerson(skyldner) } returns listOf(personident(skyldner, false))
+            every { identConsumer.hentPersonidenter(kravhaver) } returns listOf(personident(kravhaver, false))
+            every { identConsumer.hentPersonidenter(skyldner) } returns listOf(personident(skyldner, false))
             every { persistenceService.hentOppdragPaUnikeIdentifikatorer(any(), any(), any(), any()) } returnsMany listOf(null, oppdrag)
 
             oppdragService.lagreHendelse(hendelse)
@@ -369,14 +371,44 @@ class OppdragServiceTest {
             val hendelse = TestData.opprettHendelse(kravhaverIdent = kravhaver, skyldnerIdent = skyldner)
 
             every { oppdragsperiodeService.opprettNyOppdragsperiode(any(), any(), any()) } returns TestData.opprettOppdragsperiode()
-            every { bidragPersonConsumer.hentAlleIdenterForPerson(kravhaver) } returns listOf(personident(kravhaver, false))
-            every { bidragPersonConsumer.hentAlleIdenterForPerson(skyldner) } returns listOf(personident(skyldner, false))
+            every { identConsumer.hentPersonidenter(kravhaver) } returns listOf(personident(kravhaver, false))
+            every { identConsumer.hentPersonidenter(skyldner) } returns listOf(personident(skyldner, false))
             every { persistenceService.hentOppdragPaUnikeIdentifikatorer(any(), any(), any(), any()) } returns null
 
             oppdragService.lagreHendelse(hendelse)
 
             verify(exactly = 0) { personhendelseService.oppdaterKravhaver(any(), any()) }
             verify(exactly = 0) { personhendelseService.oppdaterSkyldner(any(), any()) }
+        }
+
+        @Test
+        fun `skal søke bare på den gitte identen når PDL ikke kjenner identen`() {
+            val kravhaver = genererFødselsnummer()
+            val skyldner = genererFødselsnummer()
+            val hendelse = TestData.opprettHendelse(kravhaverIdent = kravhaver, skyldnerIdent = skyldner)
+
+            every { oppdragsperiodeService.opprettNyOppdragsperiode(any(), any(), any()) } returns TestData.opprettOppdragsperiode()
+            every { identConsumer.hentPersonidenter(kravhaver) } returns null
+            every { identConsumer.hentPersonidenter(skyldner) } returns null
+            every { persistenceService.hentOppdragPaUnikeIdentifikatorer(any(), any(), any(), any()) } returns null
+
+            oppdragService.lagreHendelse(hendelse)
+
+            verify { persistenceService.hentOppdragPaUnikeIdentifikatorer(any(), eq(kravhaver), eq(skyldner), any()) }
+            verify(exactly = 0) { personhendelseService.oppdaterKravhaver(any(), any()) }
+            verify(exactly = 0) { personhendelseService.oppdaterSkyldner(any(), any()) }
+        }
+
+        @Test
+        fun `skal kaste feilen når bidrag-person ikke svarer, så hendelsen prøves på nytt`() {
+            val kravhaver = genererFødselsnummer()
+            val skyldner = genererFødselsnummer()
+            val hendelse = TestData.opprettHendelse(kravhaverIdent = kravhaver, skyldnerIdent = skyldner)
+
+            every { identConsumer.hentPersonidenter(any()) } throws IllegalStateException("bidrag-person svarer ikke")
+            every { persistenceService.hentOppdragPaUnikeIdentifikatorer(any(), any(), any(), any()) } returns null
+
+            assertThrows<KanoniskPersonidentitetException> { oppdragService.lagreHendelse(hendelse) }
         }
 
         @Test
@@ -389,8 +421,8 @@ class OppdragServiceTest {
             val hendelse = TestData.opprettHendelse(kravhaverIdent = nyKravhaver, skyldnerIdent = nySkyldner)
 
             every { oppdragsperiodeService.opprettNyOppdragsperiode(any(), any(), any()) } returns TestData.opprettOppdragsperiode()
-            every { bidragPersonConsumer.hentAlleIdenterForPerson(nyKravhaver) } returns listOf(personident(nyKravhaver, false), personident(gammelKravhaver, true))
-            every { bidragPersonConsumer.hentAlleIdenterForPerson(nySkyldner) } returns listOf(personident(nySkyldner, false), personident(gammelSkyldner, true))
+            every { identConsumer.hentPersonidenter(nyKravhaver) } returns listOf(personident(nyKravhaver, false), personident(gammelKravhaver, true))
+            every { identConsumer.hentPersonidenter(nySkyldner) } returns listOf(personident(nySkyldner, false), personident(gammelSkyldner, true))
             every { persistenceService.hentOppdragPaUnikeIdentifikatorer(any(), any(), any(), any()) } returns null
             every { persistenceService.hentOppdragPaUnikeIdentifikatorer(any(), eq(gammelKravhaver), eq(gammelSkyldner), any()) } returns oppdrag
 
@@ -412,7 +444,7 @@ class OppdragServiceTest {
 
             verify(exactly = 0) { personhendelseService.oppdaterKravhaver(any(), any()) }
             verify(exactly = 0) { personhendelseService.oppdaterSkyldner(any(), any()) }
-            verify(exactly = 0) { bidragPersonConsumer.hentAlleIdenterForPerson(any()) }
+            verify(exactly = 0) { identConsumer.hentPersonidenter(any()) }
             verify(exactly = 1) { persistenceService.hentOppdragPaUnikeIdentifikatorer(any(), any(), any(), any()) }
         }
     }

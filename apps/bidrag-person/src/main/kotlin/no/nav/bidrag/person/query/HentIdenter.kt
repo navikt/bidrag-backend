@@ -31,3 +31,22 @@ data class Identer(
 }
 
 data class Ident(val ident: String, val historisk: Boolean, val gruppe: String)
+
+data class HentIdenterBulkQuery(private val identer: Set<String>, private val identgrupper: Set<Identgruppe>, private val historikk: Boolean) : GraphQuery() {
+    private val query = graphqlQuery("hent-identer-bulk")
+
+    override fun getQuery(): String = query
+
+    override fun getVariables(): Map<String, Any> = mapOf("identer" to identer, "grupper" to identgrupper, "historikk" to historikk)
+}
+
+data class HentIdenterBulkResponse(
+    @JsonProperty("identerBulk")
+    val identerBulk: List<IdenterBulkResultat> = emptyList(),
+)
+
+data class IdenterBulkResultat(
+    val code: String,
+    val ident: String,
+    val identer: List<Ident>? = null,
+)

@@ -2,7 +2,9 @@ package no.nav.bidrag.dokument.bestilling.config
 
 import com.github.benmanes.caffeine.cache.Caffeine
 import no.nav.bidrag.commons.cache.BrukerCacheKonfig
+import no.nav.bidrag.commons.cache.IDENT_CACHER
 import no.nav.bidrag.commons.cache.InvaliderCacheFørStartenAvArbeidsdag
+import no.nav.bidrag.commons.cache.identCache
 import org.springframework.cache.CacheManager
 import org.springframework.cache.annotation.EnableCaching
 import org.springframework.cache.caffeine.CaffeineCacheManager
@@ -34,6 +36,7 @@ class CacheConfig {
     @Bean
     fun cacheManager(): CacheManager {
         val caffeineCacheManager = CaffeineCacheManager()
+        IDENT_CACHER.forEach { caffeineCacheManager.registerCustomCache(it, identCache()) }
         caffeineCacheManager.registerCustomCache(
             SAKSBEHANDLERINFO_CACHE,
             Caffeine.newBuilder().expireAfter(InvaliderCacheFørStartenAvArbeidsdag()).build(),

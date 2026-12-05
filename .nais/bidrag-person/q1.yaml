@@ -49,6 +49,9 @@ azure:
       - application: bidrag-sak-q1
         namespace: bidrag
         cluster: dev-fss
+      - application: bidrag-bbm-feature
+        namespace: bidrag
+        cluster: dev-fss
       - application: bidrag-dokument-forsendelse-feature
         namespace: bidrag
         cluster: dev-gcp

@@ -208,12 +208,12 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
     @Query(
         """
             SELECT b.* FROM behandling b JOIN rolle br ON br.behandling_id = b.id 
-            WHERE b.stonadstype is not null and br.rolletype = 'BIDRAGSPLIKTIG' AND br.ident = :bpIdent and b.deleted is false and b.vedtak_detaljer is null 
+            WHERE b.stonadstype is not null and br.rolletype = 'BIDRAGSPLIKTIG' AND br.ident IN (:bpIdenter) and b.deleted is false and b.vedtak_detaljer is null 
             and b.id != :ignorerBehandling and b.forholdsmessig_fordeling is null""",
         nativeQuery = true,
     )
     fun finnÅpneBidragsbehandlingerForBp(
-        @Param("bpIdent") bpIdent: String,
+        @Param("bpIdenter") bpIdenter: Collection<String>,
         @Param("ignorerBehandling") ignorerBehandling: Long,
     ): List<Behandling>
 
@@ -226,10 +226,10 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
 
     @Query(
         "SELECT b FROM behandling b JOIN b.roller bp JOIN b.roller barn " +
-            "WHERE barn.rolletype = 'BARN' AND barn.ident = :barnIdent and b.deleted is false and b.vedtakDetaljer is null",
+            "WHERE barn.rolletype = 'BARN' AND barn.ident IN :barnIdenter and b.deleted is false and b.vedtakDetaljer is null",
     )
     fun finnÅpneBidragsbehandlingerForBarn(
-        @Param("barnIdent") barnIdent: String,
+        @Param("barnIdenter") barnIdenter: Collection<String>,
     ): List<Behandling>
 
     @Query(
@@ -237,7 +237,7 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
         SELECT b.* FROM behandling b
         JOIN rolle br ON br.behandling_id = b.id
         WHERE br.rolletype = 'BIDRAGSPLIKTIG'
-          AND br.ident = :bpIdent
+          AND br.ident IN (:bpIdenter)
           AND b.deleted = false
           AND b.vedtak_detaljer IS NULL
           AND b.forholdsmessig_fordeling IS not NULL AND (b.forholdsmessig_fordeling->>'erHovedbehandling') = 'true'
@@ -245,7 +245,7 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
         nativeQuery = true,
     )
     fun finnÅpneBidragsbehandlingerForBpMedFF(
-        @Param("bpIdent") bpIdent: String,
+        @Param("bpIdenter") bpIdenter: Collection<String>,
     ): List<Behandling>
 
     @Query(
@@ -253,7 +253,7 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
         SELECT DISTINCT b.id FROM behandling b
         JOIN rolle br ON br.behandling_id = b.id
         WHERE br.rolletype = 'BIDRAGSPLIKTIG'
-          AND br.ident = :bpIdent
+          AND br.ident IN (:bpIdenter)
           AND b.deleted = false
           AND b.vedtak_detaljer IS NULL
           AND b.forholdsmessig_fordeling IS not NULL AND (b.forholdsmessig_fordeling->>'erHovedbehandling') = 'true'
@@ -261,7 +261,7 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
         nativeQuery = true,
     )
     fun finnIdÅpneBidragsbehandlingerForBpMedFF(
-        @Param("bpIdent") bpIdent: String,
+        @Param("bpIdenter") bpIdenter: Collection<String>,
     ): List<Long>
 
     @Query(

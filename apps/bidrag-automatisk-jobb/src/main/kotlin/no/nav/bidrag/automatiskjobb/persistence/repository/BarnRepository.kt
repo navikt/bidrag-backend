@@ -33,6 +33,8 @@ interface BarnRepository : JpaRepository<Barn, Int> {
 
     fun findAllByKravhaver(kravhaver: String): List<Barn>
 
+    fun findAllByKravhaverIn(kravhavere: Collection<String>): List<Barn>
+
     fun findAllBySkyldner(skyldner: String): List<Barn>
 
     /**
