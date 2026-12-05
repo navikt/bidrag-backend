@@ -29,6 +29,22 @@ fun IdentConsumer.sammePersonSom(ident: String?): (String?) -> Boolean {
 }
 
 /**
+ * Gjeldende ident for hver av identene, i ett oppslag mot bidrag-person uten cache.
+ * Identer som PDL ikke kjenner, er ikke med i svaret, slik at kalleren kan beholde dem. Andre feil kastes videre.
+ */
+fun IdentConsumer.hentGjeldendeIdenter(identer: Collection<String>): Map<String, String> {
+    val unike = identer.filter { it.isNotEmpty() }.toSet()
+    if (unike.isEmpty()) return emptyMap()
+    return hentPersonidenterBulk(unike)
+        .filterValues { it.isNotEmpty() }
+        .mapValues { (ident, personidenter) ->
+            personidenter.firstOrNull { it.gruppe == Identgruppe.FOLKEREGISTERIDENT && !it.historisk }?.ident
+                ?: personidenter.firstOrNull { it.gruppe == Identgruppe.NPID && !it.historisk }?.ident
+                ?: ident
+        }
+}
+
+/**
  * Kaster [KanoniskPersonidentitetException] når bidrag-person feiler eller PDL ikke kjenner identen.
  * Et oppslag som bare bruker den gitte identen, kan gå glipp av data som er lagret under personens andre identer, uten at noen merker det.
  * Bruk [brukGittIdentHvisBidragPersonFeiler] bare når det er riktig for kalleren, og skriv en kommentar ved kallet som sier hvorfor.

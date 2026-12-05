@@ -127,4 +127,19 @@ class KanoniskPersonidentitetBuilderTest {
         erSammeSamhandler(fnr.verdi) shouldBe false
         identConsumer.sammePersonSom(null)(fnr.verdi) shouldBe false
     }
+
+    @Test
+    fun `hentGjeldendeIdenter skal gi gjeldende ident og utelate identer som PDL ikke kjenner`() {
+        every { identConsumer.hentPersonidenterBulk(setOf(dnr.verdi, annenPerson.verdi)) } returns
+            mapOf(dnr.verdi to identerTilPersonen, annenPerson.verdi to emptyList())
+
+        identConsumer.hentGjeldendeIdenter(listOf(dnr.verdi, annenPerson.verdi)) shouldBe mapOf(dnr.verdi to fnr.verdi)
+    }
+
+    @Test
+    fun `hentGjeldendeIdenter skal kaste feilen videre når bidrag-person feiler`() {
+        every { identConsumer.hentPersonidenterBulk(any()) } throws bidragPersonNede
+
+        shouldThrow<HttpServerErrorException> { identConsumer.hentGjeldendeIdenter(listOf(dnr.verdi)) }
+    }
 }

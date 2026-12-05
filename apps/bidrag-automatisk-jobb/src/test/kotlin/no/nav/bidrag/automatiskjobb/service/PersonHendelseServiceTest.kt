@@ -1,5 +1,6 @@
 package no.nav.bidrag.automatiskjobb.service
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -60,8 +61,22 @@ class PersonHendelseServiceTest {
     }
 
     @Test
-    fun `skal beholde identen når bidrag-person feiler`() {
+    fun `skal kaste feilen videre og ikke lagre når bidrag-person feiler`() {
         every { identConsumer.hentPersonidenterBulk(any()) } throws RuntimeException("bidrag-person feiler")
+        val barn = Barn(saksnummer = "2600001", kravhaver = tidligereIdent, skyldner = null, fødselsdato = LocalDate.of(2015, 3, 1))
+        every { barnRepository.findAllByKravhaver(tidligereIdent) } returns listOf(barn)
+        every { barnRepository.findAllBySkyldner(any()) } returns emptyList()
+
+        shouldThrow<RuntimeException> {
+            service.behandlePersonHendelse(Endringsmelding(aktørid = "1234567890123", personidenter = setOf(tidligereIdent)))
+        }
+
+        verify(exactly = 0) { barnRepository.save(any()) }
+    }
+
+    @Test
+    fun `skal beholde identen når PDL ikke kjenner den`() {
+        every { identConsumer.hentPersonidenterBulk(any()) } returns emptyMap()
         val barn = Barn(saksnummer = "2600001", kravhaver = tidligereIdent, skyldner = null, fødselsdato = LocalDate.of(2015, 3, 1))
         every { barnRepository.findAllByKravhaver(tidligereIdent) } returns listOf(barn)
         every { barnRepository.findAllBySkyldner(any()) } returns emptyList()

@@ -3,10 +3,8 @@ package no.nav.bidrag.automatiskjobb.service
 import no.nav.bidrag.automatiskjobb.domene.Endringsmelding
 import no.nav.bidrag.automatiskjobb.persistence.repository.BarnRepository
 import no.nav.bidrag.commons.util.IdentConsumer
-import no.nav.bidrag.commons.util.builder
+import no.nav.bidrag.commons.util.hentGjeldendeIdenter
 import no.nav.bidrag.commons.util.secureLogger
-import no.nav.bidrag.domene.ident.KanoniskPersonidentitet
-import no.nav.bidrag.domene.ident.Personident
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -24,15 +22,8 @@ class PersonHendelseService(
             hendelse.personidenter.filter { barnSomKravhaver[it].orEmpty().isNotEmpty() || barnSomSkyldner[it].orEmpty().isNotEmpty() }
         if (identerMedBarn.isEmpty()) return
         // Hendelsen kommer like etter at identen er endret, så gjeldende ident hentes uten cache.
-        // Når bidrag-person feiler eller PDL ikke kjenner identen, beholdes identen som er lagret.
-        val gjeldendeIdent =
-            KanoniskPersonidentitet
-                .builder(identConsumer)
-                .identer(identerMedBarn.map { Personident(it) })
-                .brukGittIdentHvisBidragPersonFeiler()
-                .buildBulk()
-                .entries
-                .associate { (ident, identitet) -> ident.verdi to identitet.gjeldende.verdi }
+        // En ident som PDL ikke kjenner, beholdes. En teknisk feil kastes videre, slik at barnet ikke lagres med gammel ident.
+        val gjeldendeIdent = identConsumer.hentGjeldendeIdenter(identerMedBarn)
         identerMedBarn.forEach { personident ->
             val nyestePersonIdent = gjeldendeIdent[personident] ?: personident
             barnSomKravhaver[personident].orEmpty().forEach { barn ->
