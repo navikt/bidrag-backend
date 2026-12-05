@@ -1266,6 +1266,10 @@ class GrunnlagServiceTest : TestContainerRunner() {
                     grunnlagListe.filter { it.aktiv == null } shouldHaveSize 3
                     grunnlagListe
                         .filter { it.type == Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER && !it.erBearbeidet } shouldHaveSize 2
+                    grunnlagListe
+                        .filter { it.type == Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER && !it.erBearbeidet }
+                        .maxBy { it.innhentet }
+                        .aktiv shouldNotBe null
                 }
             }
 
@@ -1512,10 +1516,10 @@ class GrunnlagServiceTest : TestContainerRunner() {
                 grunnlagService.oppdatereGrunnlagForBehandling(behandling)
 
                 // så
-                behandling.grunnlag.size shouldBe 4
+                behandling.grunnlag
+                    .filter { it.type == Grunnlagsdatatype.SMÅBARNSTILLEGG }
+                    .shouldHaveSize(2)
 
-                val alleAktiveGrunnlag = behandling.grunnlag.filter { it.aktiv != null }
-                alleAktiveGrunnlag.size shouldBe 4
                 val sistInnhentaSmåbarnstillegg =
                     behandling.grunnlag
                         .filter { Grunnlagsdatatype.SMÅBARNSTILLEGG == it.type }

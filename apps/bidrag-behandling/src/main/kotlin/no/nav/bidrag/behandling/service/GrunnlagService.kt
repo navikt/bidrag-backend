@@ -2344,6 +2344,18 @@ class GrunnlagService(
                 }
             }
 
+            // Teknisk feil på skattepliktige inntekter skal ikke blokkere lagring/aktivering av øvrige ytelser
+            val tekniskFeilForType =
+                if (type == Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER || type == Grunnlagsdatatype.SUMMERTE_MÅNEDSINNTEKTER) {
+                    tekniskFeilsjekk
+                } else {
+                    feilrapportering?.feiltype == HentGrunnlagFeiltype.TEKNISK_FEIL ||
+                        (
+                            feilrapportering?.feiltype == HentGrunnlagFeiltype.FUNKSJONELL_FEIL &&
+                                UnleashFeatures.GRUNNLAGSINNHENTING_FUNKSJONELL_FEIL_TEKNISK.isEnabled
+                            )
+                }
+
             @Suppress("UNCHECKED_CAST")
             if (inntekterOgYtelser.contains(type)) {
                 lagreInntektsgrunnlagHvisEndret<SummerteInntekter<SummertÅrsinntekt>>(
@@ -2353,7 +2365,7 @@ class GrunnlagService(
                     årsbaserteInntekterEllerYtelser as SummerteInntekter<SummertÅrsinntekt>,
                     innhentetTidspunkt,
                     null,
-                    tekniskFeilsjekk,
+                    tekniskFeilForType,
                     feilrapportering,
                 )
             } else if (Grunnlagsdatatype.SUMMERTE_MÅNEDSINNTEKTER == type) {
@@ -2364,7 +2376,7 @@ class GrunnlagService(
                     årsbaserteInntekterEllerYtelser as SummerteInntekter<SummertMånedsinntekt>,
                     innhentetTidspunkt,
                     null,
-                    tekniskFeilsjekk,
+                    tekniskFeilForType,
                     feilrapportering,
                 )
             } else {
@@ -2404,6 +2416,31 @@ class GrunnlagService(
     Funksjon som oppdaterer inntekter slik at de matcher med offentlige inntekstdata. Det er noen ganger det kan være mismatch pga bug eller eldre behandling som ikke er tilpasset ny struktur
     Denne funksjonen skal oppdatere alle inntekter slik at perioder i inntektstabellen blir riktig
      */
+    // Aktiverer foreldreløse rådata for inntekter/ytelser der aktiv er null og det ikke finnes uaktivert bearbeidet grunnlag å bekrefte
+    fun aktiverInntektsrådataSomIkkeHarUaktivertBearbeidetData(behandling: Behandling): Int {
+        var antallAktivert = 0
+        val aktiveringstidspunkt = LocalDateTime.now()
+        behandling.roller.forEach { rolle ->
+            val rolleIdent = rolle.ident ?: return@forEach
+            inntekterOgYtelser.forEach { type ->
+                val ikkeAktiveGrunnlagForTypeOgRolle =
+                    behandling.grunnlag
+                        .hentAlleIkkeAktiv()
+                        .hentGrunnlagForType(type, rolleIdent)
+                        .filter { it.rolle.erSammeRolle(rolle) }
+                if (ikkeAktiveGrunnlagForTypeOgRolle.isEmpty()) return@forEach
+                if (ikkeAktiveGrunnlagForTypeOgRolle.henteBearbeidaInntekterForType(type, rolle) == null) {
+                    val uaktiverteRådata = ikkeAktiveGrunnlagForTypeOgRolle.filter { !it.erBearbeidet }
+                    if (uaktiverteRådata.isNotEmpty()) {
+                        uaktiverteRådata.oppdaterStatusTilAktiv(aktiveringstidspunkt)
+                        antallAktivert += uaktiverteRådata.size
+                    }
+                }
+            }
+        }
+        return antallAktivert
+    }
+
     private fun aktiverGrunnlagForInntekterHvisIngenEndringMåAksepteresForAlleRoller(behandling: Behandling) {
         behandling.roller.forEach { rolle ->
             inntekterOgYtelser.forEach {
@@ -2419,10 +2456,22 @@ class GrunnlagService(
         type: Grunnlagsdatatype,
         rolleInhentetFor: Rolle,
     ) {
-        val ikkeAktiveGrunnlag = behandling.grunnlag.hentAlleIkkeAktiv()
-        if (ikkeAktiveGrunnlag.isEmpty()) return
+        val rolleIdent = rolleInhentetFor.ident ?: return
+        val ikkeAktiveGrunnlagForTypeOgRolle =
+            behandling.grunnlag
+                .hentAlleIkkeAktiv()
+                .hentGrunnlagForType(type, rolleIdent)
+                .filter { it.rolle.erSammeRolle(rolleInhentetFor) }
+        if (ikkeAktiveGrunnlagForTypeOgRolle.isEmpty()) return
+        if (ikkeAktiveGrunnlagForTypeOgRolle.henteBearbeidaInntekterForType(type, rolleInhentetFor) == null) {
+            // Aktiver foreldreløse rådata når det ikke finnes uaktivert bearbeidet grunnlag å bekrefte
+            ikkeAktiveGrunnlagForTypeOgRolle
+                .filter { !it.erBearbeidet }
+                .oppdaterStatusTilAktiv(LocalDateTime.now())
+            return
+        }
         val inneholderEndringerSomMåBekreftes =
-            ikkeAktiveGrunnlag
+            ikkeAktiveGrunnlagForTypeOgRolle
                 .hentEndringerInntekter(
                     rolleInhentetFor,
                     behandling.inntekter,
@@ -2434,9 +2483,7 @@ class GrunnlagService(
                     " i behandling ${behandling.id} har ingen endringer som må bekreftes av saksbehandler. " +
                     "Automatisk aktiverer ny innhentet grunnlag."
             }
-            ikkeAktiveGrunnlag
-                .hentGrunnlagForType(type, rolleInhentetFor.ident!!)
-                .oppdaterStatusTilAktiv(LocalDateTime.now())
+            ikkeAktiveGrunnlagForTypeOgRolle.oppdaterStatusTilAktiv(LocalDateTime.now())
 
             inntektService.justerInntektOffentligePerioderEtterSisteGrunnlag(behandling)
         }
@@ -2604,10 +2651,23 @@ class GrunnlagService(
         aktiveringstidspunkt: LocalDateTime? = null,
         gjelderPerson: Personident? = null,
         gjelderBarnRolle: Rolle? = null,
+        feilVedInnhenting: GrunnlagFeilDto? = null,
     ) {
         log.debug { "Lagrer grunnlag $grunnlagstype, $innhentetGrunnlag hvis endret" }
         val sistInnhentedeGrunnlagAvTypeForRolle: Set<T> =
             nyesteGrunnlag(behandling, innhentetForRolle, grunnlagstype, gjelderPerson, gjelderBarnRolle)
+
+        // Unngå å lagre tomt rådata ved innhentingsfeil slik at tidligere aktivt grunnlag beholdes i synk med bearbeidede inntekter
+        if (feilVedInnhenting != null &&
+            innhentetGrunnlag.isEmpty() &&
+            sistInnhentedeGrunnlagAvTypeForRolle.isNotEmpty()
+        ) {
+            log.warn {
+                "Innhenting av $grunnlagstype for rolle ${innhentetForRolle.rolletype} i behandling ${behandling.id} feilet med " +
+                    "${feilVedInnhenting.feiltype} og ga tomt resultat. Beholder tidligere innhentede grunnlag."
+            }
+            return
+        }
 
         val nyesteGrunnlag = behandling.henteNyesteGrunnlag(grunnlagstype, innhentetForRolle, gjelderPerson, gjelderBarnRolle)
         val erFørstegangsinnhenting = nyesteGrunnlag == null
@@ -2671,11 +2731,17 @@ class GrunnlagService(
                     "Sletter grunnlag ${it.id} fra behandling ${behandling.id} " +
                         "fordi den er duplikat av grunnlag ${grunnlagSomSkalOppdateres.id}: $it"
                 }
-                behandling.grunnlag.remove(it)
-                grunnlagRepository.deleteById(it.id!!)
+                slettGrunnlagFraBehandling(behandling, it)
             }
         } else {
             log.debug { "Ingen endringer i grunnlag $grunnlagstype for behandling med id $behandling." }
+            // Fjern utdaterte uaktiverte rader når ny innhenting er lik aktivt grunnlag
+            behandling
+                .henteUaktiverteGrunnlag(grunnlagstype, innhentetForRolle, gjelderBarnRolle)
+                .filter { gjelderPerson == null || it.gjelder == gjelderPerson.verdi }
+                .forEach {
+                    slettGrunnlagFraBehandling(behandling, it)
+                }
         }
     }
 
@@ -2735,30 +2801,30 @@ class GrunnlagService(
         innhentetForRolle: Rolle,
         behandling: Behandling,
     ) {
-        val sisteInnhentedeIkkeBearbeidaGrunnlag =
+        // Filtrer direkte på uaktiverte rådata slik at eldre rader med aktiv = null ikke blir stående uaktivert
+        val uaktiverteIkkeBearbeidaGrunnlag =
             behandling.grunnlag
-                .filter { grunnlagsdatatype == it.type && !it.erBearbeidet }
+                .filter { grunnlagsdatatype == it.type && !it.erBearbeidet && it.aktiv == null }
                 .filter { it.rolle.erSammeRolle(innhentetForRolle) }
-                .maxByOrNull { it.innhentet }
 
-        sisteInnhentedeIkkeBearbeidaGrunnlag?.let {
-            if (it.aktiv == null) {
-                when (grunnlagsdatatype) {
-                    Grunnlagsdatatype.BOFORHOLD -> {
-                        if (grunnlagErAktivertForAlleHusstandsmedlemmer(
-                                behandling,
-                                sisteInnhentedeIkkeBearbeidaGrunnlag,
-                                innhentetForRolle,
-                            )
-                        ) {
-                            it.aktiv = LocalDateTime.now()
-                        }
-                    }
+        if (uaktiverteIkkeBearbeidaGrunnlag.isEmpty()) return
 
-                    else -> {
-                        it.aktiv = LocalDateTime.now()
-                    }
+        when (grunnlagsdatatype) {
+            Grunnlagsdatatype.BOFORHOLD -> {
+                val sisteInnhentedeIkkeBearbeidaGrunnlag =
+                    uaktiverteIkkeBearbeidaGrunnlag.maxBy { it.innhentet }
+                if (grunnlagErAktivertForAlleHusstandsmedlemmer(
+                        behandling,
+                        sisteInnhentedeIkkeBearbeidaGrunnlag,
+                        innhentetForRolle,
+                    )
+                ) {
+                    uaktiverteIkkeBearbeidaGrunnlag.oppdaterStatusTilAktiv(LocalDateTime.now())
                 }
+            }
+
+            else -> {
+                uaktiverteIkkeBearbeidaGrunnlag.oppdaterStatusTilAktiv(LocalDateTime.now())
             }
         }
     }
@@ -2819,23 +2885,25 @@ class GrunnlagService(
         if (erFørstegangsinnhentingAvInntekter ||
             (erGrunnlagEndretSidenSistInnhentet && nyesteGrunnlag?.aktiv != null && !tekniskFeilVedInnhenting)
         ) {
-            opprett(
-                behandling = behandling,
-                data = tilJson(innhentetGrunnlag),
-                grunnlagstype = grunnlagstype,
-                innhentet = hentetTidspunkt,
-                // Summerte månedsinntekter settes alltid til aktiv
-                aktiv =
+            // Summerte månedsinntekter settes alltid til aktiv
+            val aktiv =
                 if (nyesteGrunnlag?.aktiv != null &&
                     Grunnlagsdatatype.SUMMERTE_MÅNEDSINNTEKTER != grunnlagstype.type.getOrMigrate()
                 ) {
                     aktiveringstidspunkt
                 } else {
                     LocalDateTime.now()
-                },
+                }
+            opprett(
+                behandling = behandling,
+                data = tilJson(innhentetGrunnlag),
+                grunnlagstype = grunnlagstype,
+                innhentet = hentetTidspunkt,
+                aktiv = aktiv,
                 rolleInnhentetFor = rolle,
             )
-            if (grunnlagstype.erBearbeidet && aktiveringstidspunkt != null) {
+            // Sjekk faktisk aktiv-verdi slik at rådata også aktiveres ved førstegangsinnhenting av bearbeidet grunnlag
+            if (grunnlagstype.erBearbeidet && aktiv != null) {
                 aktivereSisteInnhentedeRådata(grunnlagstype.type, rolle, behandling)
             }
             // Oppdatere inntektstabell med sammenstilte offentlige inntekter
@@ -2864,8 +2932,7 @@ class GrunnlagService(
                 }
             behandling.henteUaktiverteGrunnlag(grunnlagstype, rolle).forEach {
                 if (it.id != grunnlagSomSkalOppdateres?.id) {
-                    behandling.grunnlag.remove(it)
-                    grunnlagRepository.deleteById(it.id!!)
+                    slettGrunnlagFraBehandling(behandling, it)
                 }
             }
             if (grunnlagstype.erBearbeidet && grunnlagSomSkalOppdateres?.aktiv != null) {
@@ -2873,7 +2940,24 @@ class GrunnlagService(
             }
         } else {
             log.debug { "Ingen endringer i grunnlag $grunnlagstype for behandling med id ${behandling.id!!}." }
+            // Rydd opp utdaterte uaktiverte rader og aktiver rådata også når bearbeidet resultat er tomt uten tidligere aktiv rad
+            if (!tekniskFeilVedInnhenting) {
+                behandling.henteUaktiverteGrunnlag(grunnlagstype, rolle).forEach {
+                    slettGrunnlagFraBehandling(behandling, it)
+                }
+                if (grunnlagstype.erBearbeidet) {
+                    aktivereSisteInnhentedeRådata(grunnlagstype.type, rolle, behandling)
+                }
+            }
         }
+    }
+
+    private fun slettGrunnlagFraBehandling(
+        behandling: Behandling,
+        grunnlag: Grunnlag,
+    ) {
+        behandling.grunnlag.remove(grunnlag)
+        grunnlag.id?.let { grunnlagRepository.deleteById(it) }
     }
 
     fun <T> erTomtResultatVedFeilEtterTidligereInntekter(
@@ -2942,7 +3026,7 @@ class GrunnlagService(
                             !UnleashFeatures.GRUNNLAGSINNHENTING_FUNKSJONELL_FEIL_TEKNISK.isEnabled
                         )
                 ) {
-                    lagreGrunnlagHvisEndret(it, behandling, rolleInhentetFor, innhentetGrunnlag)
+                    lagreGrunnlagHvisEndret(it, behandling, rolleInhentetFor, innhentetGrunnlag, feilrapportering)
                 } else {
                     log.warn {
                         "Innhenting av $it for rolle ${rolleInhentetFor.rolletype} " + "i behandling ${behandling.id} " +
@@ -3060,6 +3144,7 @@ class GrunnlagService(
         behandling: Behandling,
         rolleInhentetFor: Rolle,
         innhentetGrunnlag: HentGrunnlagDto,
+        feilVedInnhenting: GrunnlagFeilDto? = null,
     ) {
         when (grunnlagsdatatype) {
             Grunnlagsdatatype.ARBEIDSFORHOLD -> {
@@ -3080,6 +3165,7 @@ class GrunnlagService(
                         .filter {
                             harBarnRolleIBehandling(it.barnPersonId, behandling)
                         }.toSet(),
+                    feilVedInnhenting = feilVedInnhenting,
                 )
             }
 
@@ -3105,6 +3191,7 @@ class GrunnlagService(
                         .filter {
                             harBarnRolleIBehandling(it.barnPersonId, behandling)
                         }.toSet(),
+                    feilVedInnhenting = feilVedInnhenting,
                 )
             }
 
@@ -3153,6 +3240,7 @@ class GrunnlagService(
                     rolleInhentetFor,
                     Grunnlagstype(grunnlagsdatatype, false),
                     innhentetGrunnlag.småbarnstilleggListe.toSet(),
+                    feilVedInnhenting = feilVedInnhenting,
                 )
             }
 
@@ -3171,6 +3259,7 @@ class GrunnlagService(
                     rolleInhentetFor,
                     Grunnlagstype(grunnlagsdatatype, false),
                     innhentetGrunnlag.utvidetBarnetrygdListe.toSet(),
+                    feilVedInnhenting = feilVedInnhenting,
                 )
             }
 

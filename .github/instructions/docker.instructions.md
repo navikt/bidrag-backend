@@ -1,10 +1,10 @@
 ---
-applyTo: "**/Dockerfile"
+applyTo: "**/Dockerfile*"
 ---
 
 # Dockerfile Standards
 
-Standarder for Dockerfile i `bidrag-backend`: distroless base images, Maven-bygg utenfor Docker, og sikkerhetspraksis.
+Standarder for Dockerfile i `bidrag-backend`: Chainguard/Wolfi base images, Maven-bygg utenfor Docker, og sikkerhetspraksis.
 
 Reference: [sikkerhet.nav.no/docs/sikker-utvikling](https://sikkerhet.nav.no/docs/sikker-utvikling/)
 
