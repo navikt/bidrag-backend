@@ -17,6 +17,7 @@ import no.nav.bidrag.dokument.forsendelse.persistence.database.datamodell.Etters
 import no.nav.bidrag.dokument.forsendelse.persistence.database.datamodell.EttersendingsoppgaveVedlegg
 import no.nav.bidrag.dokument.forsendelse.service.dao.ForsendelseTjeneste
 import no.nav.bidrag.dokument.forsendelse.service.validering.valider
+import no.nav.bidrag.dokument.forsendelse.utvidelser.mottakerErGjelder
 import no.nav.bidrag.transport.dokument.DokumentType
 import no.nav.bidrag.transport.dokument.forsendelse.OppdaterEttersendingsoppgaveRequest
 import no.nav.bidrag.transport.dokument.forsendelse.OpprettEttersendingsoppgaveRequest
@@ -76,7 +77,7 @@ class EttersendingsOppgaveService(
         log.info { "Oppretter ettersendingsoppgave for forsendelse ${request.forsendelseId}" }
         secureLogger.info { "Oppretter ettersendingsoppgave $request" }
         val forsendelse = forsendelseService.medForsendelseId(request.forsendelseId) ?: fantIkkeForsendelse(request.forsendelseId)
-        if (forsendelse.gjelderIdent != forsendelse.mottaker?.ident) {
+        if (!forsendelse.mottakerErGjelder(identConsumer)) {
             ugyldigForespørsel("Kan ikke opprette ettersendingsoppgave hvis gjelder er ulik mottaker")
         }
         if (forsendelse.ettersendingsoppgave != null) {
@@ -96,7 +97,7 @@ class EttersendingsOppgaveService(
         log.info { "Oppdaterer ettersendingsoppgave for forsendelse ${request.forsendelseId}" }
         secureLogger.info { "Oppdaterer ettersendingsoppgave $request" }
         val forsendelse = forsendelseService.medForsendelseId(request.forsendelseId) ?: fantIkkeForsendelse(request.forsendelseId)
-        request.valider(forsendelse)
+        request.valider(forsendelse, forsendelse.mottakerErGjelder(identConsumer))
         val varselEttersendelse =
             forsendelse.ettersendingsoppgave
                 ?: ugyldigForespørsel("Fant ikke ettersendingsoppgave i forsendelse ${request.forsendelseId}")

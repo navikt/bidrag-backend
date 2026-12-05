@@ -13,6 +13,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import no.nav.bidrag.commons.service.hentNavSkjemaKodeverk
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragDokumentConsumer
 import no.nav.bidrag.dokument.forsendelse.consumer.InnsendingConsumer
 import no.nav.bidrag.dokument.forsendelse.consumer.dto.DokumentSoknadDto
@@ -24,6 +25,7 @@ import no.nav.bidrag.dokument.forsendelse.service.dao.ForsendelseTjeneste
 import no.nav.bidrag.dokument.forsendelse.utils.GJELDER_IDENT
 import no.nav.bidrag.dokument.forsendelse.utils.GJELDER_IDENT_BP
 import no.nav.bidrag.dokument.forsendelse.utils.opprettForsendelse2
+import no.nav.bidrag.generer.testdata.person.genererFødselsnummer
 import no.nav.bidrag.transport.dokument.AktorDto
 import no.nav.bidrag.transport.dokument.DokumentType
 import no.nav.bidrag.transport.dokument.JournalpostDto
@@ -33,6 +35,8 @@ import no.nav.bidrag.transport.dokument.forsendelse.OppdaterEttersendingsoppgave
 import no.nav.bidrag.transport.dokument.forsendelse.OpprettEttersendingsoppgaveRequest
 import no.nav.bidrag.transport.dokument.forsendelse.SlettEttersendingsoppgave
 import no.nav.bidrag.transport.dokument.forsendelse.SlettEttersendingsoppgaveVedleggRequest
+import no.nav.bidrag.transport.person.Identgruppe
+import no.nav.bidrag.transport.person.PersonidentDto
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -405,6 +409,31 @@ class EttersendingsOppgaveServiceTest {
             }
 
         exception.message shouldContain "Kan ikke opprette ettersendingsoppgave hvis gjelder er ulik mottaker"
+    }
+
+    @Test
+    fun `skal opprette ettersendingsoppgave når mottaker er gjelder med en annen ident`() {
+        val annenIdent = genererFødselsnummer()
+        val identConsumer = mockk<IdentConsumer>()
+        every { identConsumer.hentPersonidenter(GJELDER_IDENT) } returns
+            listOf(
+                PersonidentDto(GJELDER_IDENT, false, Identgruppe.FOLKEREGISTERIDENT),
+                PersonidentDto(annenIdent, true, Identgruppe.FOLKEREGISTERIDENT),
+            )
+        val service = EttersendingsOppgaveService(bidragDokumentConsumer, forsendelseTjeneste, innsendingConsumer, identConsumer)
+        val forsendelse = opprettForsendelse2(mottaker = Mottaker(ident = annenIdent))
+        every { forsendelseTjeneste.medForsendelseId(any()) } returns forsendelse
+
+        service.opprettEttersendingsoppgave(
+            OpprettEttersendingsoppgaveRequest(
+                forsendelseId = 1,
+                tittel = "Ny tittel",
+                ettersendelseForJournalpostId = "333",
+                skjemaId = "213213",
+            ),
+        )
+
+        forsendelse.ettersendingsoppgave?.tittel shouldBe "Ny tittel"
     }
 
     @Test

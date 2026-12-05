@@ -1,5 +1,7 @@
 package no.nav.bidrag.dokument.forsendelse.utvidelser
 
+import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.sammePersonSom
 import no.nav.bidrag.dokument.forsendelse.consumer.dto.BehandlingDto
 import no.nav.bidrag.dokument.forsendelse.model.ifTrue
 import no.nav.bidrag.dokument.forsendelse.model.isNotNullOrEmpty
@@ -42,7 +44,7 @@ fun <T, R> T?.takeIfNotNullOrEmpty(block: (T) -> R): R? = if (this == null ||
     block(this)
 }
 
-fun Forsendelse.validerKanDistribuere() {
+fun Forsendelse.validerKanDistribuere(mottakerErGjelder: Boolean = gjelderIdent == mottaker?.ident) {
     val forsendelseId = this.forsendelseId!!
     if (this.forsendelseType != ForsendelseType.UTGÅENDE) kanIkkeDistribuereForsendelse(forsendelseId, "Forsendelse er ikke utgående")
 
@@ -63,7 +65,7 @@ fun Forsendelse.validerKanDistribuere() {
                 "Forsendelse har varsel for ettersendelse uten vedleggsliste",
             )
         }
-        if (gjelderIdent != mottaker?.ident) {
+        if (!mottakerErGjelder) {
             kanIkkeDistribuereForsendelse(
                 forsendelseId,
                 "Kan ikke distribuere forsendelse med ettersendingsoppgave hvis gjelder er ulik mottaker",
@@ -260,3 +262,14 @@ fun Ettersendingsoppgave.tilDto() = OpprettEttersendingsppgaveDto(
         )
     },
 )
+
+/**
+ * Sann når mottaker er samme person som gjelder, også når de er lagret med ulike identer.
+ * Uten [identConsumer], eller når oppslaget feiler, sammenlignes identene direkte.
+ */
+fun Forsendelse.mottakerErGjelder(identConsumer: IdentConsumer?): Boolean {
+    val mottakerIdent = mottaker?.ident
+    if (gjelderIdent == mottakerIdent) return true
+    if (identConsumer == null || mottakerIdent == null) return false
+    return runCatching { identConsumer.sammePersonSom(gjelderIdent)(mottakerIdent) }.getOrDefault(false)
+}
