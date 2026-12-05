@@ -797,4 +797,79 @@ class BBMServiceTest : CommonTestRunner() {
             beregnetBeløp shouldBe BigDecimal("3000.00")
         }
     }
+
+    @Test
+    fun `skal bruke siste periode på gjeldende ident når siste periode finnes på to identer for barnet`() {
+        val dnrBarn = "41011512345"
+        val fnrBarn = "01011512345"
+        Mockito.`when`(identConsumer.hentPersonidenter(fnrBarn)).thenReturn(
+            listOf(
+                PersonidentDto(fnrBarn, false, Identgruppe.FOLKEREGISTERIDENT),
+                PersonidentDto(dnrBarn, true, Identgruppe.FOLKEREGISTERIDENT),
+            ),
+        )
+        // Raden på gammel ident lagres sist, slik at den ikke kommer etter gjeldende ident bare på grunn av rekkefølgen.
+        testdataManager.lagrePeriodeBidragListe(
+            listOf(
+                opprettPeriodeBidragKomplett(
+                    saksnummer = "1234567",
+                    barnId = fnrBarn,
+                    datoSøknad = LocalDate.parse("2024-01-01"),
+                    datoFom = LocalDate.parse("2024-07-01"),
+                    beregnetBeløp = BigDecimal.valueOf(2000),
+                    faktiskBeløp = BigDecimal.valueOf(2000),
+                    beløpSamvær = BigDecimal.valueOf(200),
+                ),
+                opprettPeriodeBidragKomplett(
+                    saksnummer = "1234567",
+                    barnId = dnrBarn,
+                    datoSøknad = LocalDate.parse("2024-01-01"),
+                    datoFom = LocalDate.parse("2024-07-01"),
+                    beregnetBeløp = BigDecimal.valueOf(1000),
+                    faktiskBeløp = BigDecimal.valueOf(1000),
+                    beløpSamvær = BigDecimal.valueOf(100),
+                ),
+            ),
+        )
+        testdataManager.lagreSamværListe(
+            listOf(
+                opprettSamværKomplett(
+                    saksnummer = "1234567",
+                    barnId = fnrBarn,
+                    datoSøknad = LocalDate.parse("2024-01-01"),
+                    datoFom = LocalDate.parse("2024-07-01"),
+                    datoTom = null,
+                    samværskode = Samværsklasse.SAMVÆRSKLASSE_2,
+                ),
+                opprettSamværKomplett(
+                    saksnummer = "1234567",
+                    barnId = dnrBarn,
+                    datoSøknad = LocalDate.parse("2024-01-01"),
+                    datoFom = LocalDate.parse("2024-07-01"),
+                    datoTom = null,
+                    samværskode = Samværsklasse.SAMVÆRSKLASSE_1,
+                ),
+            ),
+        )
+
+        val respons =
+            bbmService.hentSisteBidragOgSamvær(
+                BidragBeregningRequestDto(
+                    listOf(
+                        BidragBeregningRequestDto.HentBidragBeregning(
+                            saksnummer = "1234567",
+                            personidentBarn = Personident(fnrBarn),
+                            datoSøknad = LocalDate.parse("2024-01-01"),
+                            stønadstype = Stønadstype.BIDRAG,
+                        ),
+                    ),
+                ),
+            )
+
+        respons.beregningListe shouldHaveSize 1
+        assertSoftly(respons.beregningListe.single()) {
+            beregnetBeløp shouldBe BigDecimal("2000.00")
+            samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
+        }
+    }
 }
