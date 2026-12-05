@@ -49,6 +49,17 @@ class PersonHendelseServiceTest {
     }
 
     @Test
+    fun `skal ikke slå opp identer når ingen barn har identen`() {
+        every { barnRepository.findAllByKravhaver(any()) } returns emptyList()
+        every { barnRepository.findAllBySkyldner(any()) } returns emptyList()
+
+        service.behandlePersonHendelse(Endringsmelding(aktørid = "1234567890123", personidenter = setOf(tidligereIdent)))
+
+        verify(exactly = 0) { identConsumer.hentPersonidenterBulk(any()) }
+        verify(exactly = 0) { barnRepository.save(any()) }
+    }
+
+    @Test
     fun `skal beholde identen når bidrag-person feiler`() {
         every { identConsumer.hentPersonidenterBulk(any()) } throws RuntimeException("bidrag-person feiler")
         val barn = Barn(saksnummer = "2600001", kravhaver = tidligereIdent, skyldner = null, fødselsdato = LocalDate.of(2015, 3, 1))

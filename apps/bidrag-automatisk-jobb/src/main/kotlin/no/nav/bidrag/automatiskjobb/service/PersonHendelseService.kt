@@ -17,25 +17,31 @@ class PersonHendelseService(
 ) {
     @Transactional
     fun behandlePersonHendelse(hendelse: Endringsmelding) {
+        val barnSomKravhaver = hendelse.personidenter.associateWith { barnRepository.findAllByKravhaver(it) }
+        val barnSomSkyldner = hendelse.personidenter.associateWith { barnRepository.findAllBySkyldner(it) }
+        // Slår bare opp identer som finnes på et barn, fordi de fleste hendelser ikke gjelder noen her.
+        val identerMedBarn =
+            hendelse.personidenter.filter { barnSomKravhaver[it].orEmpty().isNotEmpty() || barnSomSkyldner[it].orEmpty().isNotEmpty() }
+        if (identerMedBarn.isEmpty()) return
         // Hendelsen kommer like etter at identen er endret, så gjeldende ident hentes uten cache.
         // Når bidrag-person feiler eller PDL ikke kjenner identen, beholdes identen som er lagret.
         val gjeldendeIdent =
             KanoniskPersonidentitet
                 .builder(identConsumer)
-                .identer(hendelse.personidenter.map { Personident(it) })
+                .identer(identerMedBarn.map { Personident(it) })
                 .brukGittIdentHvisBidragPersonFeiler()
                 .buildBulk()
                 .entries
                 .associate { (ident, identitet) -> ident.verdi to identitet.gjeldende.verdi }
-        hendelse.personidenter.forEach { personident ->
+        identerMedBarn.forEach { personident ->
             val nyestePersonIdent = gjeldendeIdent[personident] ?: personident
-            barnRepository.findAllByKravhaver(personident).forEach { barn ->
+            barnSomKravhaver[personident].orEmpty().forEach { barn ->
                 secureLogger.debug {
                     "Behandler personhendelse og oppdaterer kravhaver ${barn.kravhaver} til $nyestePersonIdent."
                 }
                 barnRepository.save(barn.copy(kravhaver = nyestePersonIdent))
             }
-            barnRepository.findAllBySkyldner(personident).forEach { barn ->
+            barnSomSkyldner[personident].orEmpty().forEach { barn ->
                 secureLogger.debug {
                     "Behandler personhendelse og oppdaterer skyldner ${barn.skyldner} til $nyestePersonIdent."
                 }
