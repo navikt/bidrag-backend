@@ -1,7 +1,10 @@
 package no.nav.bidrag.commons.util
 
 import io.github.oshai.kotlinlogging.KotlinLogging
+import no.nav.bidrag.commons.cache.HENT_ALLE_IDENTER_CACHE
+import no.nav.bidrag.commons.cache.HENT_GJELDENDE_IDENT_CACHE
 import no.nav.bidrag.commons.cache.HENT_PERSONIDENTER_CACHE
+import no.nav.bidrag.commons.cache.SJEKK_IDENT_CACHE
 import no.nav.bidrag.domene.ident.Ident
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.transport.person.Identgruppe
@@ -167,7 +170,7 @@ class IdentConsumer(
      * Returnerer null når bidrag-person ikke finner personen. Andre feil kastes videre.
      * Bare vellykkede oppslag caches.
      */
-    @Cacheable(value = ["bidrag-commons_hentAlleIdenter_cache"], key = "#ident", unless = "#result == null")
+    @Cacheable(value = [HENT_ALLE_IDENTER_CACHE], key = "#ident", unless = "#result == null")
     fun hentAlleIdenter(ident: String): List<String>? {
         if (Ident(ident).erPersonIdent()) {
             return bidragPersonOppslagClient
@@ -196,7 +199,7 @@ class IdentConsumer(
      * Returnerer null når bidrag-person ikke finner personen. Andre feil kastes videre.
      * Bare vellykkede oppslag caches.
      */
-    @Cacheable(value = ["bidrag-commons_sjekkIdent_cache"], key = "#ident", unless = "#result == null")
+    @Cacheable(value = [SJEKK_IDENT_CACHE], key = "#ident", unless = "#result == null")
     fun sjekkIdent(ident: String): String? {
         if (Ident(ident).erPersonIdent()) {
             return bidragPersonOppslagClient
@@ -212,7 +215,7 @@ class IdentConsumer(
      * Returnerer null når bidrag-person ikke finner personen. Andre feil kastes videre.
      * Bare vellykkede oppslag caches.
      */
-    @Cacheable(value = ["bidrag-commons_hentGjeldendeIdent_cache"], key = "#ident", unless = "#result == null")
+    @Cacheable(value = [HENT_GJELDENDE_IDENT_CACHE], key = "#ident", unless = "#result == null")
     fun hentGjeldendeIdent(ident: String): String? {
         if (Ident(ident).erPersonIdent()) {
             return bidragPersonOppslagClient
