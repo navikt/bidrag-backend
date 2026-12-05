@@ -32,6 +32,7 @@ import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.organisasjon.Enhetsnummer
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.generer.testdata.person.genererFødselsnummer
 import no.nav.bidrag.transport.behandling.beregning.felles.HentBPsÅpneSøknaderResponse
 import no.nav.bidrag.transport.behandling.beregning.felles.HentSøknad
 import no.nav.bidrag.transport.behandling.beregning.felles.PartISøknad
@@ -471,6 +472,76 @@ class ForholdsmessigFordelingKravhaverServiceTest {
             ukjentPart = false,
             roller = emptyList(),
         )
+    }
+
+    @Nested
+    inner class `Barn med ny ident` {
+        private val tidligereIdent = genererFødselsnummer()
+        private val gjeldendeIdent = genererFødselsnummer()
+
+        @BeforeEach
+        fun setUpIdenter() {
+            mockkStatic(MODEL_KT)
+            every { finnBeregningsperiodeForKravhavere(any(), any()) } returns ÅrMånedsperiode(LØPER_FRA, null)
+            every { behandlingRepository.finnÅpneBidragsbehandlingerForBp(any(), any()) } returns emptyList()
+            every { sakConsumer.hentSak(SAKSNUMMER) } returns
+                BidragssakDto(
+                    eierfogd = Enhetsnummer(ENHET),
+                    saksnummer = Saksnummer(SAKSNUMMER),
+                    saksstatus = Bidragssakstatus.IN,
+                    kategori = Sakskategori.NASJONAL,
+                    opprettetDato = ELDSTE_SØKT_FOM.atDay(1),
+                    levdeAdskilt = false,
+                    ukjentPart = false,
+                    roller = emptyList(),
+                )
+            val identer =
+                listOf(
+                    PersonidentDto(gjeldendeIdent, false, Identgruppe.FOLKEREGISTERIDENT),
+                    PersonidentDto(tidligereIdent, true, Identgruppe.FOLKEREGISTERIDENT),
+                )
+            every { identConsumer.hentPersonidenterBulk(any()) } answers {
+                firstArg<Set<String>>().filter { it == tidligereIdent || it == gjeldendeIdent }.associateWith { identer }
+            }
+        }
+
+        @AfterEach
+        fun tearDown() {
+            unmockkStatic(MODEL_KT)
+        }
+
+        @Test
+        fun `skal gi ett barn når åpen søknad har tidligere ident og løpende bidrag har gjeldende ident`() {
+            val behandling =
+                mockk<Behandling>(relaxed = true) {
+                    every { id } returns BEHANDLING_ID
+                    every { bidragspliktig } returns mockk<Rolle> { every { ident } returns BIDRAGSPLIKTIG }
+                    every { eldsteSøktFomDato } returns ELDSTE_SØKT_FOM.atDay(1)
+                    every { omgjøringsdetaljer } returns null
+                    every { erKlageEllerOmgjøring } returns false
+                    every { privatAvtale } returns mutableSetOf()
+                }
+            every { behandling.finnOpphørsdato(any(), any()) } returns null
+            every { service.hentÅpneSøknader(any(), any(), any(), any()) } returns
+                listOf(åpenFFSøknad(1, listOf(tidligereIdent), Behandlingstema.BIDRAG).copy(saksnummer = SAKSNUMMER, behandlingstype = Behandlingstype.ENDRING))
+            every { service.hentSisteLøpendeStønader(any(), any()) } returns
+                listOf(
+                    LøpendeBidragSakPeriode(
+                        sak = Saksnummer(SAKSNUMMER),
+                        type = Stønadstype.BIDRAG,
+                        kravhaver = Personident(gjeldendeIdent),
+                        valutakode = Valutakode.NOK.name,
+                        periodeFra = LØPER_FRA,
+                        periodeTil = null,
+                    ),
+                )
+
+            val resultat = service.hentAlleÅpneEllerLøpendeBidraggsakerForBP(behandling)
+
+            resultat.size shouldBe 1
+            resultat.single().åpneSøknader.map { it.søknadsid } shouldBe listOf(1L)
+            resultat.single().løperBidragFra shouldBe LØPER_FRA
+        }
     }
 
     private fun sakKravhaver(

@@ -20,6 +20,7 @@ import no.nav.bidrag.behandling.transformers.kanoniskPersonidentitet
 import no.nav.bidrag.behandling.transformers.tilDato18årsBidrag
 import no.nav.bidrag.commons.service.forsendelse.bidragsmottaker
 import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.builder
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.tilStønadstype
@@ -28,6 +29,8 @@ import no.nav.bidrag.domene.enums.rolle.SøktAvType
 import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
+import no.nav.bidrag.domene.ident.Ident
+import no.nav.bidrag.domene.ident.KanoniskPersonidentitet
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.belopshistorikk.request.LøpendeBidragPeriodeRequest
@@ -123,13 +126,33 @@ class ForholdsmessigFordelingKravhaverService(
                 omgjøringsdetaljer = behandling.omgjøringsdetaljer,
             )
 
+        // Samme barn kan være lagret med ulike identer i åpne behandlinger, søknader i BBM og løpende bidrag,
+        // så barna sammenlignes med gjeldende ident.
+        val gjeldendeIdent =
+            gjeldendeIdenter(
+                åpneBehandlinger.flatMap { b -> b.søknadsbarn.mapNotNull { it.ident } } +
+                    åpneSøknader.flatMap { s -> s.parterUnderBehandling.mapNotNull { it.personident } } +
+                    løpendeBidraggsakerBP.map { it.kravhaver.verdi } +
+                    eksisterendeRelevanteKravhavere.orEmpty().map { it.kravhaver },
+            )
+
+        fun Collection<SakKravhaver>.finnForBarn(
+            ident: String,
+            type: Stønadstype?,
+        ) = find { gjeldendeIdent(it.kravhaver) == gjeldendeIdent(ident) && (type == null || type == it.stønadstype) }
+
+        fun løpendeBidragForBarn(
+            ident: String,
+            type: Stønadstype?,
+        ) = løpendeBidraggsakerBP.find { gjeldendeIdent(it.kravhaver.verdi) == gjeldendeIdent(ident) && (type == null || it.type == type) }
+
         val sakKravhaverListe = mutableSetOf<SakKravhaver>()
 
         åpneBehandlinger.forEach { åpenBehandling ->
             åpenBehandling.søknadsbarn.forEach { barn ->
                 val stønadstype = barn.stønadstype ?: åpenBehandling.stonadstype
-                val løpendeBidrag = løpendeBidraggsakerBP.find { it.kravhaver.verdi == barn.ident && it.type == stønadstype }
-                val eksisterende = sakKravhaverListe.hentForKravhaver(barn.ident!!, barn.stønadstype)
+                val løpendeBidrag = løpendeBidraggsakerBP.find { gjeldendeIdent(it.kravhaver.verdi) == gjeldendeIdent(barn.ident!!) && it.type == stønadstype }
+                val eksisterende = sakKravhaverListe.finnForBarn(barn.ident!!, barn.stønadstype)
                 if (eksisterende != null) {
                     eksisterende.åpneBehandlinger.add(åpenBehandling)
                 } else {
@@ -169,12 +192,8 @@ class ForholdsmessigFordelingKravhaverService(
                     .filter { it.rolletype == Rolletype.BARN }
                     .forEach { barnFnr ->
                         val stønadstype = åpenSøknad.behandlingstema.tilStønadstype()
-                        val løpendeBidrag = løpendeBidraggsakerBP.hentBidragSakForKravhaver(barnFnr.personident!!, stønadstype)
-                        val eksisterende =
-                            sakKravhaverListe.hentForKravhaver(
-                                barnFnr.personident!!,
-                                stønadstype,
-                            )
+                        val løpendeBidrag = løpendeBidragForBarn(barnFnr.personident!!, stønadstype)
+                        val eksisterende = sakKravhaverListe.finnForBarn(barnFnr.personident!!, stønadstype)
                         if (eksisterende != null) {
                             eksisterende.åpneSøknader.add(åpenSøknad)
                         } else {
@@ -196,11 +215,11 @@ class ForholdsmessigFordelingKravhaverService(
                     }
             }
 
-        val kravhaverFraÅpneSaker = sakKravhaverListe.map { it.kravhaver to it.stønadstype }
+        val kravhaverFraÅpneSaker = sakKravhaverListe.map { gjeldendeIdent(it.kravhaver) to it.stønadstype }
 
         val løpendeBidragsaker =
             løpendeBidraggsakerBP
-                .filter { lb -> !kravhaverFraÅpneSaker.finnes(lb.kravhaver.verdi, lb.type) }
+                .filter { lb -> !kravhaverFraÅpneSaker.finnes(gjeldendeIdent(lb.kravhaver.verdi), lb.type) }
                 .mapNotNull {
                     val sak = sakConsumer.hentSak(it.sak.verdi)
                     val opphørsdato = behandling.finnOpphørsdato(it.type, it.kravhaver.verdi)
@@ -220,12 +239,12 @@ class ForholdsmessigFordelingKravhaverService(
                         opphørsdato = opphørsdato,
                         privatAvtale = behandling.privatAvtale.find { pa -> pa.gjelderPerson(it.kravhaver.verdi, it.type) },
                     )
-                }.distinctBy { it.distinctKey }
+                }.distinctBy { gjeldendeIdent(it.kravhaver) to it.stønadstype }
         val bidragsaker = løpendeBidragsaker + sakKravhaverListe
         return bidragsaker
             .filter {
                 eksisterendeRelevanteKravhavere == null ||
-                    eksisterendeRelevanteKravhavere.hentForKravhaver(it.kravhaver, it.stønadstype) == null
+                    eksisterendeRelevanteKravhavere.finnForBarn(it.kravhaver, it.stønadstype) == null
             }.sortedWith { a, b ->
                 val aHasOpen = a.åpneSøknader.isNotEmpty() || a.åpneBehandlinger.isNotEmpty()
                 val bHasOpen = b.åpneSøknader.isNotEmpty() || b.åpneBehandlinger.isNotEmpty()
@@ -234,8 +253,26 @@ class ForholdsmessigFordelingKravhaverService(
                     !aHasOpen && bHasOpen -> 1
                     else -> 0
                 }
-            }.distinctBy { it.saksnummer to it.distinctKey }
+            }.distinctBy { Triple(it.saksnummer, gjeldendeIdent(it.kravhaver), it.stønadstype) }
             .toSet()
+    }
+
+    /**
+     * Gir gjeldende ident for hver av identene, i ett oppslag mot bidrag-person.
+     * Bruker den gitte identen når bidrag-person feiler eller PDL ikke kjenner identen, slik at sammenligningen blir som før.
+     */
+    private fun gjeldendeIdenter(identer: Collection<String>): (String) -> String {
+        val personidenter = identer.filter { it.isNotEmpty() && Ident(it).erPersonIdent() }.distinct()
+        if (identConsumer == null || personidenter.isEmpty()) return { it }
+        val gjeldende =
+            KanoniskPersonidentitet
+                .builder(identConsumer)
+                .identer(personidenter.map { Personident(it) })
+                .brukGittIdentHvisBidragPersonFeiler()
+                .buildBulk()
+                .entries
+                .associate { (ident, identitet) -> ident.verdi to identitet.gjeldende.verdi }
+        return { ident -> gjeldende[ident] ?: ident }
     }
 
     fun opprettGrunnlagLøpendeBidrag(
