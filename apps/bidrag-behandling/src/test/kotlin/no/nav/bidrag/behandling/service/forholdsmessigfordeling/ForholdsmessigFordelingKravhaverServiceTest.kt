@@ -1,5 +1,6 @@
 package no.nav.bidrag.behandling.service.forholdsmessigfordeling
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
@@ -541,6 +542,64 @@ class ForholdsmessigFordelingKravhaverServiceTest {
             resultat.size shouldBe 1
             resultat.single().åpneSøknader.map { it.søknadsid } shouldBe listOf(1L)
             resultat.single().løperBidragFra shouldBe LØPER_FRA
+        }
+
+        @Test
+        fun `skal holde bidrag og 18 års bidrag for samme barn med ulike identer fra hverandre`() {
+            val behandling = behandlingForBp()
+            every { service.hentÅpneSøknader(any(), any(), any(), any()) } returns emptyList()
+            every { service.hentSisteLøpendeStønader(any(), any()) } returns emptyList()
+            val ordinær = åpenBehandling(2L, tidligereIdent, Stønadstype.BIDRAG)
+            val atten = åpenBehandling(3L, gjeldendeIdent, Stønadstype.BIDRAG18AAR)
+            every { behandlingRepository.finnÅpneBidragsbehandlingerForBp(any(), any()) } returns listOf(ordinær, atten)
+
+            val resultat = service.hentAlleÅpneEllerLøpendeBidraggsakerForBP(behandling)
+
+            resultat.associate { it.stønadstype to it.åpneBehandlinger.map { b -> b.id }.toSet() } shouldBe
+                mapOf(Stønadstype.BIDRAG to setOf(2L), Stønadstype.BIDRAG18AAR to setOf(3L))
+        }
+
+        @Test
+        fun `skal kaste feilen videre når bidrag-person feiler`() {
+            val behandling = behandlingForBp()
+            every { identConsumer.hentPersonidenterBulk(any()) } throws RuntimeException("bidrag-person feiler")
+            every { service.hentÅpneSøknader(any(), any(), any(), any()) } returns
+                listOf(åpenFFSøknad(1, listOf(tidligereIdent), Behandlingstema.BIDRAG).copy(saksnummer = SAKSNUMMER, behandlingstype = Behandlingstype.ENDRING))
+            every { service.hentSisteLøpendeStønader(any(), any()) } returns emptyList()
+
+            shouldThrow<RuntimeException> { service.hentAlleÅpneEllerLøpendeBidraggsakerForBP(behandling) }
+        }
+
+        private fun behandlingForBp() = mockk<Behandling>(relaxed = true) {
+            every { id } returns BEHANDLING_ID
+            every { bidragspliktig } returns mockk<Rolle> { every { ident } returns BIDRAGSPLIKTIG }
+            every { eldsteSøktFomDato } returns ELDSTE_SØKT_FOM.atDay(1)
+            every { omgjøringsdetaljer } returns null
+            every { erKlageEllerOmgjøring } returns false
+            every { privatAvtale } returns mutableSetOf()
+        }
+
+        private fun åpenBehandling(
+            behandlingId: Long,
+            barnIdent: String,
+            type: Stønadstype,
+        ): Behandling {
+            val barn =
+                mockk<Rolle>(relaxed = true) {
+                    every { ident } returns barnIdent
+                    every { stønadstype } returns null
+                    every { opphørsdato } returns null
+                }
+            return mockk<Behandling>(relaxed = true) {
+                every { id } returns behandlingId
+                every { søknadstype } returns Behandlingstype.ENDRING
+                every { erKlageEllerOmgjøring } returns false
+                every { stonadstype } returns type
+                every { saksnummer } returns SAKSNUMMER
+                every { søknadsbarn } returns listOf(barn)
+                every { privatAvtale } returns mutableSetOf()
+                every { bidragsmottaker } returns null
+            }
         }
     }
 

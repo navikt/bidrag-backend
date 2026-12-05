@@ -20,7 +20,7 @@ import no.nav.bidrag.behandling.transformers.kanoniskPersonidentitet
 import no.nav.bidrag.behandling.transformers.tilDato18årsBidrag
 import no.nav.bidrag.commons.service.forsendelse.bidragsmottaker
 import no.nav.bidrag.commons.util.IdentConsumer
-import no.nav.bidrag.commons.util.builder
+import no.nav.bidrag.commons.util.hentGjeldendeIdenter
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.tilStønadstype
@@ -30,7 +30,6 @@ import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.ident.Ident
-import no.nav.bidrag.domene.ident.KanoniskPersonidentitet
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.belopshistorikk.request.LøpendeBidragPeriodeRequest
@@ -152,7 +151,7 @@ class ForholdsmessigFordelingKravhaverService(
             åpenBehandling.søknadsbarn.forEach { barn ->
                 val stønadstype = barn.stønadstype ?: åpenBehandling.stonadstype
                 val løpendeBidrag = løpendeBidraggsakerBP.find { gjeldendeIdent(it.kravhaver.verdi) == gjeldendeIdent(barn.ident!!) && it.type == stønadstype }
-                val eksisterende = sakKravhaverListe.finnForBarn(barn.ident!!, barn.stønadstype)
+                val eksisterende = sakKravhaverListe.finnForBarn(barn.ident!!, stønadstype)
                 if (eksisterende != null) {
                     eksisterende.åpneBehandlinger.add(åpenBehandling)
                 } else {
@@ -259,19 +258,13 @@ class ForholdsmessigFordelingKravhaverService(
 
     /**
      * Gir gjeldende ident for hver av identene, i ett oppslag mot bidrag-person.
-     * Bruker den gitte identen når bidrag-person feiler eller PDL ikke kjenner identen, slik at sammenligningen blir som før.
+     * En ident som PDL ikke kjenner, sammenlignes som den er. En teknisk feil kastes videre, fordi en sammenligning på
+     * bare den gitte identen kan gi samme barn to ganger i forholdsmessig fordeling.
      */
     private fun gjeldendeIdenter(identer: Collection<String>): (String) -> String {
         val personidenter = identer.filter { it.isNotEmpty() && Ident(it).erPersonIdent() }.distinct()
         if (identConsumer == null || personidenter.isEmpty()) return { it }
-        val gjeldende =
-            KanoniskPersonidentitet
-                .builder(identConsumer)
-                .identer(personidenter.map { Personident(it) })
-                .brukGittIdentHvisBidragPersonFeiler()
-                .buildBulk()
-                .entries
-                .associate { (ident, identitet) -> ident.verdi to identitet.gjeldende.verdi }
+        val gjeldende = identConsumer.hentGjeldendeIdenter(personidenter)
         return { ident -> gjeldende[ident] ?: ident }
     }
 
