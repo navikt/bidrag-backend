@@ -413,12 +413,10 @@ class ForholdsmessigFordelingService(
         søknader: Collection<HentSøknad>,
         andreIdenter: Collection<String> = emptyList(),
     ): (String) -> String {
+        val søknadsparter = søknader.flatMap { søknad -> søknad.partISøknadListe.mapNotNull { it.personident } }
         val identer =
-            (
-                behandling.roller.mapNotNull { it.ident } +
-                    søknader.flatMap { søknad -> søknad.partISøknadListe.mapNotNull { it.personident } } +
-                    andreIdenter
-            ).filter { it.isNotEmpty() && Ident(it).erPersonIdent() }
+            (behandling.roller.mapNotNull { it.ident } + søknadsparter + andreIdenter)
+                .filter { it.isNotEmpty() && Ident(it).erPersonIdent() }
         if (identConsumer == null || identer.isEmpty()) return { it }
         val gjeldende = identConsumer.hentGjeldendeIdenter(identer)
         return { ident -> gjeldende[ident] ?: ident }
