@@ -140,6 +140,7 @@ import no.nav.bidrag.beregn.barnebidrag.BeregnBarnebidragApi
 import no.nav.bidrag.beregn.boforhold.dto.BoforholdResponseV2
 import no.nav.bidrag.beregn.boforhold.dto.Bostatus
 import no.nav.bidrag.beregn.core.BeregnApi
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.diverse.Kilde
 import no.nav.bidrag.domene.enums.person.Bostatuskode
@@ -190,6 +191,7 @@ class Dtomapper(
     val beregningService: BeregningService? = null,
     val vedtakTilBehandlingMapping: VedtakTilBehandlingMapping? = null,
     val bidragSakConsumer: BidragSakConsumer? = null,
+    val identConsumer: IdentConsumer? = null,
 ) {
     private fun Rolle.tilDtoCached(rolleDtoCache: Map<Long, RolleDto>): RolleDto = this.id?.let { rolleDtoCache[it] } ?: this.tilDto()
 
@@ -1107,7 +1109,7 @@ class Dtomapper(
                 )
 
         val bpsSaker by lazy {
-            bidragSakConsumer?.hentSakerPerson(bidragspliktig!!.ident!!)?.filtrerSakerHvorPersonErBP(bidragspliktig!!.ident!!)
+            bidragSakConsumer?.hentSakerPerson(bidragspliktig!!.ident!!)?.filtrerSakerHvorPersonErBP(identConsumer.kanoniskPersonidentitet(bidragspliktig!!.ident!!))
                 ?: emptyList()
         }
         val alleBpsBarnUtenLøpendeBidrag = cachedBpsBarnUtenLøpendeBidrag

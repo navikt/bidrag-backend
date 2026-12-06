@@ -9,14 +9,18 @@ import no.nav.bidrag.bbm.persistence.bbm.entity.Samvær
 import no.nav.bidrag.bbm.persistence.bbm.repository.PeriodeBidragRepository
 import no.nav.bidrag.bbm.persistence.bbm.repository.SamværRepository
 import no.nav.bidrag.bbm.persistence.bisys.repository.SøknadRepository
+import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.builder
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
+import no.nav.bidrag.domene.ident.KanoniskPersonidentitet
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.beregning.felles.BidragBeregningRequestDto
 import no.nav.bidrag.transport.behandling.beregning.felles.BidragBeregningResponsDto
 import no.nav.bidrag.transport.felles.toYearMonth
 import org.springframework.stereotype.Service
+import java.time.LocalDate
 
 private val log = KotlinLogging.logger {}
 
@@ -25,7 +29,36 @@ class BBMService(
     private val periodeBidragRepository: PeriodeBidragRepository,
     private val samværRepository: SamværRepository,
     private val søknadRepository: SøknadRepository,
+    private val identConsumer: IdentConsumer,
 ) {
+    /**
+     * Identitetene til alle barna i forespørselen, hentet i ett kall til bidrag-person. Identitetene brukes til å finne beregninger
+     * som er lagret på en tidligere ident for samme barn.
+     */
+    private fun BidragBeregningRequestDto.identiteterBarn(): Map<Personident, KanoniskPersonidentitet> = KanoniskPersonidentitet
+        .builder(identConsumer)
+        .identer(hentBeregningerFor.map { it.personidentBarn })
+        .buildBulk()
+
+    private fun KanoniskPersonidentitet.identverdier(): List<String> = alle.map { it.verdi }
+
+    /**
+     * Samme periode kan finnes på flere identer for barnet, for eksempel når BBM har lagret beregningen for søknaden på nytt
+     * på ny ident uten å slette radene på den gamle. Beholder da raden på gjeldende ident, ellers blir perioden tom.
+     */
+    private fun List<PeriodeBidrag>.enRadPerPeriode(identitet: KanoniskPersonidentitet): List<PeriodeBidrag> = sortedBy { it.personidentBarn != identitet.gjeldende.verdi }
+        .distinctBy { it.datoFom to it.soknadstype }
+        .sortedBy { it.datoFom }
+
+    private fun <T> List<T>.sistePeriode(
+        identitet: KanoniskPersonidentitet,
+        datoFom: (T) -> LocalDate?,
+        personidentBarn: (T) -> String?,
+    ): T? {
+        val sisteFom = mapNotNull(datoFom).maxOrNull()
+        return filter { datoFom(it) == sisteFom }.minByOrNull { if (personidentBarn(it) == identitet.gjeldende.verdi) 0 else 1 }
+    }
+
     fun hentAllePeriodeBidragOgSamværsklasseForSaksnummer(saksnummerListe: List<String>): BidragBeregningResponsDto {
         val beregninger =
             saksnummerListe.flatMap { saksnummer ->
@@ -54,27 +87,29 @@ class BBMService(
     }
 
     fun hentSisteBidragOgSamvær(request: BidragBeregningRequestDto): BidragBeregningResponsDto {
+        val identiteter = request.identiteterBarn()
         val beregninger =
             request.hentBeregningerFor.mapNotNull {
                 val datoSøknad = it.finnDatoSøknad()
 
                 val søknadstyper = it.stønadstype.konverterTilBisyskode()
+                val identitet = identiteter.getValue(it.personidentBarn)
+                val identer = identitet.identverdier()
+                // Siste periode, og raden på gjeldende ident når samme periode finnes på flere identer.
                 val samvær =
                     samværRepository
-                        .finnSisteSamvær(it.saksnummer, it.personidentBarn.verdi, datoSøknad, søknadstyper)
+                        .finnAlleSamvær(it.saksnummer, identer, datoSøknad, søknadstyper)
+                        .sistePeriode(identitet, { s -> s.datoFom }, { s -> s.personidentBarn })
                 val periodeBidrag =
                     periodeBidragRepository
-                        .finnSisteBidragPeriode(
-                            it.saksnummer,
-                            it.personidentBarn.verdi,
-                            datoSøknad,
-                            søknadstyper,
-                        )
+                        .finnAlleBidragPeriode(it.saksnummer, identer, datoSøknad, søknadstyper)
+                        .sistePeriode(identitet, { p -> p.datoFom }, { p -> p.personidentBarn })
                 Pair(samvær, periodeBidrag).mapToRespons()?.let { respons ->
                     secureLogger.info {
                         "Fant bidrag beregning for saksnummer ${it.saksnummer}, personidentBarn ${it.personidentBarn.verdi} og datoSøknad = $datoSøknad - $respons"
                     }
-                    respons
+                    // Svarer med identen fra forespørselen, fordi kallerne finner beregningen med den.
+                    respons.copy(personidentBarn = it.personidentBarn)
                 } ?: kotlin.run {
                     log.warn {
                         "Fant ikke bidrag beregning for saksnummer ${it.saksnummer} og datoSøknad = $datoSøknad"
@@ -125,15 +160,20 @@ class BBMService(
 
     fun hentAlleBeregningerOgSamværForVedtak(request: BidragBeregningRequestDto): BidragBeregningResponsDto {
         val bidragBeregningListe = mutableListOf<BidragBeregningResponsDto.BidragBeregning>()
+        val identiteter = request.identiteterBarn()
 
         request.hentBeregningerFor.map {
             val datoSøknad = it.finnDatoSøknad()
 
             val søknadstyper = it.stønadstype.konverterTilBisyskode()
+            val identitet = identiteter.getValue(it.personidentBarn)
+            val identer = identitet.identverdier()
 
+            // Samvær på gjeldende ident først, slik at det velges når samme periode finnes på flere identer.
             val samværsklasseListe =
                 samværRepository
-                    .finnAlleSamvær(it.saksnummer, it.personidentBarn.verdi, datoSøknad, søknadstyper)
+                    .finnAlleSamvær(it.saksnummer, identer, datoSøknad, søknadstyper)
+                    .sortedBy { samvær -> samvær.personidentBarn != identitet.gjeldende.verdi }
             secureLogger.info {
                 "Fant samværsklasser for saksnummer ${it.saksnummer}, personidentBarn ${it.personidentBarn.verdi} " +
                     "og datoSøknad = $datoSøknad: $samværsklasseListe"
@@ -143,10 +183,10 @@ class BBMService(
                 periodeBidragRepository
                     .finnAlleBidragPeriode(
                         it.saksnummer,
-                        it.personidentBarn.verdi,
+                        identer,
                         datoSøknad,
                         søknadstyper,
-                    )
+                    ).enRadPerPeriode(identitet)
             secureLogger.info {
                 "Fant periode bidrag for saksnummer ${it.saksnummer}, personidentBarn ${it.personidentBarn.verdi} " +
                     "og datoSøknad = $datoSøknad: $periodeBidragListe"
@@ -172,7 +212,8 @@ class BBMService(
                     BidragBeregningResponsDto.BidragBeregning(
                         periode = periode,
                         saksnummer = periodeBidrag.saksnummer!!,
-                        personidentBarn = Personident(periodeBidrag.personidentBarn!!),
+                        // Identen fra forespørselen, fordi kallerne finner beregningen med den.
+                        personidentBarn = it.personidentBarn,
                         datoSøknad = periodeBidrag.datoSøknad!!,
                         beregnetBeløp = periodeBidrag.beregnetBeløp!!,
                         faktiskBeløp = periodeBidrag.faktiskBeløp!!,

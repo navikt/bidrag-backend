@@ -12,6 +12,8 @@ import no.nav.bidrag.commons.security.api.EnableSecurityConfiguration
 import no.nav.bidrag.commons.service.AppContext
 import no.nav.bidrag.commons.service.organisasjon.EnableSaksbehandlernavnProvider
 import no.nav.bidrag.commons.unleash.EnableUnleashFeatures
+import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.IdentIkkeKjentIPdlException
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.commons.web.config.RestOperationsAzure
 import no.nav.bidrag.kafka.KafkaRetryListener
@@ -37,7 +39,7 @@ import javax.sql.DataSource
 @Configuration
 @EnableScheduling
 @EnableRetry
-@Import(RestOperationsAzure::class, AppContext::class)
+@Import(RestOperationsAzure::class, AppContext::class, IdentConsumer::class)
 @EnableSchedulerLock(defaultLockAtMostFor = "10m")
 @EnableSaksbehandlernavnProvider
 class HendelseConfiguration {
@@ -82,7 +84,12 @@ class HendelseConfiguration {
                 val partition = rec.partition()
                 val errorMessage = "Håndtering av Kafka melding feilet. Nøkkel $key, partition $partition, topic $topic og offset $offset. Melding som feilet: $value"
                 secureLogger.error(e) { errorMessage }
-                val retryableException = !(e?.cause is OpprettOppgaveFeiletFunksjoneltException || e?.cause is EndreOppgaveFeiletFunksjoneltException)
+                // IdentIkkeKjentIPdlException håndteres eksplisitt: PDL gir samme svar ved et nytt forsøk, så meldingen skal ikke prøves på nytt.
+                val ikkeRetryable =
+                    e?.cause is OpprettOppgaveFeiletFunksjoneltException ||
+                        e?.cause is EndreOppgaveFeiletFunksjoneltException ||
+                        e?.cause is IdentIkkeKjentIPdlException
+                val retryableException = !ikkeRetryable
                 persistenceService.lagreDLQKafka(topic, key?.toString()?.replace("\u0000", ""), value?.toString() ?: "{}", retryableException)
             }, backoffStrategy)
         errorHandler.setRetryListeners(KafkaRetryListener())
@@ -90,6 +97,7 @@ class HendelseConfiguration {
             HentPersonFeiletFunksjoneltException::class.java,
             OpprettOppgaveFeiletFunksjoneltException::class.java,
             EndreOppgaveFeiletFunksjoneltException::class.java,
+            IdentIkkeKjentIPdlException::class.java,
         )
         return errorHandler
     }

@@ -1,5 +1,7 @@
 package no.nav.bidrag.dokument.bestilling.bestilling
 
+import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.sammePersonSom
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.dokument.bestilling.api.dto.DokumentBestillingForespørsel
 import no.nav.bidrag.dokument.bestilling.bestilling.dto.DataGrunnlag
@@ -61,6 +63,7 @@ class DokumentMetadataCollector(
     val sjablongService: SjablongService,
     val saksbehandlerInfoManager: SaksbehandlerInfoManager,
     val organisasjonService: OrganisasjonService,
+    val identConsumer: IdentConsumer,
 ) {
     private lateinit var enhet: String
     private lateinit var sak: BidragssakDto
@@ -408,7 +411,10 @@ class DokumentMetadataCollector(
             (if (hentRolle(this.gjelderId) != null) this.gjelderId else hentGjelderFraRoller())
                 ?: throw ManglerGjelderException("Fant ingen gjelder")
 
-    private fun hentRolle(ident: String?): Rolletype? = sak.roller.find { it.fødselsnummer?.verdi == ident }?.type
+    private fun hentRolle(ident: String?): Rolletype? {
+        val erSammePerson = identConsumer.sammePersonSom(ident)
+        return sak.roller.find { erSammePerson(it.fødselsnummer?.verdi) }?.type
+    }
 
     private fun hentIdentForRolle(rolle: Rolletype): String? = sak.roller
         .find { it.type == rolle }

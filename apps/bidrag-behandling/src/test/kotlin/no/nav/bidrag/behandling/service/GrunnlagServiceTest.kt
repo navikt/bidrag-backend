@@ -1598,7 +1598,9 @@ class GrunnlagServiceTest : TestContainerRunner() {
                         behandling,
                         Grunnlagsdatatype.SMÅBARNSTILLEGG,
                         data = tilJson(setOf(ikkeAktivertSmåbarnstillegg1)),
-                        innhentet = LocalDateTime.now().minusDays(1),
+                        // Ett sekund senere enn det aktiverte grunnlaget. Uten det kan to kall til LocalDateTime.now() gi samme
+                        // verdi, og da velger henteNyesteGrunnlag (maxByOrNull på innhentet) tilfeldig mellom de to, så testen feiler av og til.
+                        innhentet = LocalDateTime.now().minusDays(1).plusSeconds(1),
                         aktiv = null,
                         rolle = behandling.roller.first { Rolletype.BIDRAGSMOTTAKER == it.rolletype },
                     ),

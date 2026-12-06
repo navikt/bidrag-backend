@@ -17,6 +17,7 @@ import no.nav.bidrag.automatiskjobb.persistence.entity.enums.Status
 import no.nav.bidrag.automatiskjobb.persistence.repository.AldersjusteringRepository
 import no.nav.bidrag.automatiskjobb.persistence.repository.BarnRepository
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.AldersjusteringOrchestrator
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -52,6 +53,9 @@ class AldersjusteringServiceTest {
 
     @RelaxedMockK
     lateinit var forsendelseBestillingService: ForsendelseBestillingService
+
+    @RelaxedMockK
+    lateinit var identConsumer: IdentConsumer
 
     @InjectMockKs
     lateinit var aldersjusteringService: AldersjusteringService

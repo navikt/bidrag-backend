@@ -628,13 +628,17 @@ class ForholdsmessigFordelingSøknadService(
     fun finnApneSoknaderForBarn(
         alleSøknaderRelevantForBehandling: List<HentSøknad>,
         rolle: Rolle,
+        gjeldende: (String) -> String = { it },
     ) = alleSøknaderRelevantForBehandling
         .filter { it.behandlingstema.tilStønadstype() == rolle.stønadstype }
         .filter { søknad ->
             søknad.partISøknadListe
                 .filter { it.rolletype == Rolletype.BARN }
                 .filter { it.behandlingstatus?.erFeilregistrert != true }
-                .any { it.personident == rolle.ident }
+                .any { part ->
+                    part.personident == rolle.ident ||
+                        (part.personident != null && rolle.ident != null && gjeldende(part.personident!!) == gjeldende(rolle.ident!!))
+                }
         }
 
     fun endreHovedsøknadIFFEtterHovedsøknadBleSlettet(

@@ -64,6 +64,11 @@
 			<version>${nav-token-support.version}</version>
 		</dependency>
 		<dependency>
+			<groupId>no.nav.security</groupId>
+			<artifactId>token-client-spring</artifactId>
+			<version>${nav-token-support.version}</version>
+		</dependency>
+		<dependency>
 			<groupId>no.nav.bidrag</groupId>
 			<artifactId>bidrag-backend-commons-test</artifactId>
 			<version>${project.version}</version>

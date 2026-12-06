@@ -3,6 +3,8 @@ AZURE_APP_TENANT_ID: 12321321-123213-3213123
 AZURE_APP_CLIENT_ID: aud-localhost
 AZURE_APP_CLIENT_SECRET: asdasdsad214123sadas
 NAIS_APP_NAME: bidrag-bbm
+BIDRAG_PERSON_URL: http://localhost:8090/bidrag-person
+BIDRAG_PERSON_SCOPE: dev-fss.bidrag.bidrag-person
 
 DB_HOST: localhost
 DB_PORT: 5555

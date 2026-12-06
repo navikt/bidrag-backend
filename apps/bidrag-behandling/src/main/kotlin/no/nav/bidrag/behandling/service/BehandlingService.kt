@@ -50,6 +50,8 @@ import no.nav.bidrag.behandling.transformers.Dtomapper
 import no.nav.bidrag.behandling.transformers.behandling.oppdaterBehandlingEtterOppdatertRoller
 import no.nav.bidrag.behandling.transformers.behandling.tilBehandlingDetaljerDtoV2
 import no.nav.bidrag.behandling.transformers.finnEksisterendeVedtakMedOpphør
+import no.nav.bidrag.behandling.transformers.identverdier
+import no.nav.bidrag.behandling.transformers.kanoniskPersonidentitet
 import no.nav.bidrag.behandling.transformers.kreverGrunnlag
 import no.nav.bidrag.behandling.transformers.opprettForsendelse
 import no.nav.bidrag.behandling.transformers.tilForsendelseRolleDto
@@ -58,6 +60,7 @@ import no.nav.bidrag.behandling.transformers.toRolle
 import no.nav.bidrag.behandling.transformers.valider
 import no.nav.bidrag.commons.security.utils.TokenUtils
 import no.nav.bidrag.commons.service.organisasjon.EnhetProvider
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.behandling.Behandlingstatus
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
@@ -107,6 +110,7 @@ class BehandlingService(
     private val bestillAsyncJobService: BestillAsyncJobService? = null,
     @Lazy
     private val forholdsmessigFordelingService: ForholdsmessigFordelingService? = null,
+    private val identConsumer: IdentConsumer? = null,
 ) {
     @Transactional
     fun slettBehandling(
@@ -344,7 +348,7 @@ class BehandlingService(
             !behandlingstyperSomIkkeSkalInkluderesIFF.contains(opprettBehandling.behandlingstype)
         ) {
             val bp = opprettBehandling.roller.find { it.rolletype == Rolletype.BIDRAGSPLIKTIG }
-            behandlingRepository.finnHovedbehandlingForBpVedFF(bp!!.ident!!.verdi)?.let { behandling ->
+            behandlingRepository.finnHovedbehandlingForBpVedFF(identConsumer.kanoniskPersonidentitet(bp!!.ident!!.verdi).identverdier())?.let { behandling ->
                 val bm = opprettBehandling.roller.find { it.rolletype == Rolletype.BIDRAGSMOTTAKER }
                 val søknadsdetaljer =
                     ForholdsmessigFordelingSøknadBarn(
@@ -757,7 +761,7 @@ class BehandlingService(
 
     @Transactional(readOnly = true)
     fun hentÅpneBehandlingerMedFF(bpIdent: String): List<ÅpenBehandling> = behandlingRepository
-        .finnÅpneBidragsbehandlingerForBpMedFF(bpIdent)
+        .finnÅpneBidragsbehandlingerForBpMedFF(identConsumer.kanoniskPersonidentitet(bpIdent).identverdier())
         .filter { it.stonadstype != null }
         .map {
             ÅpenBehandling(
@@ -786,7 +790,7 @@ class BehandlingService(
 
     @Transactional(readOnly = true)
     fun hentÅpneBehandlinger(barnIdent: String): List<ÅpenBehandling> = behandlingRepository
-        .finnÅpneBidragsbehandlingerForBarn(barnIdent)
+        .finnÅpneBidragsbehandlingerForBarn(identConsumer.kanoniskPersonidentitet(barnIdent).identverdier())
         .filter { it.stonadstype != null }
         .map { ÅpenBehandling(it.stonadstype!!, it.id!!, emptyList()) }
 
@@ -842,7 +846,7 @@ class BehandlingService(
             behandlingRepository.findBehandlingById(behandlingId).get().let {
                 if (it.erIForholdsmessigFordeling && UnleashFeatures.BEHANDLE_BARNEBIDRAG_FLERE_BARN_LØPENDE_BIDRAG.isEnabled) {
                     behandlingRepository.finnHovedbehandlingForBpVedFF(
-                        it.bidragspliktig!!.ident!!,
+                        identConsumer.kanoniskPersonidentitet(it.bidragspliktig!!.ident!!).identverdier(),
                         it.omgjøringsdetaljer?.opprinneligVedtakId,
                         it.omgjøringsdetaljer?.omgjørVedtakId,
                     )!!
