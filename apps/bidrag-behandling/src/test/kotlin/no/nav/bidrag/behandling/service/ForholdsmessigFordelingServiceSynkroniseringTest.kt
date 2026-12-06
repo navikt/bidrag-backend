@@ -30,6 +30,7 @@ import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
 import no.nav.bidrag.behandling.dto.v2.validering.GrunnlagFeilDto
 import no.nav.bidrag.behandling.service.forholdsmessigfordeling.ForholdsmessigFordelingService
 import no.nav.bidrag.behandling.service.forholdsmessigfordeling.ForholdsmessigFordelingSøknadService
+import no.nav.bidrag.behandling.service.forholdsmessigfordeling.LøpendeBidragSakPeriode
 import no.nav.bidrag.behandling.utils.stubPersonConsumer
 import no.nav.bidrag.behandling.utils.testdata.opprettGyldigBehandlingForBeregningOgVedtak
 import no.nav.bidrag.commons.util.IdentConsumer
@@ -41,6 +42,8 @@ import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.rolle.SøktAvType
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
+import no.nav.bidrag.domene.ident.Personident
+import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.generer.testdata.person.genererFødselsnummer
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.LøpendeBidragPeriodeResponse
 import no.nav.bidrag.transport.behandling.beregning.felles.HentBPsÅpneSøknaderResponse
@@ -57,6 +60,7 @@ import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 
 class ForholdsmessigFordelingServiceSynkroniseringTest {
     @MockK
@@ -651,6 +655,25 @@ class ForholdsmessigFordelingServiceSynkroniseringTest {
         val søknader = søknadService.finnApneSoknaderForBarn(listOf(søknad), barn) { if (it == tidligereIdent) barn.ident!! else it }
 
         søknader.map { it.søknadsid } shouldBe listOf(søknad.søknadsid)
+    }
+
+    @Test
+    fun `skal finne lopende bidrag for barnet nar belopshistorikken har barnet pa en annen ident`() {
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(generateId = true, typeBehandling = TypeBehandling.BIDRAG)
+        val barn = behandling.søknadsbarn.first().also { it.stønadstype = Stønadstype.BIDRAG }
+        val gjeldendeIdent = genererFødselsnummer()
+        val løpendeBidrag =
+            LøpendeBidragSakPeriode(
+                sak = Saksnummer(behandling.saksnummer),
+                type = Stønadstype.BIDRAG,
+                kravhaver = Personident(gjeldendeIdent),
+                valutakode = "NOK",
+                periodeFra = YearMonth.parse("2023-01"),
+                periodeTil = null,
+            )
+
+        service.finnLøpendeBidragForBarn(barn, listOf(løpendeBidrag)) { if (it == barn.ident) gjeldendeIdent else it } shouldBe løpendeBidrag
+        service.finnLøpendeBidragForBarn(barn, listOf(løpendeBidrag)) { it } shouldBe null
     }
 
     /** Tjeneste der bidrag-person gir [gjeldendeIdent] som gjeldende ident for både [tidligereIdent] og [gjeldendeIdent] */

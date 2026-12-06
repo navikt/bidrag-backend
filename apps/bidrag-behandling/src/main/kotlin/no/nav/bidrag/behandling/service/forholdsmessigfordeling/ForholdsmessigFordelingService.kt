@@ -405,20 +405,38 @@ class ForholdsmessigFordelingService(
     }
 
     /**
-     * Gir gjeldende ident for identene til rollene i behandlingen og partene i søknadene. BBM kan ha en part på en tidligere ident
-     * enn rollen i behandlingen, og da må de regnes som samme person.
+     * Gir gjeldende ident for identene til rollene i behandlingen, partene i søknadene og [andreIdenter]. BBM og beløpshistorikken
+     * kan ha en person på en annen ident enn rollen i behandlingen, og da må de regnes som samme person.
      */
     private fun gjeldendeIdent(
         behandling: Behandling,
         søknader: Collection<HentSøknad>,
+        andreIdenter: Collection<String> = emptyList(),
     ): (String) -> String {
         val identer =
-            (behandling.roller.mapNotNull { it.ident } + søknader.flatMap { søknad -> søknad.partISøknadListe.mapNotNull { it.personident } })
-                .filter { it.isNotEmpty() && Ident(it).erPersonIdent() }
+            (
+                behandling.roller.mapNotNull { it.ident } +
+                    søknader.flatMap { søknad -> søknad.partISøknadListe.mapNotNull { it.personident } } +
+                    andreIdenter
+            ).filter { it.isNotEmpty() && Ident(it).erPersonIdent() }
         if (identConsumer == null || identer.isEmpty()) return { it }
         val gjeldende = identConsumer.hentGjeldendeIdenter(identer)
         return { ident -> gjeldende[ident] ?: ident }
     }
+
+    /** Samme rolle som [Rolle.erSammeRolle], men [ident] kan være en annen ident for samme person */
+    private fun Rolle.erSammeRolle(
+        ident: String,
+        stønadstype: Stønadstype?,
+        gjeldende: (String) -> String,
+    ) = this.ident != null && erSammeRolle(this.ident!!, stønadstype) && gjeldende(this.ident!!) == gjeldende(ident)
+
+    /** Løpende bidrag for barnet, også når beløpshistorikken har barnet på en annen ident enn rollen */
+    internal fun finnLøpendeBidragForBarn(
+        rolle: Rolle,
+        løpendeBidraggsakerBP: List<LøpendeBidragSakPeriode>,
+        gjeldende: (String) -> String,
+    ) = løpendeBidraggsakerBP.find { rolle.erSammeRolle(it.kravhaver.verdi, it.type, gjeldende) }
 
     /** Identen rollen har i behandlingen hvis personen allerede er der med en annen ident, ellers identen fra søknaden */
     private fun Behandling.identIBehandling(
@@ -721,8 +739,9 @@ class ForholdsmessigFordelingService(
             if (behandling.erKlageEllerOmgjøring) klageService.knyttSøknaderUtenBehandlingsidTilBehandling(behandling) else emptyList()
         leggTilManglendeBarnFraSøknaderIBehandling(behandling, løpendeBidraggsakerBP, søknaderKnyttetTilBehandling)
 
+        val gjeldende = gjeldendeIdent(behandling, alleSøknaderRelevantForBehandling, løpendeBidraggsakerBP.map { it.kravhaver.verdi })
         behandling.søknadsbarn.forEach { rolle ->
-            val løpendeBidrag = løpendeBidraggsakerBP.find { rolle.erSammeRolle(it.kravhaver.verdi, it.type) }
+            val løpendeBidrag = finnLøpendeBidragForBarn(rolle, løpendeBidraggsakerBP, gjeldende)
 
             rolle.forholdsmessigFordeling?.let {
                 it.løperBidragFra = løpendeBidrag?.periodeFra
@@ -745,7 +764,6 @@ class ForholdsmessigFordelingService(
             return true
         }
 
-        val gjeldende = gjeldendeIdent(behandling, alleSøknaderRelevantForBehandling)
         leggTilRollerFraRelevanteSøknaderSomIkkeErIBehandling(behandling, alleSøknaderRelevantForBehandling, gjeldende)
 
         behandling.søknadsbarn.forEach { rolle ->
@@ -830,7 +848,7 @@ class ForholdsmessigFordelingService(
             val manglendeBarn =
                 søknad.parterUnderBehandling
                     .mapNotNull { it.personident }
-                    .filter { ident -> behandling.roller.none { it.ident != null && it.erSammeRolle(it.ident!!, stønadstype) && gjeldende(it.ident!!) == gjeldende(ident) } }
+                    .filter { ident -> behandling.roller.none { it.erSammeRolle(ident, stønadstype, gjeldende) } }
             if (manglendeBarn.isEmpty()) return@forEach
 
             val søknadsdetaljer = søknad.tilForholdsmessigFordelingSøknad()
@@ -958,7 +976,7 @@ class ForholdsmessigFordelingService(
         gjeldende: (String) -> String = { it },
     ) {
         val ffDetaljer = rolle.forholdsmessigFordeling ?: return
-        val beløpshistorikk = løpendeBidraggsakerBP.find { rolle.erSammeRolle(it.kravhaver.verdi, it.type) }
+        val beløpshistorikk = finnLøpendeBidragForBarn(rolle, løpendeBidraggsakerBP, gjeldende)
         val løperBidrag =
             beløpshistorikk?.løperBidragEtterDato(
                 behandling.finnBeregnTilDato().toYearMonth(),
