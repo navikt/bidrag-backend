@@ -24,6 +24,7 @@ import no.nav.bidrag.transport.behandling.vedtak.response.hentStønadsendringFor
 import no.nav.bidrag.transport.behandling.vedtak.response.søknadGjelderRevurdering
 import no.nav.bidrag.transport.dokument.OpprettEttersendingsoppgaveVedleggDto
 import no.nav.bidrag.transport.dokument.OpprettEttersendingsppgaveDto
+import org.springframework.web.client.HttpClientErrorException
 
 val Forsendelse.dokumentDato get() = dokumenter.hoveddokument?.dokumentDato
 val Forsendelse.erNotat get() = forsendelseType == ForsendelseType.NOTAT
@@ -81,10 +82,14 @@ fun Forsendelse.validerKanDistribuere(mottakerErGjelder: () -> Boolean = { gjeld
     }
 }
 
+/**
+ * Gir usann når valideringen avviser forsendelsen. En teknisk feil i identoppslaget kastes videre, slik at kalleren kan prøve
+ * på nytt i stedet for å behandle forsendelsen som ikke klar for distribusjon.
+ */
 fun Forsendelse.kanDistribueres(identConsumer: IdentConsumer? = null): Boolean = try {
     validerKanDistribuere { mottakerErGjelder(identConsumer) }
     true
-} catch (_: Exception) {
+} catch (_: HttpClientErrorException) {
     false
 }
 

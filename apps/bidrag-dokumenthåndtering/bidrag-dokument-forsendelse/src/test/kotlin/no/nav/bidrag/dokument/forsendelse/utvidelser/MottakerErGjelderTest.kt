@@ -68,6 +68,15 @@ class MottakerErGjelderTest {
     }
 
     @Test
+    fun `skal kaste feilen videre fra kanDistribueres når oppslaget i bidrag-person feiler`() {
+        every { identConsumer.hentPersonidenter(any()) } throws RuntimeException("bidrag-person feiler")
+
+        shouldThrow<KanoniskPersonidentitetException> {
+            forsendelseMedEttersendingsoppgave(annenIdent).kanDistribueres(identConsumer)
+        }
+    }
+
+    @Test
     fun `skal gi usann når PDL ikke kjenner identen`() {
         every { identConsumer.hentPersonidenter(any()) } returns null
 
