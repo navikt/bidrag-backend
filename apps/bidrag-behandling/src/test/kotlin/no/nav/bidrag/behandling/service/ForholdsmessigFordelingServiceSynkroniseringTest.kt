@@ -29,15 +29,19 @@ import no.nav.bidrag.behandling.database.repository.BehandlingRepository
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
 import no.nav.bidrag.behandling.dto.v2.validering.GrunnlagFeilDto
 import no.nav.bidrag.behandling.service.forholdsmessigfordeling.ForholdsmessigFordelingService
+import no.nav.bidrag.behandling.service.forholdsmessigfordeling.ForholdsmessigFordelingSøknadService
 import no.nav.bidrag.behandling.utils.stubPersonConsumer
 import no.nav.bidrag.behandling.utils.testdata.opprettGyldigBehandlingForBeregningOgVedtak
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.domene.enums.behandling.Behandlingstatus
 import no.nav.bidrag.domene.enums.behandling.Behandlingstema
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.rolle.SøktAvType
+import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
+import no.nav.bidrag.generer.testdata.person.genererFødselsnummer
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.LøpendeBidragPeriodeResponse
 import no.nav.bidrag.transport.behandling.beregning.felles.HentBPsÅpneSøknaderResponse
 import no.nav.bidrag.transport.behandling.beregning.felles.HentSøknad
@@ -45,6 +49,8 @@ import no.nav.bidrag.transport.behandling.beregning.felles.HentSøknadResponse
 import no.nav.bidrag.transport.behandling.beregning.felles.HentSøknaderForBehandlingResponse
 import no.nav.bidrag.transport.behandling.beregning.felles.PartISøknad
 import no.nav.bidrag.transport.behandling.hendelse.BehandlingStatusType
+import no.nav.bidrag.transport.person.Identgruppe
+import no.nav.bidrag.transport.person.PersonidentDto
 import no.nav.bidrag.transport.søknad.FinnSammenknytningerHovedsøknadResponse
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -600,6 +606,85 @@ class ForholdsmessigFordelingServiceSynkroniseringTest {
         service.fjernGebyrForFeilregistrerteSøknader(behandling)
 
         bm.gebyrSøknader.map { it.søknadsid }.toSet() shouldBe setOf(5555L, 6666L)
+    }
+
+    @Test
+    fun `skal ikke legge til barnet pa nytt nar soknaden har barnet pa en tidligere ident`() {
+        stubPersonConsumer()
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(generateId = true, typeBehandling = TypeBehandling.BIDRAG)
+        behandling.vedtakstype = Vedtakstype.KLAGE
+        behandling.forholdsmessigFordeling = ForholdsmessigFordeling(erHovedbehandling = true)
+        val barn = behandling.søknadsbarn.first().also { it.stønadstype = Stønadstype.BIDRAG }
+        val tidligereIdent = genererFødselsnummer()
+        val antallRollerFør = behandling.roller.size
+        val søknad = opprettFFSøknad(behandling, Behandlingstype.KLAGE, barnIdent = tidligereIdent).copy(behandlingsid = null)
+
+        serviceMedIdentbytte(tidligereIdent, barn.ident!!).leggTilManglendeBarnFraSøknaderIBehandling(behandling, emptyList(), listOf(søknad))
+
+        behandling.roller shouldHaveSize antallRollerFør
+    }
+
+    @Test
+    fun `skal ikke legge til revurderingsbarn fra ff soknad nar soknaden har barnet pa en tidligere ident`() {
+        stubPersonConsumer()
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(generateId = true, typeBehandling = TypeBehandling.BIDRAG)
+        behandling.forholdsmessigFordeling = ForholdsmessigFordeling(erHovedbehandling = true)
+        val barn = behandling.søknadsbarn.first().also { it.stønadstype = Stønadstype.BIDRAG }
+        val tidligereIdent = genererFødselsnummer()
+        val antallRollerFør = behandling.roller.size
+        val ffSøknad = opprettFFSøknad(behandling, behandling.behandlingstypeForFF, barnIdent = tidligereIdent)
+        every { bbmConsumer.hentÅpneSøknaderForBehandling(behandling.id!!) } returns HentSøknaderForBehandlingResponse(listOf(ffSøknad))
+
+        serviceMedIdentbytte(tidligereIdent, barn.ident!!).leggTilManglendeBarnFraSøknaderIBehandling(behandling, emptyList())
+
+        behandling.roller shouldHaveSize antallRollerFør
+    }
+
+    @Test
+    fun `skal finne apen soknad for barnet nar soknaden har barnet pa en tidligere ident`() {
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(generateId = true, typeBehandling = TypeBehandling.BIDRAG)
+        val barn = behandling.søknadsbarn.first().also { it.stønadstype = Stønadstype.BIDRAG }
+        val tidligereIdent = genererFødselsnummer()
+        val søknad = opprettFFSøknad(behandling, Behandlingstype.ENDRING, barnIdent = tidligereIdent)
+        val søknadService = ForholdsmessigFordelingSøknadService(bbmConsumer, sakConsumer, forsendelseService, mockk(), virkningstidspunktService)
+
+        val søknader = søknadService.finnApneSoknaderForBarn(listOf(søknad), barn) { if (it == tidligereIdent) barn.ident!! else it }
+
+        søknader.map { it.søknadsid } shouldBe listOf(søknad.søknadsid)
+    }
+
+    /** Tjeneste der bidrag-person gir [gjeldendeIdent] som gjeldende ident for både [tidligereIdent] og [gjeldendeIdent] */
+    private fun serviceMedIdentbytte(
+        tidligereIdent: String,
+        gjeldendeIdent: String,
+    ): ForholdsmessigFordelingService {
+        val identConsumer = mockk<IdentConsumer>()
+        every { identConsumer.hentPersonidenterBulk(any()) } answers {
+            firstArg<Set<String>>().associateWith { ident ->
+                if (ident == tidligereIdent || ident == gjeldendeIdent) {
+                    listOf(
+                        PersonidentDto(gjeldendeIdent, false, Identgruppe.FOLKEREGISTERIDENT),
+                        PersonidentDto(tidligereIdent, true, Identgruppe.FOLKEREGISTERIDENT),
+                    )
+                } else {
+                    listOf(PersonidentDto(ident, false, Identgruppe.FOLKEREGISTERIDENT))
+                }
+            }
+        }
+        return ForholdsmessigFordelingService(
+            sakConsumer,
+            behandlingRepository,
+            behandlingService,
+            beløpshistorikkConsumer,
+            grunnlagService,
+            bbmConsumer,
+            vedtakConsumer,
+            forsendelseService,
+            beregningService,
+            virkningstidspunktService,
+            underholdService,
+            identConsumer = identConsumer,
+        ).also { it.grenseSynkroniserFF = "60" }
     }
 
     private fun gebyrSøknad(
