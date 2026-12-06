@@ -39,7 +39,7 @@ For hvert tilfelle: kjør med T1 eller T2 (kolonne «Identbytte») og med T3 (ko
 |---|---|---|---|---|
 | J1 | 1 | Registrer journalpost med gjelder = BP (FNR). Se på Sakstilknytning. | Saken vises, og BP står med rolle BP. | Som før. |
 | J2 | 1 | Vis journalpost fra saken (dokumentoversikten). | BP vises med rolle. | Som før. |
-| J3 | 2 | Avvik på journalpost > Kopier fra annet fagområde: velg person. | Saken vises med riktig rolle. | Som før. |
+| J3 | 2 | Åpne en journalpost med fagområde Foreldreskap som gjelder BP, og se Sakstilknytning. | Saken vises med riktig rolle. | Som før. |
 | J4 | 2 | Sak > Dokumenter (dokumenttreet). | Rollen vises for hver journalpost. Treet laster ikke merkbart tregere. | Som før. |
 | J5 | 2 | Sak > Sakshistorikk, journalpost. | Gjelder-personen vises med rolle. | Som før. |
 
@@ -85,7 +85,7 @@ For hvert tilfelle: kjør med T1 eller T2 (kolonne «Identbytte») og med T3 (ko
 | X7 | 2 | Bidragsberegning: revurdering (bidragsprekk). | BPs saker er med. | Som før. |
 | X8 | 2 | Opprett søknad med innkreving for barnet (T2). | Søknaden blir opprettet uten feil. | Som før. |
 | X9 | 2 | Sum per sak (reskontro) fra Brukeroversikt. | Sakene på gammel ident vises. | Som før. |
-| X10 | 1 | Bestill brev og journalfør fra BiSys for BP. | Journalposten har BP som part med rolle. | Som før. |
+| X10 | 1 | Bestill brev fra BiSys til BP med BPs nye ident som mottaker (Opprett forsendelse, Søk annen mottaker), og åpne brevet i Brevklient. | Brevet har BP som rolle. | Som før. |
 
 ### Flyter uten skjermbilde
 
