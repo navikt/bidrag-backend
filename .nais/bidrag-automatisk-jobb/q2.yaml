@@ -98,6 +98,9 @@ azure_access_inbound:
   - application: bidrag-frontend-q2
     namespace: bidrag
     cluster: dev-gcp
+  - application: bidrag-localauth
+    namespace: bidrag
+    cluster: dev-gcp
 unleash:
   env: development
   secret_name: bidrag-automatisk-jobb-unleash-api-token
