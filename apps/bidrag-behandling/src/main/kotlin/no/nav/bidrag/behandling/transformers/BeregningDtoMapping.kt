@@ -1422,6 +1422,7 @@ fun List<InnholdMedReferanse<DelberegningUnderholdskostnad>>.tilUnderholdskostna
                 it.periode.fom.atDay(1),
                 it.periode.til
                     ?.atDay(1)
+                    // Frontenden forventer inklusiv tom-dato, mens beregningsperioden har eksklusiv til.
                     ?.minusDays(1),
             ),
             forbruk = it.forbruksutgift,

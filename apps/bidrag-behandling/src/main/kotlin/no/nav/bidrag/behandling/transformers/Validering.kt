@@ -625,6 +625,7 @@ fun List<Pair<Long, Datoperiode>>.finnOverlappendePerioder(): Set<no.nav.bidrag.
                 no.nav.bidrag.behandling.dto.v2.felles.OverlappendePeriode(
                     Datoperiode(
                         maxOf(periode.second.fom, nesteBostatusperiode.second.fom),
+                        // Frontenden forventer inklusiv tom-dato i DTO-en, mens Datoperiode bruker eksklusiv til.
                         minOfNullable(periode.second.til, nesteBostatusperiode.second.til)?.minusDays(1),
                     ),
                     mutableSetOf(periode.first, nesteBostatusperiode.first),
@@ -705,6 +706,7 @@ fun List<Datoperiode>.finnHullIPerioder(
     ) {
         val sistePeriode = perioderSomSkalSjekkes.lastOrNull()
         if (sistePeriode?.til != null) {
+            // Frontenden forventer at starten på det løpende hullet er siste inklusivt registrerte tom-dato.
             hullPerioder.add(Datoperiode(sistePeriode.til!!.minusDays(1), null as LocalDate?))
         }
     }
