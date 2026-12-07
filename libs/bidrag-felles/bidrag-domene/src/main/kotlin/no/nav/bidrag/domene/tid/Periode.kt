@@ -14,7 +14,7 @@ sealed class Periode<T> : Comparable<Periode<T>> where T : Comparable<T>, T : Te
 
     abstract fun tilEllerMax(): T
 
-    infix fun inneholder(dato: T): Boolean = dato in fom..tilEllerMax()
+    infix fun inneholder(dato: T): Boolean = dato >= fom && dato < tilEllerMax()
 
     infix fun inneholder(annen: Periode<T>): Boolean = annen.fom >= this.fom && annen.tilEllerMax() <= this.tilEllerMax()
 
@@ -42,9 +42,13 @@ sealed class Periode<T> : Comparable<Periode<T>> where T : Comparable<T>, T : Te
         error("Kan ikke lage union av perioder som $this og $annen som ikke overlapper eller direkte følger hverandre.")
     }
 
-    infix fun overlapperKunIStartenAv(annen: Periode<T>) = annen.fom in fom..tilEllerMax() && tilEllerMax() < annen.tilEllerMax()
+    infix fun overlapperKunIStartenAv(annen: Periode<T>) = annen.fom >= fom &&
+        annen.fom < tilEllerMax() &&
+        tilEllerMax() < annen.tilEllerMax()
 
-    infix fun overlapperKunISluttenAv(annen: Periode<T>) = annen.tilEllerMax() in fom..tilEllerMax() && fom > annen.fom
+    infix fun overlapperKunISluttenAv(annen: Periode<T>) = overlapper(annen) &&
+        fom > annen.fom &&
+        tilEllerMax() > annen.tilEllerMax()
 
     abstract infix fun påfølgesAv(påfølgende: Periode<T>): Boolean
 

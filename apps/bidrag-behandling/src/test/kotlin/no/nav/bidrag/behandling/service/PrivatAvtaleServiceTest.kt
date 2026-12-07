@@ -132,7 +132,7 @@ class PrivatAvtaleServiceTest {
                 privatAvtale = privatAvtale,
                 fom = YearMonth.parse("2024-01"),
                 beløp = BigDecimal(1000),
-                tom = null,
+                tom = YearMonth.parse("2024-01"),
             )
         privatAvtale.perioder.add(periode)
         behandling.privatAvtale.add(privatAvtale)
@@ -351,6 +351,7 @@ class PrivatAvtaleServiceTest {
         assertSoftly(privatAvtale.validerePrivatAvtale()) {
             it.ingenLøpendePeriode shouldBe false
             it.perioderOverlapperMedLøpendeBidrag shouldHaveSize 1
+            it.perioderOverlapperMedLøpendeBidrag.single().til shouldBe LocalDate.parse("2024-01-31")
             it.overlappendePerioder.shouldHaveSize(0)
             it.manglerAvtaledato shouldBe false
             it.manglerAvtaletype shouldBe false

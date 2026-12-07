@@ -331,7 +331,7 @@ class UnderholdService(
         val overlapperMedOffentligPeriode =
             offentligBarnetilsyn.any {
                 val periode = Datoperiode(it.periodeFra, it.periodeTil)
-                val forespørselPeriode = Datoperiode(request.periode.fom, request.periode.tom)
+                val forespørselPeriode = Datoperiode(request.periode.fom, request.periode.tom?.plusDays(1))
                 periode.inneholder(forespørselPeriode)
             }
         val kilde = if (overlapperMedOffentligPeriode) Kilde.OFFENTLIG else Kilde.MANUELL

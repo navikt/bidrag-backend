@@ -163,8 +163,8 @@ open class Inntekt(
     val datoFomEllerOpprinneligFom get() = datoFom ?: opprinneligFom
     val datoTomEllerOpprinneligFom get() = datoTom ?: opprinneligTom
 
-    val opprinneligPeriode get() = opprinneligFom?.let { ÅrMånedsperiode(it, opprinneligTom) }
-    val periode get() = datoFom?.let { ÅrMånedsperiode(it, datoTom) }
+    val opprinneligPeriode get() = opprinneligFom?.let { ÅrMånedsperiode(it, opprinneligTom?.plusDays(1)) }
+    val periode get() = datoFom?.let { ÅrMånedsperiode(it, datoTom?.plusDays(1)) }
 
     override fun toString(): String = try {
         "Inntekt($type, beløp=$belop, datoFom=$datoFom, " +

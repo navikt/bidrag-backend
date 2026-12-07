@@ -69,6 +69,15 @@ internal class ÅrMånedsperiodeTest {
     }
 
     @Test
+    fun `inneholder returnerer false for eksklusiv til-måned`() {
+        val periode = ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2024, 2))
+
+        val inneholder = periode.inneholder(YearMonth.of(2024, 2))
+
+        inneholder shouldBe false
+    }
+
+    @Test
     fun `inneholder returnere true hvis måned ikke er i perioden`() {
         val periode = ÅrMånedsperiode(YearMonth.of(2019, 2), YearMonth.of(2019, 5))
 
@@ -249,7 +258,7 @@ internal class ÅrMånedsperiodeTest {
 
     @Test
     fun `overlapperIStartenAv returnerer true hvis denne perioden overlapper i starten av perioden som sendes inn`() {
-        val periodeSomOverlapperStarten = ÅrMånedsperiode(YearMonth.of(2019, 1), YearMonth.of(2019, 1))
+        val periodeSomOverlapperStarten = ÅrMånedsperiode(YearMonth.of(2019, 1), YearMonth.of(2019, 2))
         val periode = ÅrMånedsperiode(YearMonth.of(2019, 1), YearMonth.of(2019, 3))
 
         val overlapperIStartenAv = periodeSomOverlapperStarten.overlapperKunIStartenAv(periode)
@@ -289,7 +298,7 @@ internal class ÅrMånedsperiodeTest {
 
     @Test
     fun `overlapperISluttenAv returnerer true hvis denne perioden overlapper i slutten av perioden som sendes inn`() {
-        val periodeSomOverlapperSlutten = ÅrMånedsperiode(YearMonth.of(2019, 3), YearMonth.of(2019, 3))
+        val periodeSomOverlapperSlutten = ÅrMånedsperiode(YearMonth.of(2019, 2), YearMonth.of(2019, 4))
         val periode = ÅrMånedsperiode(YearMonth.of(2019, 1), YearMonth.of(2019, 3))
 
         val overlapperISluttenAv = periodeSomOverlapperSlutten.overlapperKunISluttenAv(periode)

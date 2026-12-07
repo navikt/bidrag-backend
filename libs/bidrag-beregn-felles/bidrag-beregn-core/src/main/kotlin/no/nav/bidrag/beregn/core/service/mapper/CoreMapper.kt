@@ -370,7 +370,11 @@ abstract class CoreMapper {
         // perioder (fom-/til-dato)
         periodeListe = bruddatoListe
             .distinct()
-            .filter { it == null || beregningsperiode.inneholder(YearMonth.from(it)) } // Filtrerer ut datoer utenfor beregningsperiode
+            .filter {
+                it == null ||
+                    beregningsperiode.inneholder(YearMonth.from(it)) ||
+                    beregningsperiode.til == YearMonth.from(it)
+            } // Filtrerer ut datoer utenfor beregningsperiode
             .filter { it != null || (beregningsperiode.til == null) } // Filtrerer ut null hvis beregningsperiode.til ikke er null
             .sortedBy { it }
             .sortedWith(compareBy { it == null })

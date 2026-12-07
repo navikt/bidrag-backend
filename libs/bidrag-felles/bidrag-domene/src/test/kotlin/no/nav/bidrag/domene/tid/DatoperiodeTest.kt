@@ -31,6 +31,15 @@ internal class DatoperiodeTest {
     }
 
     @Test
+    fun `inneholder returnerer false for eksklusiv til-dato`() {
+        val periode = Datoperiode(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 2, 1))
+
+        val inneholder = periode.inneholder(LocalDate.of(2024, 2, 1))
+
+        inneholder shouldBe false
+    }
+
+    @Test
     fun `inneholder returnere true hvis dato ikke er i perioden`() {
         val periode = Datoperiode(LocalDate.of(2019, 1, 2), LocalDate.of(2019, 5, 1))
 
@@ -211,7 +220,7 @@ internal class DatoperiodeTest {
 
     @Test
     fun `overlapperIStartenAv returnerer true hvis denne perioden overlapper i starten av perioden som sendes inn`() {
-        val periodeSomOverlapperStarten = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 1, 1))
+        val periodeSomOverlapperStarten = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 2, 1))
         val periode = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 3, 1))
 
         val overlapperIStartenAv = periodeSomOverlapperStarten overlapperKunIStartenAv periode
@@ -251,7 +260,7 @@ internal class DatoperiodeTest {
 
     @Test
     fun `overlapperISluttenAv returnerer true hvis denne perioden overlapper i slutten av perioden som sendes inn`() {
-        val periodeSomOverlapperSlutten = Datoperiode(LocalDate.of(2019, 3, 1), LocalDate.of(2019, 3, 1))
+        val periodeSomOverlapperSlutten = Datoperiode(LocalDate.of(2019, 2, 1), LocalDate.of(2019, 4, 1))
         val periode = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 3, 1))
 
         val overlapperISluttenAv = periodeSomOverlapperSlutten overlapperKunISluttenAv periode

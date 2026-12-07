@@ -257,7 +257,7 @@ abstract class BeregnService {
         val bruddPeriodeListe = periodeListe
             .flatMap { sequenceOf(it.fom, it.til) } // Flater ut perioder til en sekvens av ÅrMåned-elementer
             .distinct() // Fjerner evt. duplikater
-            .filter { it == null || beregningsperiode.inneholder(it) } // Filtrerer ut datoer utenfor beregningsperiode
+            .filter { it == null || beregningsperiode.inneholder(it) || beregningsperiode.til == it } // Filtrerer ut datoer utenfor beregningsperiode
             .filter { it != null || (beregningsperiode.til == null) } // Filtrerer ut null hvis beregningsperiode.til ikke er null
             .sortedBy { it } // Sorterer datoer
             .sortedWith(compareBy { it == null }) // Legger evt. null-verdi bakerst
