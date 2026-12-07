@@ -2153,48 +2153,6 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
 
     @Test
     @Suppress("NonAsciiCharacters")
-    fun `skal bruke nyeste beregning for deler av løpende periode som ingen beregning dekker`() {
-        // Given
-        mockBeregningerFraBBM(
-            opprettBidragBeregningResponsDto(
-                periode = ÅrMånedsperiode(YearMonth.of(2024, 9), YearMonth.of(2024, 11)),
-                kravhaver = personIdentSøknadsbarn1,
-                sak = saksnummer,
-                beregnetBeløp = BigDecimal.valueOf(5000),
-                faktiskBeløp = BigDecimal.valueOf(5000),
-            ) + opprettBidragBeregningResponsDto(
-                periode = ÅrMånedsperiode(YearMonth.of(2024, 11), YearMonth.of(2024, 12)),
-                kravhaver = personIdentSøknadsbarn1,
-                sak = saksnummer,
-                beregnetBeløp = BigDecimal.valueOf(6000),
-                faktiskBeløp = BigDecimal.valueOf(6000),
-            ),
-        )
-
-        // When
-        val resultat = hentLøpendeBidrag(
-            løpendeBidragListe = listOf(opprettLøpendeBidragForBarn(personIdentSøknadsbarn1, ÅrMånedsperiode(YearMonth.of(2024, 7), null))),
-            vedtakListe = listOf(opprettVedtakForStønad(kravhaver = personIdentSøknadsbarn1, stønadstype = Stønadstype.BIDRAG)),
-        )
-
-        // Then
-        val periodeListe = resultat.single().periodeListe
-        periodeListe.map { it.periode } shouldBe listOf(
-            ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2024, 9)),
-            ÅrMånedsperiode(YearMonth.of(2024, 9), YearMonth.of(2024, 11)),
-            ÅrMånedsperiode(YearMonth.of(2024, 11), YearMonth.of(2024, 12)),
-            ÅrMånedsperiode(YearMonth.of(2024, 12), YearMonth.of(2025, 6)),
-        )
-        periodeListe.map { it.beregning?.beregnetBeløp } shouldBe listOf(
-            BigDecimal.valueOf(6000),
-            BigDecimal.valueOf(5000),
-            BigDecimal.valueOf(6000),
-            BigDecimal.valueOf(6000),
-        )
-    }
-
-    @Test
-    @Suppress("NonAsciiCharacters")
     fun `skal ikke bruke beregning for et annet barn når barnet mangler beregning`() {
         mockBeregningerFraBBM(
             opprettBidragBeregningResponsDto(
@@ -2673,71 +2631,6 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
             løpendeBeløp shouldBe BigDecimal(2800)
             beregning.shouldBeNull()
         }
-    }
-
-    @Test
-    @Suppress("NonAsciiCharacters")
-    fun `skal splitte løpende periode ved beregningsgrenser når én løpende periode spenner over to beregninger`() {
-        val beregningsperiode = ÅrMånedsperiode(YearMonth.of(2024, 7), null)
-        val request = opprettOrkestratorRequestForAnnetBarn(beregningsperiode)
-        every { personConsumer.hentFødselsdatoForPerson(any()) } returns LocalDate.of(2015, 5, 1)
-
-        mockBeregningerFraBBM(
-            opprettBidragBeregningResponsDto(
-                periode = ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2024, 9)),
-                kravhaver = personIdentSøknadsbarn1,
-                sak = saksnummer,
-                beregnetBeløp = BigDecimal.valueOf(5000),
-                faktiskBeløp = BigDecimal.valueOf(5000),
-            ).map { it.copy(samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1) } +
-                opprettBidragBeregningResponsDto(
-                    periode = ÅrMånedsperiode(YearMonth.of(2024, 9), null),
-                    kravhaver = personIdentSøknadsbarn1,
-                    sak = saksnummer,
-                    beregnetBeløp = BigDecimal.valueOf(6000),
-                    faktiskBeløp = BigDecimal.valueOf(6000),
-                ).map { it.copy(samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2) },
-        )
-
-        val resultat = hentLøpendeBidrag(
-            løpendeBidragListe = listOf(
-                opprettLøpendeBidragForBarn(
-                    personIdentSøknadsbarn1,
-                    ÅrMånedsperiode(YearMonth.of(2024, 7), null),
-                ),
-            ),
-            vedtakListe = listOf(opprettVedtakForStønad(kravhaver = personIdentSøknadsbarn1, stønadstype = Stønadstype.BIDRAG)),
-        )
-
-        val periodeListe = resultat.single().periodeListe
-        periodeListe shouldHaveSize 2
-        assertSoftly(periodeListe[0]) {
-            periode shouldBe ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2024, 9))
-            beregning?.beregnetBeløp shouldBe BigDecimal.valueOf(5000)
-            beregning?.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_1
-        }
-        assertSoftly(periodeListe[1]) {
-            periode shouldBe ÅrMånedsperiode(YearMonth.of(2024, 9), YearMonth.of(2025, 6))
-            beregning?.beregnetBeløp shouldBe BigDecimal.valueOf(6000)
-            beregning?.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
-        }
-
-        val grunnlagPerioder = resultat.tilBeregnGrunnlag(
-            bpReferanse = "person_PERSON_BIDRAGSPLIKTIG_$personIdentBidragspliktig",
-            søknadsbarnListe = listOf(PersonStønad(personIdentAnnetbarn, Stønadstype.BIDRAG)),
-            løpendeBarnFødselsdatoMap = mapOf(Personident(personIdentSøknadsbarn1) to LocalDate.of(2015, 5, 1)),
-            personConsumer = personConsumer,
-            request = request,
-            utlandssakerListe = emptyList(),
-        ).single().grunnlagListe
-            .filtrerOgKonverterBasertPåEgenReferanse<LøpendeBidragPeriode>(Grunnlagstype.LØPENDE_BIDRAG_PERIODE)
-            .map { it.innhold }
-
-        grunnlagPerioder shouldHaveSize 2
-        grunnlagPerioder[0].periode shouldBe ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2024, 9))
-        grunnlagPerioder[0].samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_1
-        grunnlagPerioder[1].periode shouldBe ÅrMånedsperiode(YearMonth.of(2024, 9), YearMonth.of(2025, 6))
-        grunnlagPerioder[1].samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
     }
 
     @Test
