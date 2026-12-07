@@ -31,6 +31,7 @@ import no.nav.bidrag.behandling.transformers.vedtak.særbidragDirekteAvslagskode
 import no.nav.bidrag.beregn.særbidrag.ValiderSærbidragForBeregningService
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
+import no.nav.bidrag.domene.enums.beregning.Resultatkode.Companion.erAvslag
 import no.nav.bidrag.domene.enums.diverse.Kilde
 import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.særbidrag.Særbidragskategori
@@ -165,6 +166,8 @@ class ValiderBeregning(
 
     fun Behandling.tilSærbidragAvslagskode(): Resultatkode? {
         if (avslag != null || utgift == null || utgift?.utgiftsposter?.isEmpty() == true) return avslag
+        val resultatkodeVedtak = lesemodusVedtak?.resultatkodeSærbidrag
+        if (resultatkodeVedtak?.erAvslag() == true) return resultatkodeVedtak
         val delberegningUtgift = tilGrunnlagUtgift().innholdTilObjekt<DelberegningUtgift>()
         return when {
             utgift?.utgiftsposter?.all { erDatoForUtgiftForeldet(it.dato) } == true -> Resultatkode.ALLE_UTGIFTER_ER_FORELDET
