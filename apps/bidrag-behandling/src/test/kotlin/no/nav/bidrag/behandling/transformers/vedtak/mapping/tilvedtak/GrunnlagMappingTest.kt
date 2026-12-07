@@ -1236,6 +1236,91 @@ class GrunnlagMappingTest {
             result.message shouldContain "Mangler grunnlagsreferanse for offentlig inntekt AINNTEKT_BEREGNET_12MND"
         }
 
+        @Test
+        fun `skal bruke grunnlagsreferanser fra opprinnelig A-inntekt når nytt grunnlag har annen periode for inntekt fra opprinnelig vedtakstidspunkt`(): Unit = behandlingTilGrunnlagMapping.run {
+            val behandling = oppretteTestbehandling()
+            val rolle = testdataBM.tilRolle(behandling)
+
+            fun summertAinntekt(
+                type: Inntektsrapportering,
+                fom: String,
+                til: String,
+                referanser: List<String>,
+            ) = commonObjectmapper.writeValueAsString(
+                SummerteInntekter(
+                    versjon = "VERSJON_INNTEKT",
+                    inntekter =
+                    listOf(
+                        SummertÅrsinntekt(
+                            type,
+                            periode = ÅrMånedsperiode(YearMonth.parse(fom), YearMonth.parse(til)),
+                            sumInntekt = BigDecimal.ONE,
+                            inntektPostListe = emptyList(),
+                            grunnlagsreferanseListe = referanser,
+                        ),
+                    ),
+                ),
+            )
+
+            behandling.grunnlag =
+                mutableSetOf(
+                    // Aktivt grunnlag fra vedtaket som omgjøres: har bare AINNTEKT_BEREGNET_12MND
+                    Grunnlag(
+                        behandling = behandling,
+                        type = Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER,
+                        rolle = rolle,
+                        innhentet = LocalDateTime.now().minusMonths(1),
+                        aktiv = LocalDateTime.now().minusMonths(1),
+                        erBearbeidet = true,
+                        data =
+                        summertAinntekt(
+                            Inntektsrapportering.AINNTEKT_BEREGNET_12MND,
+                            "2023-01",
+                            "2023-07",
+                            ainntektGrunnlagsreferanseListe,
+                        ),
+                    ),
+                    // Ikke aktivert grunnlag innhentet i klagebehandlingen, med periode beregnet fra vedtakstidspunktet
+                    Grunnlag(
+                        behandling = behandling,
+                        type = Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER,
+                        rolle = rolle,
+                        innhentet = LocalDateTime.now(),
+                        aktiv = null,
+                        erBearbeidet = true,
+                        data =
+                        summertAinntekt(
+                            Inntektsrapportering.AINNTEKT_BEREGNET_12MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT,
+                            "2023-05",
+                            "2024-04",
+                            listOf("ainntekt_ny"),
+                        ),
+                    ),
+                )
+            behandling.inntekter.add(
+                Inntekt(
+                    Inntektsrapportering.AINNTEKT_BEREGNET_12MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT,
+                    BigDecimal.valueOf(45000),
+                    LocalDate.parse("2023-01-01"),
+                    LocalDate.parse("2023-12-31"),
+                    opprinneligFom = LocalDate.parse("2023-01-01"),
+                    opprinneligTom = LocalDate.parse("2023-07-01"),
+                    rolle = rolle,
+                    kilde = Kilde.OFFENTLIG,
+                    taMed = false,
+                    behandling = behandling,
+                ),
+            )
+
+            val inntektGrunnlag =
+                behandling.tilGrunnlagInntekt(personobjekter).single {
+                    it.innholdTilObjekt<InntektsrapporteringPeriode>().inntektsrapportering ==
+                        Inntektsrapportering.AINNTEKT_BEREGNET_12MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT
+                }
+
+            inntektGrunnlag.grunnlagsreferanseListe shouldBe ainntektGrunnlagsreferanseListe
+        }
+
         private fun opprettInntekterBearbeidetGrunnlag(
             behandling: Behandling,
             gjelder: TestDataPerson,
