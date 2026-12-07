@@ -1321,6 +1321,60 @@ class GrunnlagMappingTest {
             inntektGrunnlag.grunnlagsreferanseListe shouldBe ainntektGrunnlagsreferanseListe
         }
 
+        @Test
+        fun `skal feile hvis inntekt fra opprinnelig vedtakstidspunkt mangler grunnlagsreferanse også for opprinnelig A-inntekt`(): Unit = behandlingTilGrunnlagMapping.run {
+            val behandling = oppretteTestbehandling()
+            val rolle = testdataBM.tilRolle(behandling)
+
+            behandling.grunnlag =
+                mutableSetOf(
+                    Grunnlag(
+                        behandling = behandling,
+                        type = Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER,
+                        rolle = rolle,
+                        innhentet = LocalDateTime.now(),
+                        aktiv = LocalDateTime.now(),
+                        erBearbeidet = true,
+                        data =
+                        commonObjectmapper.writeValueAsString(
+                            SummerteInntekter(
+                                versjon = "VERSJON_INNTEKT",
+                                inntekter =
+                                listOf(
+                                    SummertÅrsinntekt(
+                                        Inntektsrapportering.AINNTEKT_BEREGNET_12MND,
+                                        periode = ÅrMånedsperiode(YearMonth.parse("2023-05"), YearMonth.parse("2024-04")),
+                                        sumInntekt = BigDecimal.ONE,
+                                        inntektPostListe = emptyList(),
+                                        grunnlagsreferanseListe = ainntektGrunnlagsreferanseListe,
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+            behandling.inntekter.add(
+                Inntekt(
+                    Inntektsrapportering.AINNTEKT_BEREGNET_12MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT,
+                    BigDecimal.valueOf(45000),
+                    LocalDate.parse("2023-01-01"),
+                    LocalDate.parse("2023-12-31"),
+                    opprinneligFom = LocalDate.parse("2023-01-01"),
+                    opprinneligTom = LocalDate.parse("2023-07-01"),
+                    rolle = rolle,
+                    kilde = Kilde.OFFENTLIG,
+                    taMed = false,
+                    behandling = behandling,
+                ),
+            )
+
+            val result =
+                assertThrows<HttpClientErrorException> {
+                    behandling.tilGrunnlagInntekt(personobjekter)
+                }
+            result.message shouldContain "Mangler grunnlagsreferanse for offentlig inntekt AINNTEKT_BEREGNET_12MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT"
+        }
+
         private fun opprettInntekterBearbeidetGrunnlag(
             behandling: Behandling,
             gjelder: TestDataPerson,

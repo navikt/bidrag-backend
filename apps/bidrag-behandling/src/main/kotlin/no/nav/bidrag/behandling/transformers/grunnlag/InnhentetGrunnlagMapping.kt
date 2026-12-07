@@ -576,6 +576,7 @@ fun Set<Grunnlag>.hentGrunnlagsreferanserForInntekt(
                         inntekt,
                         !sjekkAlleAktive,
                         !sjekkAlleAktive,
+                        inntektstype,
                     )
                 } else if (UnleashFeatures.GRUNNLAGSINNHENTING_FUNKSJONELL_FEIL_TEKNISK.isEnabled) {
                     emptyList()
