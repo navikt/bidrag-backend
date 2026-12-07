@@ -98,6 +98,7 @@ import no.nav.bidrag.transport.behandling.grunnlag.response.SmåbarnstilleggGrun
 import no.nav.bidrag.transport.behandling.grunnlag.response.UtvidetBarnetrygdGrunnlagDto
 import no.nav.bidrag.transport.behandling.inntekt.response.SummertÅrsinntekt
 import no.nav.bidrag.transport.felles.commonObjectmapper
+import org.aopalliance.intercept.MethodInterceptor
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.experimental.runners.Enclosed
 import org.junit.jupiter.api.BeforeEach
@@ -106,10 +107,13 @@ import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.runner.RunWith
+import org.springframework.aop.framework.Advised
+import org.springframework.aop.framework.ProxyFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpStatus
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.web.client.HttpClientErrorException
 import java.math.BigDecimal
@@ -711,7 +715,7 @@ class GrunnlagServiceTest : TestContainerRunner() {
             open fun `skal rulle tilbake endringer når tjenesten har @Transactional uten omgivende transaksjon`() {
                 val behandling = oppretteTestbehandling(false, false, false, behandlingstype = TypeBehandling.BIDRAG)
                 val bidragsmottaker = behandling.bidragsmottaker!!
-                val rådataAktivert = LocalDateTime.now()
+                val rådataAktivert = LocalDateTime.of(2020, 1, 1, 0, 0)
                 behandling.grunnlag.add(
                     Grunnlag(
                         behandling = behandling,
@@ -742,25 +746,52 @@ class GrunnlagServiceTest : TestContainerRunner() {
 
                 val førtilstand = hentTilstand()
 
-                assertFailsWith<RuntimeException> {
-                    val ferskBehandling = behandlingRepository.findBehandlingById(behandlingId).get()
-                    grunnlagService.aktiverGrunnlagForBoforholdTilBMSøknadsbarnHvisIngenEndringerMåAksepteres(
-                        ferskBehandling,
-                    )
+                class ForventetTilbakerulling : RuntimeException("Rull tilbake")
 
-                    val bearbeidetGrunnlag =
-                        ferskBehandling.grunnlag.filter {
-                            it.type == Grunnlagsdatatype.BOFORHOLD_BM_SØKNADSBARN && it.erBearbeidet
-                        }
-                    bearbeidetGrunnlag.shouldNotBeEmpty()
-                    bearbeidetGrunnlag.all { it.aktiv != null } shouldBe true
-                    entityManager.flush()
-                    throw RuntimeException("Rull tilbake")
+                val forventetFeil = ForventetTilbakerulling()
+                var skalRulleTilbake = true
+                val tjenesteproxy = grunnlagService as Advised
+                val tjenesteMedFeilpunkt =
+                    ProxyFactory().apply {
+                        isProxyTargetClass = true
+                        targetSource = tjenesteproxy.targetSource
+                        tjenesteproxy.advisors.forEach { addAdvisor(it) }
+                        // Feilpunktet må ligge innenfor tjenestens eksisterende transaksjonsråd.
+                        addAdvice(
+                            MethodInterceptor { invocation ->
+                                TransactionSynchronizationManager.isActualTransactionActive() shouldBe true
+                                val managedBehandling = entityManager.find(Behandling::class.java, behandlingId)
+                                invocation.arguments[0] = managedBehandling
+                                invocation.proceed().also {
+                                    val bearbeidetGrunnlag =
+                                        managedBehandling.grunnlag.filter {
+                                            it.type == Grunnlagsdatatype.BOFORHOLD_BM_SØKNADSBARN && it.erBearbeidet
+                                        }
+                                    bearbeidetGrunnlag.shouldNotBeEmpty()
+                                    bearbeidetGrunnlag.all { it.aktiv != null } shouldBe true
+                                    entityManager.flush()
+                                    if (skalRulleTilbake) throw forventetFeil
+                                }
+                            },
+                        )
+                    }.getProxy() as GrunnlagService
+
+                TransactionSynchronizationManager.isActualTransactionActive() shouldBe false
+                assertFailsWith<ForventetTilbakerulling> {
+                    tjenesteMedFeilpunkt.aktiverGrunnlagForBoforholdTilBMSøknadsbarnHvisIngenEndringerMåAksepteres(behandling)
+                } shouldBe forventetFeil
+
+                hentTilstand() shouldBe førtilstand
+
+                skalRulleTilbake = false
+                tjenesteMedFeilpunkt.aktiverGrunnlagForBoforholdTilBMSøknadsbarnHvisIngenEndringerMåAksepteres(behandling)
+
+                val lagretTilstand = hentTilstand().shouldNotBeNull()
+                lagretTilstand shouldNotBe førtilstand
+                lagretTilstand.filter { it.erBearbeidet }.apply {
+                    shouldHaveSize(behandling.søknadsbarn.size)
+                    all { it.aktiv != null } shouldBe true
                 }
-
-                val nyTilstand = hentTilstand()
-
-                nyTilstand shouldBe førtilstand
             }
 
             @Test

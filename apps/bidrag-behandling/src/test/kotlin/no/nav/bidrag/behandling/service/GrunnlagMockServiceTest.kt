@@ -84,7 +84,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 @ExtendWith(SpringExtension::class)
-class GrunnlagMockService {
+class GrunnlagMockServiceTest {
     @MockkBean
     lateinit var underholdService: UnderholdService
     val notatService = NotatService()
