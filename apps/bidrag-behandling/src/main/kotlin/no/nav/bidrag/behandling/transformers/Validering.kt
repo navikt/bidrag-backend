@@ -501,9 +501,8 @@ fun PrivatAvtale.validerePrivatAvtale(): PrivatAvtaleValideringsfeilDto {
 fun Husstandsmedlem.validereAndreVoksneIHusstanden(virkniningstidspunkt: LocalDate): AndreVoksneIHusstandenPeriodeseringsfeil {
     val hullIPerioder =
         this.perioder
-            .map {
-                Datoperiode(it.datoFom!!, it.datoTom)
-            }.finnHullIPerioder(virkniningstidspunkt, behandling.globalOpphørsdato)
+            .map { it.tilDatoperiode() }
+            .finnHullIPerioder(virkniningstidspunkt, behandling.globalOpphørsdato)
     return AndreVoksneIHusstandenPeriodeseringsfeil(
         hullIPerioder,
         overlappendePerioder = this.perioder.finneOverlappendeBostatusperioder(),
@@ -522,9 +521,8 @@ fun Husstandsmedlem.validereBoforhold(
 
     val hullIPerioder =
         this.perioder
-            .map {
-                Datoperiode(it.datoFom!!, it.datoTom)
-            }.finnHullIPerioder(maxOf(beregnFraDato, this.fødselsdato ?: this.rolle!!.fødselsdato), opphørsdato)
+            .map { it.tilDatoperiode() }
+            .finnHullIPerioder(maxOf(beregnFraDato, this.fødselsdato ?: this.rolle!!.fødselsdato), opphørsdato)
     if (validerePerioder) {
         valideringsfeil.add(
             BoforholdPeriodeseringsfeil(
@@ -576,7 +574,7 @@ fun Set<Husstandsmedlem>.validerBoforhold(virkniningstidspunkt: LocalDate): Set<
 fun Set<Sivilstand>.validereSivilstand(virkningstidspunkt: LocalDate): SivilstandPeriodeseringsfeil {
     val kanIkkeVæreSenereEnnDato = maxOf(LocalDate.now().withDayOfMonth(1), virkningstidspunkt.withDayOfMonth(1))
     return SivilstandPeriodeseringsfeil(
-        map { Datoperiode(it.datoFom, it.datoTom) }.finnHullIPerioder(virkningstidspunkt),
+        map { it.tilDatoperiode() }.finnHullIPerioder(virkningstidspunkt),
         fremtidigPeriode = any { it.datoFom.isAfter(kanIkkeVæreSenereEnnDato) },
         manglerPerioder = isEmpty(),
         overlappendePerioder = finnSivilstandOverlappendePerioder(),
@@ -597,7 +595,9 @@ fun Behandling.finnPerioderSomOverlapperMedLøpendeBidragForAndreBarn(
     return perioder
         .sortedBy { it.fom }
         .filter {
-            løpendeBidrag.any { lb -> it.overlapper(Datoperiode(lb.periode.fom, lb.periode.til?.minusMonths(1))) }
+            løpendeBidrag.any { lb ->
+                it.overlapper(Datoperiode(lb.periode.fom, lb.periode.til))
+            }
         }.toSet()
 }
 
@@ -609,7 +609,9 @@ fun Behandling.finnPerioderSomOverlapperMedLøpendeBidrag(
     return perioder
         .sortedBy { it.fom }
         .filter {
-            løpendeBidrag.any { lb -> it.overlapper(Datoperiode(lb.fom, lb.til?.minusMonths(1))) }
+            løpendeBidrag.any { lb ->
+                it.overlapper(Datoperiode(lb.fom, lb.til))
+            }
         }.toSet()
 }
 
@@ -623,7 +625,7 @@ fun List<Pair<Long, Datoperiode>>.finnOverlappendePerioder(): Set<no.nav.bidrag.
                 no.nav.bidrag.behandling.dto.v2.felles.OverlappendePeriode(
                     Datoperiode(
                         maxOf(periode.second.fom, nesteBostatusperiode.second.fom),
-                        minOfNullable(periode.second.til, nesteBostatusperiode.second.til),
+                        minOfNullable(periode.second.til, nesteBostatusperiode.second.til)?.minusDays(1),
                     ),
                     mutableSetOf(periode.first, nesteBostatusperiode.first),
                 )
@@ -668,7 +670,7 @@ fun List<Datoperiode>.ugyldigSluttperiode(
 ): Boolean {
     if (opphørsdato == null || opphørsdato.opphørSisteTilDato().isAfter(LocalDate.now().sluttenAvForrigeMåned)) return false
     val sistePeriode = maxByOrNull { it.fom } ?: return false
-    val sisteGyldigTilDato = opphørsdato.opphørSisteTilDato()
+    val sisteGyldigTilDato = opphørsdato.opphørSisteTilDato().plusDays(1)
     val sisteTilDato = sistePeriode.til ?: LocalDate.MAX
     return if (!kanHaHullIPerioder) sisteTilDato != sisteGyldigTilDato else any { (it.til ?: LocalDate.MAX).isAfter(sisteGyldigTilDato) }
 }
@@ -687,11 +689,11 @@ fun List<Datoperiode>.finnHullIPerioder(
     perioderSomSkalSjekkes.forEachIndexed { index, periode ->
         val forrigePeriode = perioderSomSkalSjekkes.getOrNull(index - 1)
         if (forrigePeriode?.til != null &&
-            periode.fom.isAfter(forrigePeriode.til!!.plusDays(1)) &&
-            periode.fom.isAfter(senesteTilPeriode.plusDays(1)) &&
+            periode.fom.isAfter(forrigePeriode.til) &&
+            periode.fom.isAfter(senesteTilPeriode) &&
             virkniningstidspunkt.isBefore(periode.fom)
         ) {
-            hullPerioder.add(Datoperiode(forrigePeriode.til!!.plusDays(1), periode.fom))
+            hullPerioder.add(Datoperiode(forrigePeriode.til!!, periode.fom))
         } else if (periode.til == null) {
             // Vil ikke være noe hull i perioder videre pga at neste periode er løpende
             return hullPerioder
@@ -703,7 +705,7 @@ fun List<Datoperiode>.finnHullIPerioder(
     ) {
         val sistePeriode = perioderSomSkalSjekkes.lastOrNull()
         if (sistePeriode?.til != null) {
-            hullPerioder.add(Datoperiode(sistePeriode.til!!, null as LocalDate?))
+            hullPerioder.add(Datoperiode(sistePeriode.til!!.minusDays(1), null as LocalDate?))
         }
     }
     return hullPerioder
@@ -729,7 +731,7 @@ fun List<Inntekt>.finnHullIPerioder(
     val perioderSomSkalSjekkes =
         filter { it.taMed && !it.kanHaHullIPerioder() }
             .sortedBy { it.datoFom }
-            .map { Datoperiode(it.datoFom!!, it.datoTom) }
+            .map { it.tilDatoperiode() }
     return perioderSomSkalSjekkes.finnHullIPerioder(virkniningstidspunkt, opphørsdato)
 }
 
@@ -739,7 +741,7 @@ fun List<Inntekt>.harUgyldigSluttperiode(opphørsdato: LocalDate?): Boolean {
         filter { it.taMed }
             .filter { !årsinntekterYtelser.contains(it.type) }
             .sortedBy { it.datoFom }
-            .map { Datoperiode(it.datoFom!!, it.datoTom) }
+            .map { it.tilDatoperiode() }
     // Inntekter til barn trenger ikke å bli definert for hele beregningsperioden
     return perioderSomSkalSjekkes.ugyldigSluttperiode(opphørsdato, all { it.kanHaHullIPerioder() || it.gjelderRolle?.erBarn == true })
 }
@@ -762,8 +764,8 @@ val Inntekt.inntektstypeListe
 fun Inntekt.validerOverlapperMedInntekt(sammenlignMedInntekt: Inntekt): OverlappendePeriode? {
     val inntektsposterSomOverlapper = inntektstypeListe.filter { sammenlignMedInntekt.inntektstypeListe.contains(it) }
     val kanOverlappe = inntektsposterSomOverlapper.isEmpty()
-    val inntektPeriode = Datoperiode(datoFom!!, datoTom)
-    val sammenlignMedInntektPeriode = Datoperiode(sammenlignMedInntekt.datoFom!!, sammenlignMedInntekt.datoTom)
+    val inntektPeriode = tilDatoperiode()
+    val sammenlignMedInntektPeriode = sammenlignMedInntekt.tilDatoperiode()
     val perioderOverlapper = inntektPeriode.overlapper(sammenlignMedInntektPeriode) && !kanOverlappe
     if (perioderOverlapper) {
         val datoFom = maxOf(sammenlignMedInntekt.datoFom!!, datoFom!!)
@@ -1032,9 +1034,11 @@ fun OppdatereManuellInntekt.validerHarInnteksttype(feilliste: MutableList<String
     }
 }
 
-fun Sivilstand.tilDatoperiode() = Datoperiode(datoFom, datoTom)
+fun Sivilstand.tilDatoperiode() = Datoperiode(datoFom, datoTom?.plusDays(1))
 
-fun Bostatusperiode.tilDatoperiode() = Datoperiode(datoFom!!, datoTom)
+fun Bostatusperiode.tilDatoperiode() = Datoperiode(datoFom!!, datoTom?.plusDays(1))
+
+fun Inntekt.tilDatoperiode() = Datoperiode(datoFom!!, datoTom?.plusDays(1))
 
 fun finnSenesteDato(
     dato1: LocalDate?,

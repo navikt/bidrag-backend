@@ -20,7 +20,7 @@ sealed class Periode<T> : Comparable<Periode<T>> where T : Comparable<T>, T : Te
 
     infix fun omsluttesAv(annen: Periode<T>): Boolean = annen.fom <= fom && annen.tilEllerMax() >= tilEllerMax()
 
-    infix fun overlapper(other: Periode<T>): Boolean = inneholder(other.fom) || inneholder(other.tilEllerMax()) || other.inneholder(fom)
+    infix fun overlapper(other: Periode<T>): Boolean = fom < other.tilEllerMax() && other.fom < tilEllerMax()
 
     open infix fun snitt(annen: Periode<T>): Periode<T>? = if (!overlapper(annen)) {
         null

@@ -26,7 +26,7 @@ data class Datoperiode(
 
     override infix fun snitt(annen: Periode<LocalDate>): Datoperiode? = super.snitt(annen) as Datoperiode?
 
-    override infix fun påfølgesAv(påfølgende: Periode<LocalDate>): Boolean = this.til?.plusDays(1) == påfølgende.fom
+    override infix fun påfølgesAv(påfølgende: Periode<LocalDate>): Boolean = this.til == påfølgende.fom
 
     override fun tilEllerMax() = til ?: LocalDate.MAX
 

@@ -89,7 +89,7 @@ fun Samvær.mapValideringsfeil(): SamværValideringsfeilDto {
     )
 }
 
-fun Samværsperiode.tilDatoperiode() = Datoperiode(fom, if (tom?.isBefore(fom) == true) null else tom)
+fun Samværsperiode.tilDatoperiode() = Datoperiode(fom, if (tom?.isBefore(fom) == true) null else tom?.plusDays(1))
 
 fun OppdaterSamværDto.valider(opphørsdato: LocalDate?) {
     val feilliste = mutableListOf<String>()

@@ -60,6 +60,28 @@ internal class DatoperiodeTest {
     }
 
     @Test
+    fun `overlapper returnerer false når til er lik fom i neste periode`() {
+        val periode1 = Datoperiode(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 2, 1))
+        val periode2 = Datoperiode(LocalDate.of(2024, 2, 1), LocalDate.of(2024, 3, 1))
+
+        val overlapper = periode1.overlapper(periode2)
+        val overlapperOmvendt = periode2.overlapper(periode1)
+
+        overlapper shouldBe false
+        overlapperOmvendt shouldBe false
+    }
+
+    @Test
+    fun `overlapper returnerer true når neste periode starter før til`() {
+        val periode1 = Datoperiode(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 2, 1))
+        val periode2 = Datoperiode(LocalDate.of(2024, 1, 31), LocalDate.of(2024, 3, 1))
+
+        val overlapper = periode1.overlapper(periode2)
+
+        overlapper shouldBe true
+    }
+
+    @Test
     fun `snitt returnerer lik periode uansett hvilken periode som ligger til grunn`() {
         val periode1 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 5, 1))
         val periode2 = Datoperiode(LocalDate.of(2019, 3, 1), LocalDate.of(2019, 12, 1))
@@ -104,7 +126,7 @@ internal class DatoperiodeTest {
     @Test
     fun `union returnerer riktig periode for påfølgende perioder`() {
         val periode1 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 5, 31))
-        val periode2 = Datoperiode(LocalDate.of(2018, 1, 1), LocalDate.of(2018, 12, 31))
+        val periode2 = Datoperiode(LocalDate.of(2018, 1, 1), LocalDate.of(2019, 1, 1))
 
         val union = periode1 union periode2
 

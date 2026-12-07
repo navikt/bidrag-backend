@@ -434,8 +434,8 @@ fun kopierInntekt(
                 it.taMed && it.tilhørerSammePerson(inntektOverført) &&
                     it.type == inntektOverført.type
             }.find {
-                val periodeOverført = ÅrMånedsperiode(inntektOverført.datoFom!!, inntektOverført.datoTom)
-                val periodeInntekt = ÅrMånedsperiode(it.datoFom!!, it.datoTom)
+                val periodeOverført = ÅrMånedsperiode(inntektOverført.datoFom!!, inntektOverført.datoTom?.plusDays(1))
+                val periodeInntekt = ÅrMånedsperiode(it.datoFom!!, it.datoTom?.plusDays(1))
                 periodeOverført.overlapper(periodeInntekt) && it.belop == inntektOverført.belop
             }
     // Ikke overfør manuell inntekt hvis det overlapper

@@ -198,7 +198,7 @@ abstract class BeregnService {
 
         return sjablonListe
             .filter { sjablontallMap.containsKey(it.typeSjablon) }
-            .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, it.datoTom)) }
+            .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
             .map {
                 sjablontallTilGrunnlagsobjekt(
                     periode = ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom)),
@@ -210,7 +210,7 @@ abstract class BeregnService {
 
     // Lager grunnlagsobjekter for sjabloner av type Bidragsevne som er innenfor perioden
     protected fun mapSjablonBidragsevneGrunnlag(periode: ÅrMånedsperiode, sjablonListe: List<Bidragsevne>): List<GrunnlagDto> = sjablonListe
-        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, it.datoTom)) }
+        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
         .map { it.tilGrunnlagsobjekt(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
 
     // Lager grunnlagsobjekter for sjabloner av type TrinnvisSkattesats som er innenfor perioden
@@ -218,7 +218,7 @@ abstract class BeregnService {
         val periodeMap = mutableMapOf<ÅrMånedsperiode, MutableList<SjablonTrinnvisSkattesats>>()
 
         sjablonListe
-            .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, it.datoTom)) }
+            .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
             .sortedBy { it.datoFom }
             .forEach {
                 val sjablonPeriode = ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))
@@ -233,23 +233,23 @@ abstract class BeregnService {
 
     // Lager grunnlagsobjekter for sjabloner av type Samværsfradrag som er innenfor perioden
     protected fun mapSjablonSamværsfradragGrunnlag(periode: ÅrMånedsperiode, sjablonListe: List<Samværsfradrag>): List<GrunnlagDto> = sjablonListe
-        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, it.datoTom)) }
+        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
         .map { it.tilGrunnlagsobjekt(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
 
     protected fun mapSjablonMaksTilsynsbeløpGrunnlag(periode: ÅrMånedsperiode, sjablonListe: List<MaksTilsyn>): List<GrunnlagDto> = sjablonListe
-        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, it.datoTom)) }
+        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
         .map { it.tilGrunnlagsobjekt(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
 
     protected fun mapSjablonMaksFradragGrunnlag(periode: ÅrMånedsperiode, sjablonListe: List<MaksFradrag>): List<GrunnlagDto> = sjablonListe
-        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, it.datoTom)) }
+        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
         .map { it.tilGrunnlagsobjekt(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
 
     protected fun mapSjablonBarnetilsynGrunnlag(periode: ÅrMånedsperiode, sjablonListe: List<Barnetilsyn>): List<GrunnlagDto> = sjablonListe
-        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, it.datoTom)) }
+        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
         .map { it.tilGrunnlagsobjekt(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
 
     protected fun mapSjablonForbruksutgifterGrunnlag(periode: ÅrMånedsperiode, sjablonListe: List<Forbruksutgifter>): List<GrunnlagDto> = sjablonListe
-        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, it.datoTom)) }
+        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
         .map { it.tilGrunnlagsobjekt(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
 
     // Lager liste over bruddperioder

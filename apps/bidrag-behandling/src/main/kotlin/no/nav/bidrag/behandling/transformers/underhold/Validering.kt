@@ -195,11 +195,8 @@ fun List<DatoperiodeDto>.finneOverlappendePerioder(): List<OverlappendePeriode> 
     return sortedBy { it.fom }.mapIndexedNotNull { index, gjeldendePeriode ->
         val overlappendePerioder: MutableList<DatoperiodeDto> = mutableListOf()
         sortedBy { it.fom }.drop(index + 1).forEachIndexed { indexNestePeriode, nestePeriode ->
-            // Korrigerer feil i no.nav.bidrag.domene.tid.Periode.overlapper (per 17.12.2024)
             if (allePerioderSomOverlapper.contains(nestePeriode)) return@forEachIndexed
-            val korrigertPeriode =
-                gjeldendePeriode.tilDatoperiode().copy(til = gjeldendePeriode.tom?.minusDays(1))
-            val overlapper = nestePeriode.tilDatoperiode().overlapper(korrigertPeriode)
+            val overlapper = nestePeriode.tilDatoperiode().overlapper(gjeldendePeriode.tilDatoperiode())
             if (overlapper) {
                 allePerioderSomOverlapper.add(nestePeriode)
                 overlappendePerioder.add(nestePeriode)

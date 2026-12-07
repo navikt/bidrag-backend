@@ -98,6 +98,28 @@ internal class ÅrMånedsperiodeTest {
     }
 
     @Test
+    fun `overlapper returnerer false når til er lik fom i neste periode`() {
+        val periode1 = ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2024, 2))
+        val periode2 = ÅrMånedsperiode(YearMonth.of(2024, 2), YearMonth.of(2024, 3))
+
+        val overlapper = periode1.overlapper(periode2)
+        val overlapperOmvendt = periode2.overlapper(periode1)
+
+        overlapper shouldBe false
+        overlapperOmvendt shouldBe false
+    }
+
+    @Test
+    fun `overlapper returnerer true når neste periode starter før til`() {
+        val periode1 = ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2024, 3))
+        val periode2 = ÅrMånedsperiode(YearMonth.of(2024, 2), YearMonth.of(2024, 4))
+
+        val overlapper = periode1.overlapper(periode2)
+
+        overlapper shouldBe true
+    }
+
+    @Test
     fun `snitt returnerer lik periode uansett hvilken periode som ligger til grunn`() {
         val periode1 = ÅrMånedsperiode(YearMonth.of(2019, 1), YearMonth.of(2019, 5))
         val periode2 = ÅrMånedsperiode(YearMonth.of(2019, 3), YearMonth.of(2019, 12))

@@ -655,12 +655,9 @@ class BeregningService(
                         perioder.first
                             .filter {
                                 it.periode.til == null ||
-                                    (
-                                        it.periode.overlapper(
-                                            ÅrMånedsperiode(pa.rolle!!.virkningstidspunkt!!, pa.rolle!!.opphørsdato),
-                                        ) &&
-                                            it.periode.til != pa.rolle!!.virkningstidspunkt!!.toYearMonth()
-                                        )
+                                    it.periode.overlapper(
+                                        ÅrMånedsperiode(pa.rolle!!.virkningstidspunkt!!, pa.rolle!!.opphørsdato),
+                                    )
                             }.map {
                                 it.copy(
                                     periode =

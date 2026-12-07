@@ -414,6 +414,28 @@ class ValiderBoforholdSivilstandPerioderTest {
         }
 
         @Test
+        fun `skal finne overlapp når neste periode starter på inklusiv sluttdato`() {
+            val fellesDato = LocalDate.parse("2022-01-31")
+            val sivilstandListe =
+                opprettSivilstand(
+                    listOf(
+                        Datoperiode(
+                            LocalDate.parse("2022-01-01"),
+                            fellesDato,
+                        ) to Sivilstandskode.GIFT_SAMBOER,
+                        Datoperiode(
+                            fellesDato,
+                            null,
+                        ) to Sivilstandskode.ENSLIG,
+                    ),
+                )
+
+            val result = sivilstandListe.validereSivilstand(LocalDate.parse("2022-01-01"))
+
+            result.overlappendePerioder.shouldHaveSize(1)
+        }
+
+        @Test
         fun `skal validere sivilstand`() {
             val sivilstandListe =
                 opprettSivilstand(

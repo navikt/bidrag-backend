@@ -164,7 +164,7 @@ class BBMService(
                 val samværsklasse =
                     samværsklasseListe
                         .firstOrNull { samvær ->
-                            ÅrMånedsperiode(samvær.datoFom!!, samvær.datoTom).overlapper(periode!!)
+                            ÅrMånedsperiode(samvær.datoFom!!, samvær.datoTom?.plusDays(1)).overlapper(periode!!)
                         }?.samværskode
                         ?.let { Samværsklasse.fromBisysKode(it) }
 

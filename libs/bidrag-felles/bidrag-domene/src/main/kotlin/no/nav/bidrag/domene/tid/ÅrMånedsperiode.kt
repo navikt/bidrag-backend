@@ -29,7 +29,7 @@ data class ÅrMånedsperiode(
 
     override infix fun snitt(annen: Periode<YearMonth>): ÅrMånedsperiode? = super.snitt(annen) as ÅrMånedsperiode?
 
-    override infix fun påfølgesAv(påfølgende: Periode<YearMonth>): Boolean = this.til?.plusMonths(1) == påfølgende.fom
+    override infix fun påfølgesAv(påfølgende: Periode<YearMonth>): Boolean = this.til == påfølgende.fom
 
     override fun tilEllerMax(): YearMonth = til ?: YearMonth.from(LocalDate.MAX)
 
