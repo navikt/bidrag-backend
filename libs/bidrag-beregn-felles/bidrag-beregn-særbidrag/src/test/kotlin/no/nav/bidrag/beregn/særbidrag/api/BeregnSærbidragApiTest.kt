@@ -1,5 +1,6 @@
 package no.nav.bidrag.beregn.særbidrag.api
 
+import com.fasterxml.jackson.databind.node.POJONode
 import no.nav.bidrag.beregn.særbidrag.TestUtil
 import no.nav.bidrag.beregn.særbidrag.core.bpsberegnedetotalbidrag.beregning.BPsBeregnedeTotalbidragBeregning
 import no.nav.bidrag.beregn.særbidrag.service.BeregnSærbidragService
@@ -18,6 +19,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningSumInntekt
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningVoksneIHusstand
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningSærbidrag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.SærbidragRimeligÅInnvilgeGrunnlag
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertAll
@@ -50,6 +52,10 @@ internal class BeregnSærbidragApiTest {
     private lateinit var forventetSumInntektSB: BigDecimal
     private var forventetAntallBarnIHusstand: Double = 0.0
     private var forventetVoksneIHusstand: Boolean = false
+
+    // Saksbehandlers vurdering av om det er rimelig å innvilge særbidrag. Påkrevd når barnets inntekt er lik eller høyere enn 100 ganger
+    // forskuddssats.
+    private var vurderingRimeligÅInnvilge: Boolean? = null
 
     @Mock
     private lateinit var beregnSærbidragService: BeregnSærbidragService
@@ -314,6 +320,7 @@ internal class BeregnSærbidragApiTest {
     fun skalKalleCoreOgReturnereEtResultat_Eksempel_BarnetErSelvforsørget() {
         // Enkel beregning med full evne, hvor barnet er selvforsørget
         filnavn = "src/test/resources/testfiler/særbidrag_eksempel_barnet_er_selvforsørget.json"
+        vurderingRimeligÅInnvilge = false
         forventetBidragsevneBeløp = BigDecimal.valueOf(11069.14).setScale(2)
         forventetBPsBeregnedeTotalbidrag = BigDecimal.valueOf(0.00).setScale(2)
         forventetBPAndelSærbidragFaktor = BigDecimal.valueOf(0.0000000000).setScale(10)
@@ -359,6 +366,7 @@ internal class BeregnSærbidragApiTest {
     fun skalIkkeReturnereResultatBeløpetErUnderForskuddssatsEndring() {
         // Skal returnere uten å beregne pga for lavt godkjent beløp
         filnavn = "src/test/resources/testfiler/særbidrag_eksempel_beløp_under_forskuddssats.json"
+        vurderingRimeligÅInnvilge = false
         val request = lesFilOgByggRequest(filnavn)
         val totalSærbidragResultat = beregnSærbidragService.beregn(request, Vedtakstype.ENDRING)
         val beregnetSærbidragPeriodeListe = totalSærbidragResultat.beregnetSærbidragPeriodeListe
@@ -576,6 +584,15 @@ internal class BeregnSærbidragApiTest {
         json = json.replace("{FNR_BABP}", genererFødselsnummer())
 
         // Lag request
-        return commonObjectmapper.readValue(json, BeregnGrunnlag::class.java)
+        val request = commonObjectmapper.readValue(json, BeregnGrunnlag::class.java)
+        val vurdering = vurderingRimeligÅInnvilge ?: return request
+        return request.copy(
+            grunnlagListe = request.grunnlagListe +
+                GrunnlagDto(
+                    referanse = "særbidrag_rimelig_å_innvilge",
+                    type = Grunnlagstype.SÆRBIDRAG_RIMELIG_Å_INNVILGE,
+                    innhold = POJONode(SærbidragRimeligÅInnvilgeGrunnlag(rimeligÅInnvilge = vurdering, begrunnelse = "Vurdering")),
+                ),
+        )
     }
 }

@@ -2,6 +2,7 @@ package no.nav.bidrag.behandling.service
 
 import com.ninjasquad.springmockk.MockkBean
 import io.kotest.assertions.assertSoftly
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.comparables.shouldBeLessThan
@@ -12,10 +13,8 @@ import io.mockk.CapturingSlot
 import io.mockk.every
 import io.mockk.mockkClass
 import io.mockk.mockkConstructor
-import io.mockk.mockkObject
-import io.mockk.unmockkObject
+import io.mockk.unmockkConstructor
 import io.mockk.verify
-import no.nav.bidrag.behandling.config.UnleashFeatures
 import no.nav.bidrag.behandling.consumer.BidragBeløpshistorikkConsumer
 import no.nav.bidrag.behandling.consumer.BidragPersonConsumer
 import no.nav.bidrag.behandling.consumer.BidragSakConsumer
@@ -25,7 +24,6 @@ import no.nav.bidrag.behandling.database.datamodell.Utgiftspost
 import no.nav.bidrag.behandling.database.datamodell.json.Omgjøringsdetaljer
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
 import no.nav.bidrag.behandling.dto.v2.validering.GrunnlagFeilDto
-import no.nav.bidrag.behandling.transformers.beregning.FEILMELDING_SELVFORSØRGET_BARN_SÆRBIDRAG
 import no.nav.bidrag.behandling.transformers.beregning.ValiderBeregning
 import no.nav.bidrag.behandling.transformers.grunnlag.tilGrunnlagsreferanse
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.BehandlingTilGrunnlagMappingV2
@@ -33,8 +31,6 @@ import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.VedtakGrun
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregnFra
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregnTilDatoBehandling
 import no.nav.bidrag.behandling.utils.createPersonServiceMock
-import no.nav.bidrag.behandling.utils.disableUnleashFeature
-import no.nav.bidrag.behandling.utils.enableUnleashFeature
 import no.nav.bidrag.behandling.utils.stubPersonConsumer
 import no.nav.bidrag.behandling.utils.testdata.leggTilGrunnlagBeløpshistorikk
 import no.nav.bidrag.behandling.utils.testdata.leggTilNotat
@@ -58,7 +54,7 @@ import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.OmgjøringOrkestrat
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.OmgjøringOrkestratorV2
 import no.nav.bidrag.beregn.forskudd.BeregnForskuddApi
 import no.nav.bidrag.beregn.særbidrag.BeregnSærbidragApi
-import no.nav.bidrag.commons.unleash.UnleashFeaturesProvider
+import no.nav.bidrag.commons.service.sjablon.SjablonProvider
 import no.nav.bidrag.commons.web.mock.stubKodeverkProvider
 import no.nav.bidrag.commons.web.mock.stubSjablonProvider
 import no.nav.bidrag.commons.web.mock.stubSjablonService
@@ -81,6 +77,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.BostatusPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningUtgift
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.NotatGrunnlag.NotatType
+import no.nav.bidrag.transport.behandling.felles.grunnlag.SærbidragRimeligÅInnvilgeGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.bidragsmottaker
 import no.nav.bidrag.transport.behandling.felles.grunnlag.bidragspliktig
 import no.nav.bidrag.transport.behandling.felles.grunnlag.filtrerBasertPåEgenReferanse
@@ -97,6 +94,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.http.HttpStatus
 import org.springframework.test.context.junit.jupiter.SpringExtension
 import org.springframework.web.client.HttpClientErrorException
+import org.springframework.web.client.HttpServerErrorException
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.YearMonth
@@ -656,88 +654,118 @@ class BeregningServiceTest {
     }
 
     @Test
-    fun `skal feile beregning av særbidrag når barnet er selvforsørget`() {
-        mockkObject(UnleashFeaturesProvider)
-        try {
-            enableUnleashFeature(UnleashFeatures.SPERR_SELVFORSØRGET_BARN_SÆRBIDRAG)
-            val behandling = opprettSærbidragBehandlingMedInntektBarn(BigDecimal(1000000))
-            every { behandlingService.hentBehandlingById(any()) } returns behandling
+    fun `skal beregne særbidrag når barnet er selvforsørget`() {
+        val behandling = opprettSærbidragBehandlingMedInntektBarn(BigDecimal(1000000))
+        behandling.utgift!!.rimeligÅInnvilgeBegrunnelse = "Ikke rimelig å innvilge"
+        every { behandlingService.hentBehandlingById(any()) } returns behandling
 
-            val exception =
-                assertThrows<HttpClientErrorException> {
-                    BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
-                        .beregneSærbidrag(1)
-                }
-            exception.statusCode shouldBe HttpStatus.BAD_REQUEST
-            exception.message shouldContain FEILMELDING_SELVFORSØRGET_BARN_SÆRBIDRAG
-        } finally {
-            unmockkObject(UnleashFeaturesProvider)
+        val resultat =
+            BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
+                .beregneSærbidrag(1)
+
+        resultat.beregnetSærbidragPeriodeListe.first().resultat.resultatkode shouldBe Resultatkode.BARNET_ER_SELVFORSØRGET
+        resultat.grunnlagListe.filter { it.type == Grunnlagstype.SÆRBIDRAG_RIMELIG_Å_INNVILGE } shouldHaveSize 0
+    }
+
+    @Test
+    fun `skal feile beregning av særbidrag når barnet er selvforsørget og begrunnelse for rimelig å innvilge mangler`() {
+        val behandling = opprettSærbidragBehandlingMedInntektBarn(BigDecimal(1000000))
+        every { behandlingService.hentBehandlingById(any()) } returns behandling
+
+        val exception =
+            assertThrows<HttpClientErrorException> {
+                BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
+                    .beregneSærbidrag(1)
+            }
+        exception.statusCode shouldBe HttpStatus.BAD_REQUEST
+        exception.responseBodyAsString shouldContain "\"særbidragRimeligÅInnvilge\":{\"manglerBegrunnelse\":true}"
+    }
+
+    @Test
+    fun `skal feile beregning av særbidrag når begrunnelse for rimelig å innvilge bare har tomme linjer`() {
+        val behandling = opprettSærbidragBehandlingMedInntektBarn(BigDecimal(1000000))
+        behandling.utgift!!.rimeligÅInnvilge = true
+        behandling.utgift!!.rimeligÅInnvilgeBegrunnelse = "<p><br/></p><p>&nbsp;</p>"
+        every { behandlingService.hentBehandlingById(any()) } returns behandling
+
+        val exception =
+            assertThrows<HttpClientErrorException> {
+                BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
+                    .beregneSærbidrag(1)
+            }
+        exception.statusCode shouldBe HttpStatus.BAD_REQUEST
+        exception.responseBodyAsString shouldContain "\"særbidragRimeligÅInnvilge\":{\"manglerBegrunnelse\":true}"
+    }
+
+    @Test
+    fun `skal beregne BPs andel når barnet er selvforsørget og saksbehandler har vurdert at det er rimelig å innvilge`() {
+        val behandling = opprettSærbidragBehandlingMedInntektBarn(BigDecimal(1000000))
+        behandling.utgift!!.rimeligÅInnvilge = true
+        behandling.utgift!!.rimeligÅInnvilgeBegrunnelse = "Særlige forhold gjør det rimelig å innvilge"
+        every { behandlingService.hentBehandlingById(any()) } returns behandling
+
+        val resultat =
+            BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
+                .beregneSærbidrag(1)
+
+        resultat.beregnetSærbidragPeriodeListe.first().resultat.resultatkode shouldBe Resultatkode.SÆRBIDRAG_INNVILGET
+        val grunnlagRimeligÅInnvilge = resultat.grunnlagListe.filter { it.type == Grunnlagstype.SÆRBIDRAG_RIMELIG_Å_INNVILGE }
+        grunnlagRimeligÅInnvilge shouldHaveSize 1
+        grunnlagRimeligÅInnvilge.first().innholdTilObjekt<SærbidragRimeligÅInnvilgeGrunnlag>().begrunnelse shouldBe
+            "Særlige forhold gjør det rimelig å innvilge"
+    }
+
+    @Test
+    fun `skal finne ut om barnets inntekt er over grensen for selvforsørget uten å hente løpende bidrag`() {
+        val beregningService =
+            BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
+
+        val behandlingOverGrensen = opprettSærbidragBehandlingMedInntektBarn(BigDecimal(1000000))
+        behandlingOverGrensen.utgift!!.rimeligÅInnvilge = true
+        behandlingOverGrensen.utgift!!.rimeligÅInnvilgeBegrunnelse = "Rimelig"
+        beregningService.barnetsInntektErOverGrensenForSelvforsørget(behandlingOverGrensen) shouldBe true
+
+        beregningService.barnetsInntektErOverGrensenForSelvforsørget(opprettSærbidragBehandlingMedInntektBarn(BigDecimal(10000))) shouldBe false
+
+        verify(exactly = 0) { evnevurderingService.hentLøpendeBidragForBehandling(any()) }
+    }
+
+    @Test
+    fun `skal gi at barnets inntekt ikke er over grensen for selvforsørget når grunnlaget ikke er komplett`() {
+        val beregningService =
+            BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
+        val behandling = opprettSærbidragBehandlingMedInntektBarn(BigDecimal(1000000))
+        behandling.inntekter.clear()
+
+        beregningService.barnetsInntektErOverGrensenForSelvforsørget(behandling) shouldBe false
+    }
+
+    @Test
+    fun `skal gi teknisk feil når sjablontallene ikke kan hentes for å beregne om barnets inntekt er over grensen`() {
+        val beregningService =
+            BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
+        val behandling = opprettSærbidragBehandlingMedInntektBarn(BigDecimal(1000000))
+        every { SjablonProvider.hentSjablontall() } returns emptyList()
+
+        shouldThrow<HttpServerErrorException> {
+            beregningService.barnetsInntektErOverGrensenForSelvforsørget(behandling)
         }
     }
 
     @Test
-    fun `skal feile beregning av særbidrag når barnet er selvforsørget og BP ikke har full evne`() {
-        mockkObject(UnleashFeaturesProvider)
+    fun `skal kaste teknisk feil videre når det ikke kan beregnes om barnets inntekt er over grensen for selvforsørget`() {
+        mockkConstructor(BeregnSærbidragApi::class)
+        every { BeregnSærbidragApi().barnetsInntektErOverGrensenForSelvforsørget(any(), any()) } throws
+            HttpServerErrorException(HttpStatus.SERVICE_UNAVAILABLE)
+        val beregningService =
+            BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
+        val behandling = opprettSærbidragBehandlingMedInntektBarn(BigDecimal(1000000))
         try {
-            enableUnleashFeature(UnleashFeatures.SPERR_SELVFORSØRGET_BARN_SÆRBIDRAG)
-            val behandling = opprettSærbidragBehandlingMedInntektBarn(BigDecimal(1000000), bpHarLøpendeBidrag = true)
-            every { behandlingService.hentBehandlingById(any()) } returns behandling
-
-            val exception =
-                assertThrows<HttpClientErrorException> {
-                    BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
-                        .beregneSærbidrag(1)
-                }
-            exception.message shouldContain FEILMELDING_SELVFORSØRGET_BARN_SÆRBIDRAG
-
-            disableUnleashFeature(UnleashFeatures.SPERR_SELVFORSØRGET_BARN_SÆRBIDRAG)
-            val resultat =
-                BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
-                    .beregneSærbidrag(1)
-            resultat.beregnetSærbidragPeriodeListe.first().resultat.resultatkode shouldBe Resultatkode.SÆRBIDRAG_IKKE_FULL_BIDRAGSEVNE
+            shouldThrow<HttpServerErrorException> {
+                beregningService.barnetsInntektErOverGrensenForSelvforsørget(behandling)
+            }
         } finally {
-            unmockkObject(UnleashFeaturesProvider)
-        }
-    }
-
-    @Test
-    fun `skal sperre særbidrag når barnet er selvforsørget når toggle ikke finnes i Unleash`() {
-        UnleashFeatures.SPERR_SELVFORSØRGET_BARN_SÆRBIDRAG.isEnabled shouldBe true
-    }
-
-    @Test
-    fun `skal beregne særbidrag når barnet er selvforsørget og toggle er av`() {
-        mockkObject(UnleashFeaturesProvider)
-        try {
-            disableUnleashFeature(UnleashFeatures.SPERR_SELVFORSØRGET_BARN_SÆRBIDRAG)
-            val behandling = opprettSærbidragBehandlingMedInntektBarn(BigDecimal(1000000))
-            every { behandlingService.hentBehandlingById(any()) } returns behandling
-
-            val resultat =
-                BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
-                    .beregneSærbidrag(1)
-
-            resultat.beregnetSærbidragPeriodeListe.first().resultat.resultatkode shouldBe Resultatkode.BARNET_ER_SELVFORSØRGET
-        } finally {
-            unmockkObject(UnleashFeaturesProvider)
-        }
-    }
-
-    @Test
-    fun `skal beregne særbidrag som før når barnet ikke er selvforsørget`() {
-        mockkObject(UnleashFeaturesProvider)
-        try {
-            enableUnleashFeature(UnleashFeatures.SPERR_SELVFORSØRGET_BARN_SÆRBIDRAG)
-            val behandling = opprettSærbidragBehandlingMedInntektBarn(BigDecimal(10000))
-            every { behandlingService.hentBehandlingById(any()) } returns behandling
-
-            val resultat =
-                BeregningService(behandlingService, vedtakGrunnlagMapper, aldersjusteringOrchestrator, bidragsberegningOrkestrator)
-                    .beregneSærbidrag(1)
-
-            resultat.beregnetSærbidragPeriodeListe.first().resultat.resultatkode shouldBe Resultatkode.SÆRBIDRAG_INNVILGET
-        } finally {
-            unmockkObject(UnleashFeaturesProvider)
+            unmockkConstructor(BeregnSærbidragApi::class)
         }
     }
 

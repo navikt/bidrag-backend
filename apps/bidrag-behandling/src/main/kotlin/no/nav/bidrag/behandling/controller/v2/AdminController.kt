@@ -17,7 +17,6 @@ import no.nav.bidrag.behandling.dto.v2.underhold.BarnDto
 import no.nav.bidrag.behandling.dto.v2.vedtak.FatteVedtakRequestDto
 import no.nav.bidrag.behandling.service.BehandlingService
 import no.nav.bidrag.behandling.service.BeregningService
-import no.nav.bidrag.behandling.service.BoforholdService.Companion.tilbakestilleTilOffentligSivilstandshistorikkBasertPåGrunnlag
 import no.nav.bidrag.behandling.service.GrunnlagService
 import no.nav.bidrag.behandling.service.InntektService
 import no.nav.bidrag.behandling.service.UnderholdService
@@ -283,6 +282,31 @@ class AdminController(
         behandling.grunnlag.filter { it.aktiv == null }.forEach {
             it.aktiv = it.innhentet
         }
+    }
+
+    @PostMapping("/admin/feilfiks/aktivering/inntekt-raadata/{behandlingId}")
+    @Operation(
+        description =
+        "Aktiverer uaktiverte rådata (er_bearbeidet = false) for inntekter og ytelser der det ikke finnes " +
+            "uaktivert bearbeidet grunnlag som venter på bekreftelse fra saksbehandler.",
+        security = [SecurityRequirement(name = "bearer-key")],
+    )
+    @ApiResponses(
+        value = [
+            ApiResponse(
+                responseCode = "200",
+                description = "Antall uaktiverte inntektsrådata som ble aktivert",
+            ),
+        ],
+    )
+    @Transactional
+    fun feilfiksAktiveringInntektRådata(
+        @PathVariable behandlingId: Long,
+    ): Map<String, Int> {
+        val behandling = behandlingRepository.findBehandlingById(behandlingId).getOrNull() ?: behandlingNotFoundException(behandlingId)
+        val antallAktivert = grunnlagService.aktiverInntektsrådataSomIkkeHarUaktivertBearbeidetData(behandling)
+        log.info { "Aktiverte $antallAktivert foreldreløse inntektsrådata for behandling $behandlingId" }
+        return mapOf("antallAktivert" to antallAktivert)
     }
 
     @PostMapping("/admin/feilfiks/oppdaterInntekter/{behandlingId}")

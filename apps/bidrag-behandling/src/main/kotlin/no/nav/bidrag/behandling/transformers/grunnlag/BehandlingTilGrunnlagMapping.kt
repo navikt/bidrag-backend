@@ -1,6 +1,7 @@
 package no.nav.bidrag.behandling.transformers.grunnlag
 
 import com.fasterxml.jackson.databind.node.POJONode
+import no.nav.bidrag.behandling.database.datamodell.Husstandsmedlem
 import no.nav.bidrag.behandling.database.datamodell.Rolle
 import no.nav.bidrag.behandling.fantIkkeFødselsdatoTilSøknadsbarn
 import no.nav.bidrag.behandling.service.hentNyesteIdentIgnorerForbidden
@@ -9,6 +10,7 @@ import no.nav.bidrag.behandling.service.hentPersonVisningsnavn
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
+import no.nav.bidrag.transport.behandling.felles.grunnlag.Grunnlagsreferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.Person
 import no.nav.bidrag.transport.behandling.felles.grunnlag.tilGrunnlagstype
 import no.nav.bidrag.transport.behandling.felles.grunnlag.tilPersonreferanse
@@ -26,6 +28,18 @@ fun Rolle.tilGrunnlagsreferanse() = if (rolletype == Rolletype.BARN) {
     rolletype.tilGrunnlagstype().tilPersonreferanse(
         fødselsdato.toCompactString(),
         ident.hashCode(),
+    )
+}
+
+fun Husstandsmedlem.finnRolle() = identBarn?.let { ident -> behandling.roller.find { it.erSammeRolle(ident, stønadstypeBarn) } }
+
+fun Husstandsmedlem.tilPersonGrunnlagstype() = finnRolle()?.rolletype?.tilGrunnlagstype() ?: Grunnlagstype.PERSON_HUSSTANDSMEDLEM
+
+fun Husstandsmedlem.tilGrunnlagsreferanse(): Grunnlagsreferanse {
+    val rolle = finnRolle()
+    return tilPersonGrunnlagstype().tilPersonreferanse(
+        rolle?.fødselsdato?.toCompactString() ?: fødselsdato.toCompactString(),
+        (rolle?.id ?: id!!).toInt(),
     )
 }
 
