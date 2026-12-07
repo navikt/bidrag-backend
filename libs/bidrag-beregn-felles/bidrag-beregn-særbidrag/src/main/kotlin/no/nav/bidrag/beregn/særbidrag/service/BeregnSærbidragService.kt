@@ -104,57 +104,85 @@ internal class BeregnSærbidragService(
     private fun hentManglendeValutakurser(grunnlag: BeregnGrunnlag): BeregnGrunnlag {
         val løpendeGrunnlag = grunnlag.grunnlagListe.firstOrNull { it.type == Grunnlagstype.LØPENDE_BIDRAG } ?: return grunnlag
         val løpendeBidrag = løpendeGrunnlag.innholdTilObjekt<LøpendeBidragGrunnlag>()
-        val valutaer = løpendeBidrag.løpendeBidragListe.map { it.valutakode }.distinct().filter { it != Valutakode.NOK }
-        if (valutaer.isEmpty()) return grunnlag
+        val utenlandskeValutaer = løpendeBidrag.løpendeBidragListe.map { it.valutakode }.filter { it != Valutakode.NOK }.distinct()
+        if (utenlandskeValutaer.isEmpty()) return grunnlag
 
-        val kurser = grunnlag.grunnlagListe.filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }
-            .map { it.innholdTilObjekt<ValutakursGrunnlag>() }
-        val til = requireNotNull(grunnlag.periode.til) { "Beregningsperioden må ha en sluttdato ved henting av valutakurs" }
-        val manglendePerioder = valutaer.flatMap { valuta ->
-            val dekkedePerioder = kurser.filter { kurs ->
-                kurs.valutakursListe.any { it.valutakode1 == valuta && it.valutakode2 == Valutakode.NOK }
-            }.map { requireNotNull(it.periode) { "Valutakursgrunnlaget må ha en periode ved beregning" } }
-            val grenser = (listOf(grunnlag.periode.fom, til) + dekkedePerioder.flatMap { listOf(it.fom, it.tilEllerMax()) })
-                .filter { it >= grunnlag.periode.fom && it <= til }.distinct().sorted()
-            grenser.zipWithNext().map { (fom, til) -> ÅrMånedsperiode(fom, til) }
-                .filterNot { periode -> dekkedePerioder.any { it.inneholder(periode) } }
-                .map { valuta to it }
-        }
+        val manglendePerioder = finnManglendeValutakursperioder(grunnlag, utenlandskeValutaer)
         if (manglendePerioder.isEmpty()) return grunnlag
+
         val tjeneste = valutakursService ?: throw UgyldigInputException(
             "Kurs kreves for å regne ut bidrag i NOK. Oppgi ValutakursService eller komplette valutakursgrunnlag.",
         )
-        val forespørsler = manglendePerioder.map { (valuta, periode) ->
-            grunnlag.copy(
-                periode = periode,
-                grunnlagListe = listOf(
-                    løpendeGrunnlag.copy(
-                        innhold = POJONode(løpendeBidrag.copy(løpendeBidragListe = løpendeBidrag.løpendeBidragListe.filter { it.valutakode == valuta })),
-                    ),
-                ),
-            )
-        }
-        val hentedeKurser = tjeneste.hentValutakursgrunnlag(forespørsler).flatMap { kursgrunnlag ->
-            val kurs = kursgrunnlag.innholdTilObjekt<ValutakursGrunnlag>()
-            val kursperiode = requireNotNull(kurs.periode) { "Valutakursgrunnlaget må ha en periode ved beregning" }
-            val valuta = kurs.valutakursListe.single { it.valutakode2 == Valutakode.NOK }.valutakode1
-            // Avgrens innhentede halvårskurser til hullene, slik at oppgitte kurser beholder prioritet.
-            manglendePerioder.filter {
-                it.first == valuta && it.second.fom < kursperiode.tilEllerMax() && kursperiode.fom < it.second.tilEllerMax()
-            }.map { (_, periode) ->
-                val avgrensetPeriode = ÅrMånedsperiode(maxOf(periode.fom, kursperiode.fom), minOf(periode.tilEllerMax(), kursperiode.tilEllerMax()))
-                kursgrunnlag.copy(
-                    referanse = "${kursgrunnlag.referanse}_${avgrensetPeriode.fom}_${avgrensetPeriode.til}",
-                    innhold = POJONode(
-                        kurs.copy(periode = avgrensetPeriode),
-                    ),
-                )
-            }
-        }
-        require(hentedeKurser.none { hentet -> grunnlag.grunnlagListe.any { it.referanse == hentet.referanse } }) {
+        val forespørsler = lagValutakursforespørsler(grunnlag, løpendeGrunnlag, løpendeBidrag, manglendePerioder)
+        val hentedeKurser = tjeneste.hentValutakursgrunnlag(forespørsler)
+            .flatMap { avgrensKursTilManglendePerioder(it, manglendePerioder) }
+
+        val eksisterendeReferanser = grunnlag.grunnlagListe.map { it.referanse }.toSet()
+        require(hentedeKurser.none { it.referanse in eksisterendeReferanser }) {
             "Innhentet valutakursgrunnlag har en referanse som allerede finnes"
         }
         return grunnlag.copy(grunnlagListe = grunnlag.grunnlagListe + hentedeKurser)
+    }
+
+    private fun finnManglendeValutakursperioder(
+        grunnlag: BeregnGrunnlag,
+        utenlandskeValutaer: List<Valutakode>,
+    ): List<Pair<Valutakode, ÅrMånedsperiode>> {
+        requireNotNull(grunnlag.periode.til) { "Beregningsperioden må ha en sluttdato ved henting av valutakurs" }
+        val eksisterendeKurser = grunnlag.grunnlagListe
+            .filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }
+            .map { it.innholdTilObjekt<ValutakursGrunnlag>() }
+
+        return utenlandskeValutaer.flatMap { valuta ->
+            val dekkedePerioder = eksisterendeKurser
+                .filter { kurs -> kurs.valutakursListe.any { it.valutakode1 == valuta && it.valutakode2 == Valutakode.NOK } }
+                .map { requireNotNull(it.periode) { "Valutakursgrunnlaget må ha en periode ved beregning" } }
+
+            lagBruddPeriodeListe(sequenceOf(grunnlag.periode) + dekkedePerioder.asSequence(), grunnlag.periode)
+                .filterNot { periode -> dekkedePerioder.any { it.inneholder(periode) } }
+                .map { valuta to it }
+        }
+    }
+
+    private fun lagValutakursforespørsler(
+        grunnlag: BeregnGrunnlag,
+        løpendeGrunnlag: GrunnlagDto,
+        løpendeBidrag: LøpendeBidragGrunnlag,
+        manglendePerioder: List<Pair<Valutakode, ÅrMånedsperiode>>,
+    ): List<BeregnGrunnlag> = manglendePerioder.map { (valuta, periode) ->
+        val filtrerteBidrag = løpendeBidrag.copy(
+            løpendeBidragListe = løpendeBidrag.løpendeBidragListe.filter { it.valutakode == valuta },
+        )
+        grunnlag.copy(
+            periode = periode,
+            grunnlagListe = listOf(løpendeGrunnlag.copy(innhold = POJONode(filtrerteBidrag))),
+        )
+    }
+
+    // Avgrens innhentede halvårskurser til hullene, slik at oppgitte kurser beholder prioritet.
+    private fun avgrensKursTilManglendePerioder(
+        kursgrunnlag: GrunnlagDto,
+        manglendePerioder: List<Pair<Valutakode, ÅrMånedsperiode>>,
+    ): List<GrunnlagDto> {
+        val kurs = kursgrunnlag.innholdTilObjekt<ValutakursGrunnlag>()
+        val kursperiode = requireNotNull(kurs.periode) { "Valutakursgrunnlaget må ha en periode ved beregning" }
+        val valuta = kurs.valutakursListe.single { it.valutakode2 == Valutakode.NOK }.valutakode1
+
+        return manglendePerioder
+            .filter { (manglerValuta, _) -> manglerValuta == valuta }
+            .mapNotNull { (_, manglendePeriode) -> kursperiode.snittEksklusivTil(manglendePeriode) }
+            .map { avgrensetPeriode ->
+                kursgrunnlag.copy(
+                    referanse = "${kursgrunnlag.referanse}_${avgrensetPeriode.fom}_${avgrensetPeriode.til}",
+                    innhold = POJONode(kurs.copy(periode = avgrensetPeriode)),
+                )
+            }
+    }
+
+    private fun ÅrMånedsperiode.snittEksklusivTil(annen: ÅrMånedsperiode): ÅrMånedsperiode? {
+        val start = maxOf(fom, annen.fom)
+        val slutt = minOf(tilEllerMax(), annen.tilEllerMax())
+        return if (start < slutt) ÅrMånedsperiode(start, slutt) else null
     }
 
     fun validerForBeregning(
