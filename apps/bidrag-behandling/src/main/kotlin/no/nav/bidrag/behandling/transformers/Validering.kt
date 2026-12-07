@@ -598,6 +598,9 @@ fun Behandling.finnPerioderSomOverlapperMedLøpendeBidragForAndreBarn(
             løpendeBidrag.any { lb ->
                 it.overlapper(Datoperiode(lb.periode.fom, lb.periode.til))
             }
+        }.map {
+            // Valideringsresponsen bruker inklusiv tom-dato, selv om perioden internt har eksklusiv til.
+            it.copy(til = it.til?.minusDays(1))
         }.toSet()
 }
 
@@ -612,6 +615,9 @@ fun Behandling.finnPerioderSomOverlapperMedLøpendeBidrag(
             løpendeBidrag.any { lb ->
                 it.overlapper(Datoperiode(lb.fom, lb.til))
             }
+        }.map {
+            // Valideringsresponsen bruker inklusiv tom-dato, selv om perioden internt har eksklusiv til.
+            it.copy(til = it.til?.minusDays(1))
         }.toSet()
 }
 
@@ -1074,7 +1080,11 @@ private fun Set<OverlappendePeriode>.mergePerioder(): Set<OverlappendePeriode> {
     sortertePerioder.forEachIndexed { index, overlappendePeriode ->
         val annenOverlappendePeriode =
             sortertePerioder.drop(index + 1).find { periode ->
-                periode.periode.overlapper(overlappendePeriode.periode) &&
+                val periodeJustertTil =
+                    Datoperiode(periode.periode.fom, periode.periode.til?.plusDays(1))
+                val overlappendePeriodeJustertTil =
+                    Datoperiode(overlappendePeriode.periode.fom, overlappendePeriode.periode.til?.plusDays(1))
+                periodeJustertTil.overlapper(overlappendePeriodeJustertTil) &&
                     periode.rapporteringTyper.any {
                         overlappendePeriode.rapporteringTyper.contains(it)
                     }

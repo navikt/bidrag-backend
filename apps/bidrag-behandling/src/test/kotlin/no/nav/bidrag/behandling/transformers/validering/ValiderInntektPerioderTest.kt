@@ -34,6 +34,21 @@ import java.time.YearMonth
 import kotlin.random.Random
 
 class ValiderInntektPerioderTest {
+    @Test
+    fun `skal slå sammen enkelt-dags overlapp når en periode er løpende`() {
+        val inntekter =
+            listOf(
+                opprettInntekt(YearMonth.parse("2024-01"), YearMonth.parse("2024-01")),
+                opprettInntekt(YearMonth.parse("2024-01"), YearMonth.parse("2024-02")),
+                opprettInntekt(YearMonth.parse("2024-01"), null),
+            )
+
+        val overlappendePerioder = inntekter.finnOverlappendePerioderInntekt()
+
+        overlappendePerioder.shouldHaveSize(1)
+        overlappendePerioder.single().idListe.shouldHaveSize(inntekter.size)
+    }
+
     @Nested
     inner class ValiderInntekter {
         @Test
