@@ -285,8 +285,13 @@ fun Behandling.opprettInnhentetHusstandsmedlemGrunnlagHvisMangler(
                 ).tilGrunnlagsobjekt(
                     LocalDateTime.now().withSecond(0).withNano(0),
                     personobjektInnhentesForRolle.referanse,
-                    personobjekter.hentPersonNyesteIdent(it.ident)?.referanse
-                        ?: søknadsbarn.find { r -> r.erSammeRolle(it.ident!!, null) }!!.tilGrunnlagsreferanse(),
+                    if (it.ident.isNullOrEmpty()) {
+                        // Husstandsmedlem uten ident er lagt inn manuelt. Oppslag på ident ville gitt første person uten ident
+                        it.tilGrunnlagsreferanse()
+                    } else {
+                        personobjekter.hentPersonNyesteIdent(it.ident)?.referanse
+                            ?: søknadsbarn.find { r -> r.erSammeRolle(it.ident!!, null) }!!.tilGrunnlagsreferanse()
+                    },
                 )
             }
 

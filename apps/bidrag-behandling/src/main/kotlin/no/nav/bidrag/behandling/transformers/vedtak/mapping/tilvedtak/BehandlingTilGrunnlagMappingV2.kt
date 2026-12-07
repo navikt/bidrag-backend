@@ -12,6 +12,7 @@ import no.nav.bidrag.behandling.fantIkkeFødselsdatoTilSøknadsbarn
 import no.nav.bidrag.behandling.service.PersonService
 import no.nav.bidrag.behandling.transformers.eksplisitteYtelser
 import no.nav.bidrag.behandling.transformers.filtrerUtPrivatAvtalerSomIkkeErInnenforBeregningsperiode
+import no.nav.bidrag.behandling.transformers.grunnlag.finnRolle
 import no.nav.bidrag.behandling.transformers.grunnlag.tilBeregnetInntekt
 import no.nav.bidrag.behandling.transformers.grunnlag.tilGrunnlagsreferanse
 import no.nav.bidrag.behandling.transformers.grunnlag.tilInnhentetAndreBarnTilBidragsmottaker
@@ -20,6 +21,7 @@ import no.nav.bidrag.behandling.transformers.grunnlag.tilInnhentetGrunnlagInntek
 import no.nav.bidrag.behandling.transformers.grunnlag.tilInnhentetGrunnlagUnderholdskostnad
 import no.nav.bidrag.behandling.transformers.grunnlag.tilInnhentetHusstandsmedlemmer
 import no.nav.bidrag.behandling.transformers.grunnlag.tilInnhentetSivilstand
+import no.nav.bidrag.behandling.transformers.grunnlag.tilPersonGrunnlagstype
 import no.nav.bidrag.behandling.transformers.grunnlag.valider
 import no.nav.bidrag.behandling.transformers.grunnlagsreferanseSimulert
 import no.nav.bidrag.behandling.transformers.vedtak.hentPersonNyesteIdent
@@ -54,7 +56,6 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.personIdent
 import no.nav.bidrag.transport.behandling.felles.grunnlag.personObjekt
 import no.nav.bidrag.transport.behandling.felles.grunnlag.stønadstype
 import no.nav.bidrag.transport.behandling.felles.grunnlag.tilGrunnlagstype
-import no.nav.bidrag.transport.behandling.felles.grunnlag.tilPersonreferanse
 import no.nav.bidrag.transport.felles.toCompactString
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
@@ -430,13 +431,9 @@ class BehandlingTilGrunnlagMappingV2(
     }
 
     fun Husstandsmedlem.tilGrunnlagPerson(): GrunnlagDto {
-        val rolle = identBarn?.let { behandling.roller.find { it.erSammeRolle(identBarn!!, stønadstypeBarn) } }
-        val grunnlagstype = rolle?.rolletype?.tilGrunnlagstype() ?: Grunnlagstype.PERSON_HUSSTANDSMEDLEM
-        val referanse =
-            grunnlagstype.tilPersonreferanse(
-                rolle?.fødselsdato?.toCompactString() ?: fødselsdato.toCompactString(),
-                (rolle?.id ?: id!!).toInt(),
-            )
+        val rolle = finnRolle()
+        val grunnlagstype = tilPersonGrunnlagstype()
+        val referanse = tilGrunnlagsreferanse()
         return GrunnlagDto(
             referanse = referanse,
             type = grunnlagstype,
