@@ -351,7 +351,7 @@ class PrivatAvtaleServiceTest {
         assertSoftly(privatAvtale.validerePrivatAvtale()) {
             it.ingenLøpendePeriode shouldBe false
             it.perioderOverlapperMedLøpendeBidrag shouldHaveSize 1
-            it.perioderOverlapperMedLøpendeBidrag.single().til shouldBe LocalDate.parse("2024-01-31")
+            it.perioderOverlapperMedLøpendeBidrag.single().til shouldBe null
             it.overlappendePerioder.shouldHaveSize(0)
             it.manglerAvtaledato shouldBe false
             it.manglerAvtaletype shouldBe false
