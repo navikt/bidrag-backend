@@ -28,7 +28,11 @@ class CacheConfigTest {
     private companion object {
         const val REDIS_HELSESJEKK_BEAN = "redisHealthContributor"
         const val EGEN_CACHE = "egen"
-        const val GJENTILKOBLING_LOGGER = "io.lettuce.core.protocol.ConnectionWatchdog"
+        val GJENTILKOBLINGSLOGGERE =
+            listOf(
+                "io.lettuce.core.protocol.ConnectionWatchdog",
+                "io.lettuce.core.protocol.ReconnectionHandler",
+            )
     }
 
     open class Tjeneste {
@@ -195,9 +199,23 @@ class CacheConfigTest {
     }
 
     @Test
-    fun `skal ikke logge gjentilkoblinger til valkey`() {
+    fun `skal dempe INFO-meldinger om gjentilkobling til valkey som standard`() {
         start().use { kontekst ->
-            kontekst.getBean<LoggingSystem>().getLoggerConfiguration(GJENTILKOBLING_LOGGER)?.effectiveLevel shouldBe LogLevel.WARN
+            val loggingSystem = kontekst.getBean<LoggingSystem>()
+            GJENTILKOBLINGSLOGGERE.forEach { logger ->
+                loggingSystem.getLoggerConfiguration(logger)?.effectiveLevel shouldBe LogLevel.WARN
+            }
+        }
+    }
+
+    @Test
+    fun `skal la appen logge begge gjentilkoblingsmeldingene på INFO`() {
+        val overstyringer = GJENTILKOBLINGSLOGGERE.map { logger -> "--logging.level.$logger=INFO" }.toTypedArray()
+        start(*overstyringer).use { kontekst ->
+            val loggingSystem = kontekst.getBean<LoggingSystem>()
+            GJENTILKOBLINGSLOGGERE.forEach { logger ->
+                loggingSystem.getLoggerConfiguration(logger)?.effectiveLevel shouldBe LogLevel.INFO
+            }
         }
     }
 }

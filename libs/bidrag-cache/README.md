@@ -107,7 +107,16 @@ management:
 
 ### Gjentilkoblinger
 
-Aiven lukker tilkoblinger til Valkey som har stått ubrukt i 5 minutter, og Lettuce kobler til igjen med en gang. Biblioteket setter `io.lettuce.core.protocol.ConnectionWatchdog` til `WARN`, slik at dette ikke fyller loggen med `Reconnecting` og `Reconnected` på INFO-nivå. Vil du se dem, setter du `logging.level.io.lettuce.core.protocol.ConnectionWatchdog: INFO` i `application.yaml`.
+Aiven lukker tilkoblinger til Valkey som har stått ubrukt i 5 minutter, og Lettuce kobler til igjen med en gang. Biblioteket setter `ConnectionWatchdog` og `ReconnectionHandler` til `WARN` for å skjule INFO-meldingene `Reconnecting` og `Reconnected`.
+
+Hvis du vil se begge meldingene, setter du loggnivået til `INFO` i `application.yaml`:
+
+```yaml
+logging:
+  level:
+    io.lettuce.core.protocol.ConnectionWatchdog: INFO
+    io.lettuce.core.protocol.ReconnectionHandler: INFO
+```
 
 ## Metrikker
 
