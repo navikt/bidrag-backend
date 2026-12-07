@@ -132,7 +132,7 @@ class PrivatAvtaleServiceTest {
                 privatAvtale = privatAvtale,
                 fom = YearMonth.parse("2024-01"),
                 beløp = BigDecimal(1000),
-                tom = YearMonth.parse("2024-01"),
+                tom = null,
             )
         privatAvtale.perioder.add(periode)
         behandling.privatAvtale.add(privatAvtale)
