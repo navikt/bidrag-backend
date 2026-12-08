@@ -1,10 +1,16 @@
 BISYS:
-  adgruppe: 0000-GA-Bisys
+  adgruppe:
+    - 0000-GA-Bisys
 LESE:
-  adgruppe: 0000-GA-Bisys-Lese-sak
+  adgruppe:
+    - 0000-GA-Bisys-Lese-sak
 BEHANDLE:
-  adgruppe: 0000-GA-Bisys-Behandle-sak
+  adgruppe:
+    - 0000-GA-Bisys-Behandle-sak
 UTLAND:
-  adgruppe: 0000-GA-Bisys-Utland
+  adgruppe:
+    - 0000-GA-Bisys-Utland
 ADMINISTRASJON:
-  adgruppe: 0000-GA-Bisys-Administrasjon
+  adgruppe:
+    - 0000-GA-Bisys-Administrasjon
+    - 0000-GA-Bisys-RTV_FPA
