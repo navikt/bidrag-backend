@@ -6,8 +6,8 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.fasterxml.jackson.datatype.jsr310.deser.YearMonthDeserializer
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
-import io.kotest.assertions.throwables.shouldThrowMessage
 import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import java.time.YearMonth
@@ -197,11 +197,11 @@ internal class ÅrMånedsperiodeTest {
         val periode1 = Datoperiode(YearMonth.of(2019, 1), YearMonth.of(2019, 5))
         val periode2 = Datoperiode(YearMonth.of(2018, 1), YearMonth.of(2018, 11))
 
-        shouldThrowMessage(
-            "Kan ikke lage union av perioder som $periode1 og $periode2 som ikke overlapper eller direkte følger hverandre.",
-        ) {
+        val exception = assertThrows(IllegalStateException::class.java) {
             periode1 union periode2
         }
+        exception.message shouldBe
+            "Kan ikke lage union av perioder som $periode1 og $periode2 som ikke overlapper eller direkte følger hverandre."
     }
 
     @Test

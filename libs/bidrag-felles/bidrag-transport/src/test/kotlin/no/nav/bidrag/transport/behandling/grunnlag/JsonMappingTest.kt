@@ -2,7 +2,6 @@ package no.nav.bidrag.transport.behandling.grunnlag
 
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.module.kotlin.readValue
-import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.shouldBe
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
@@ -141,14 +140,14 @@ class JsonMappingTest {
             """.trimIndent()
         val relatertPersonObjekt: List<RelatertPersonGrunnlagDto> = commonObjectmapper.readValue(json)
 
-        assertSoftly(relatertPersonObjekt[0]) {
+        relatertPersonObjekt[0].run {
             erBarnAvBmBp shouldBe true
             erBarn shouldBe true
             relasjon shouldBe Familierelasjon.BARN
             relatertPersonPersonId shouldBe "55555"
             gjelderPersonId shouldBe "55555"
         }
-        assertSoftly(relatertPersonObjekt[1]) {
+        relatertPersonObjekt[1].run {
             erBarnAvBmBp shouldBe false
             erBarn shouldBe false
             relasjon shouldBe Familierelasjon.UKJENT
@@ -227,14 +226,14 @@ class JsonMappingTest {
 
         val relatertPersonObjekt: List<RelatertPersonGrunnlagDto> = commonObjectmapper.readValue(jsonString)
 
-        assertSoftly(relatertPersonObjekt[0]) {
+        relatertPersonObjekt[0].run {
             erBarnAvBmBp shouldBe true
             erBarn shouldBe true
             relasjon shouldBe Familierelasjon.BARN
             relatertPersonPersonId shouldBe "55555"
             gjelderPersonId shouldBe "55555"
         }
-        assertSoftly(relatertPersonObjekt[1]) {
+        relatertPersonObjekt[1].run {
             erBarnAvBmBp shouldBe false
             erBarn shouldBe false
             relasjon shouldBe Familierelasjon.UKJENT
@@ -278,14 +277,14 @@ class JsonMappingTest {
             """.trimIndent()
         val relatertPersonObjekt: List<InnhentetHusstandsmedlem.HusstandsmedlemPDL> = commonObjectmapper.readValue(json)
 
-        assertSoftly(relatertPersonObjekt[0]) {
+        relatertPersonObjekt[0].run {
             erBarnAvBmBp shouldBe true
             erBarn shouldBe true
             relasjon shouldBe Familierelasjon.BARN
             gjelderPerson shouldBe "REF_ID"
             relatertPerson shouldBe "REF_ID"
         }
-        assertSoftly(relatertPersonObjekt[1]) {
+        relatertPersonObjekt[1].run {
             erBarnAvBmBp shouldBe false
             erBarn shouldBe false
             relasjon shouldBe Familierelasjon.UKJENT
@@ -360,14 +359,14 @@ class JsonMappingTest {
 
         val husstandsmedlemPDLList: List<InnhentetHusstandsmedlem.HusstandsmedlemPDL> = commonObjectmapper.readValue(jsonString)
 
-        assertSoftly(husstandsmedlemPDLList[0]) {
+        husstandsmedlemPDLList[0].run {
             erBarnAvBmBp shouldBe true
             erBarn shouldBe true
             relasjon shouldBe Familierelasjon.BARN
             gjelderPerson shouldBe "REF1"
             relatertPerson shouldBe "REF1"
         }
-        assertSoftly(husstandsmedlemPDLList[1]) {
+        husstandsmedlemPDLList[1].run {
             erBarnAvBmBp shouldBe false
             erBarn shouldBe false
             relasjon shouldBe Familierelasjon.UKJENT
@@ -378,7 +377,7 @@ class JsonMappingTest {
 
     @Test
     fun `Skal deserialisere Samværsklasse INGEN_SAMVÆR i LøpendeBidrag`() {
-        assertSoftly("Med INGEN_SAMVÆR") {
+        run {
             @Language("JSON")
             val json =
                 """
@@ -395,12 +394,12 @@ class JsonMappingTest {
                 """.trimIndent()
 
             val samværsklasseAntallDager: LøpendeBidrag = commonObjectmapper.readValue(json)
-            assertSoftly(samværsklasseAntallDager) {
+            samværsklasseAntallDager.run {
                 samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_0
             }
         }
 
-        assertSoftly("Med SAMVÆRSKLASSE_0") {
+        run {
             @Language("JSON")
             val json =
                 """
@@ -417,7 +416,7 @@ class JsonMappingTest {
                 """.trimIndent()
 
             val samværsklasseAntallDager: LøpendeBidrag = commonObjectmapper.readValue(json)
-            assertSoftly(samværsklasseAntallDager) {
+            samværsklasseAntallDager.run {
                 samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_0
             }
         }

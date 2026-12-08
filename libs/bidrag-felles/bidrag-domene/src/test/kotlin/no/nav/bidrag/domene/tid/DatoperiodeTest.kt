@@ -1,7 +1,7 @@
 package no.nav.bidrag.domene.tid
 
-import io.kotest.assertions.throwables.shouldThrowMessage
 import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 
@@ -159,11 +159,11 @@ internal class DatoperiodeTest {
         val periode1 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 5, 1))
         val periode2 = Datoperiode(LocalDate.of(2018, 1, 1), LocalDate.of(2018, 11, 1))
 
-        shouldThrowMessage(
-            "Kan ikke lage union av perioder som $periode1 og $periode2 som ikke overlapper eller direkte følger hverandre.",
-        ) {
+        val exception = assertThrows(IllegalStateException::class.java) {
             periode1 union periode2
         }
+        exception.message shouldBe
+            "Kan ikke lage union av perioder som $periode1 og $periode2 som ikke overlapper eller direkte følger hverandre."
     }
 
     @Test
@@ -302,11 +302,11 @@ internal class DatoperiodeTest {
     fun `lengdeIHeleMåneder feiler for perioder som ikke er hele måneder`() {
         val periode = Datoperiode(LocalDate.of(2018, 9, 2), LocalDate.of(2020, 5, 31))
 
-        shouldThrowMessage(
-            "Forsøk på å beregne lengde i hele måneder for en periode som ikke er hele måneder: 2018-09-02 - 2020-05-31",
-        ) {
+        val exception = assertThrows(IllegalArgumentException::class.java) {
             periode.lengdeIHeleMåneder()
         }
+        exception.message shouldBe
+            "Forsøk på å beregne lengde i hele måneder for en periode som ikke er hele måneder: 2018-09-02 - 2020-05-31"
     }
 
     @Test
