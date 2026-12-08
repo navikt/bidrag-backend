@@ -6,19 +6,17 @@ test-/q-miljøer basert på config-filer, og formatere Java/Kotlin-kode.
 
 ## Kom i gang
 
-```shell script
-npm install
-npm run build
-```
-
-Deretter legg til følgende i din `.bashrc` eller `.zshrc`:
+Kjør installasjonsskriptet fra roten av `bidrag-backend` (eller inne i `util/bidrag-cli`):
 
 ```shell script
-alias bidrag-cli='function _bcli(){node /path/to/bidrag-cli/dist/main.js "$@"};_bcli'
+./util/bidrag-cli/install.sh
 ```
 
-Alternativt kan `./install.sh` kjøres. Skriptet gjør `npm install`/`npm run build`
-og legger til aliaset eller funksjonen automatisk for Bash, Zsh og Fish.
+Skriptet krever Node.js LTS og npm. Hvis én av dem mangler, viser skriptet hvordan de installeres for operativsystemet ditt.
+
+Skriptet kjører `npm install` og `npm run build`, og legger til (eller oppdaterer) `bidrag-cli`-aliaset/funksjonen for Bash, Zsh eller Fish. Start ny terminal eller kjør `source ~/.zshrc` (evt. `~/.bashrc`).
+
+Ved oppdateringer senere holder det å kjøre `./util/bidrag-cli/install.sh` på nytt (eller `npm run build` i `util/bidrag-cli`).
 
 ## Kommandoer
 
@@ -104,4 +102,25 @@ bidrag-cli formater-bisys
 
 # Formaterer Kotlin-kode med ktlint (antrun:run@ktlint)
 bidrag-cli formater-ktlint
+```
+
+### db-copy
+
+Kopierer maskerte databasedata mellom miljøer (f.eks. prod → q1/q2/localhost) med interaktiv veiviser, Nais proxy-kommandoer og automatisk gjenbrukbar kommando kopiert til utklippstavlen. Krever `psql` og støtter macOS, Linux og Windows (WSL):
+
+```shell script
+# Interaktiv veiviser (spør om scope, kilde, mål og viser proxy-/docker-kommandoer)
+bidrag-cli db-copy behandling
+bidrag-cli db-copy vedtak
+bidrag-cli db-copy belopshistorikk
+bidrag-cli db-copy grunnlag
+
+# Vis Nais proxy- og Docker-kommandoer for en app
+bidrag-cli db-copy grunnlag --print-proxy
+
+# Kjør direkte med flagg (alle flagg sendes videre til underliggende skript)
+bidrag-cli db-copy behandling --saksnummer 1234567 --dry-run
+bidrag-cli db-copy vedtak --vedtaksid 12345 --dry-run
+bidrag-cli db-copy grunnlag --person-id 12345678901 --dry-run
+bidrag-cli db-copy behandling --help
 ```

@@ -8,6 +8,54 @@ set -e
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DIST_PATH="$PROJECT_DIR/dist/main.js"
 
+print_node_install_help() {
+    case "$(uname -s)" in
+        Darwin)
+            echo "  macOS: installer Node.js LTS med 'brew install node', eller last det ned fra https://nodejs.org/"
+            ;;
+        Linux)
+            if command -v apt-get >/dev/null 2>&1; then
+                echo "  Linux (Debian/Ubuntu): kjør 'sudo apt-get update && sudo apt-get install -y nodejs npm'"
+            elif command -v dnf >/dev/null 2>&1; then
+                echo "  Linux (Fedora/RHEL): kjør 'sudo dnf install nodejs npm'"
+            elif command -v pacman >/dev/null 2>&1; then
+                echo "  Linux (Arch): kjør 'sudo pacman -S nodejs npm'"
+            elif command -v apk >/dev/null 2>&1; then
+                echo "  Linux (Alpine): kjør 'sudo apk add nodejs npm'"
+            else
+                echo "  Linux: installer Node.js LTS og npm via systemets pakkebehandler, eller fra https://nodejs.org/"
+            fi
+            ;;
+        MINGW*|MSYS*|CYGWIN*)
+            echo "  Windows: kjør 'winget install OpenJS.NodeJS.LTS', eller last ned Node.js LTS fra https://nodejs.org/"
+            echo "  Start terminalen på nytt etter installasjonen."
+            ;;
+        *)
+            echo "  Last ned Node.js LTS fra https://nodejs.org/ og sørg for at både node og npm er lagt til i PATH."
+            ;;
+    esac
+}
+
+runtime_missing=false
+
+if ! command -v node >/dev/null 2>&1; then
+    echo "ADVARSEL: Node.js er ikke installert eller finnes ikke i PATH." >&2
+    runtime_missing=true
+fi
+
+if ! command -v npm >/dev/null 2>&1; then
+    echo "ADVARSEL: npm er ikke installert eller finnes ikke i PATH." >&2
+    runtime_missing=true
+fi
+
+if [[ "$runtime_missing" == true ]]; then
+    echo "bidrag-cli krever både Node.js og npm. Installer Node.js LTS på nytt dersom npm mangler:" >&2
+    print_node_install_help >&2
+    exit 1
+fi
+
+cd "$PROJECT_DIR"
+
 echo "Installing bidrag-cli..."
 
 # Install dependencies
@@ -18,14 +66,26 @@ npm install
 echo "Building the project..."
 npm run build
 
-# Function to add alias to shell config
+# Function to add or update alias in shell config
 add_alias() {
     local config_file="$1"
     local alias_line="alias bidrag-cli='function _bcli(){node $DIST_PATH \"\$@\"};_bcli'"
 
     # Check if alias already exists
     if grep -q "^alias bidrag-cli=" "$config_file" 2>/dev/null; then
-        echo "Alias 'bidrag-cli' already exists in $config_file"
+        if grep -Fq "$DIST_PATH" "$config_file" 2>/dev/null; then
+            echo "Alias 'bidrag-cli' is already up to date in $config_file"
+            return 0
+        fi
+        # Update stale alias (e.g. from old navikt/bidrag-cli repo)
+        local tmp_file
+        tmp_file="$(mktemp)"
+        awk -v replacement="$alias_line" '
+            /^alias bidrag-cli=/ { print replacement; next }
+            { print }
+        ' "$config_file" > "$tmp_file"
+        mv "$tmp_file" "$config_file"
+        echo "Updated existing 'bidrag-cli' alias in $config_file to point to $DIST_PATH"
         return 0
     fi
 
