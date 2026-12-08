@@ -15,11 +15,8 @@ import no.nav.bidrag.bbm.utils.opprettBlankett
 import no.nav.bidrag.bbm.utils.opprettRolle
 import no.nav.bidrag.bbm.utils.opprettSøknad
 import no.nav.bidrag.bbm.utils.opprettSøknadslinje
-import no.nav.bidrag.domene.enums.sak.Bidragssakstatus
-import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.organisasjon.Enhetsnummer
-import no.nav.bidrag.domene.sak.Saksnummer
-import no.nav.bidrag.transport.sak.BidragssakDto
+import no.nav.bidrag.transport.sak.EierfogdDto
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Qualifier
@@ -27,7 +24,6 @@ import org.springframework.http.HttpStatus
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.web.server.ResponseStatusException
-import java.time.LocalDate
 
 class FlyttSøknaderVedEnhetsbytteServiceTest : CommonTestRunner() {
     @Autowired
@@ -50,7 +46,7 @@ class FlyttSøknaderVedEnhetsbytteServiceTest : CommonTestRunner() {
 
     @Test
     fun `flytter åpen FF-søknad`() {
-        every { sakConsumer.hentSakUtenCache(SAKSNUMMER_1) } returns sak("4806")
+        every { sakConsumer.hentEierfogd(SAKSNUMMER_1) } returns sak("4806")
         val søknad = lagreSøknad(opprettTestrolle(), søknadstype = søknadstyperFFKoder.first())
 
         transactionTemplate.executeWithoutResult { service.flytt(request) }
@@ -60,7 +56,7 @@ class FlyttSøknaderVedEnhetsbytteServiceTest : CommonTestRunner() {
 
     @Test
     fun `flytter åpen søknad utenfor gruppene BI OB og 18`() {
-        every { sakConsumer.hentSakUtenCache(SAKSNUMMER_1) } returns sak("4806")
+        every { sakConsumer.hentEierfogd(SAKSNUMMER_1) } returns sak("4806")
         val søknad = lagreSøknad(opprettTestrolle(), søknadsgruppekode = "FO")
 
         transactionTemplate.executeWithoutResult { service.flytt(request) }
@@ -70,7 +66,7 @@ class FlyttSøknaderVedEnhetsbytteServiceTest : CommonTestRunner() {
 
     @Test
     fun `flytter søknad når blankettens saksnummer matcher`() {
-        every { sakConsumer.hentSakUtenCache(SAKSNUMMER_1) } returns sak("4806")
+        every { sakConsumer.hentEierfogd(SAKSNUMMER_1) } returns sak("4806")
         val søknad = lagreSøknad(
             opprettTestrolle(),
             blankettSaksnummer = SAKSNUMMER_1,
@@ -84,7 +80,7 @@ class FlyttSøknaderVedEnhetsbytteServiceTest : CommonTestRunner() {
 
     @Test
     fun `flytter ikke søknad når bare søknadens saksnummer matcher`() {
-        every { sakConsumer.hentSakUtenCache(SAKSNUMMER_1) } returns sak("4806")
+        every { sakConsumer.hentEierfogd(SAKSNUMMER_1) } returns sak("4806")
         val søknad = lagreSøknad(
             opprettTestrolle(),
             blankettSaksnummer = "7654321",
@@ -98,7 +94,7 @@ class FlyttSøknaderVedEnhetsbytteServiceTest : CommonTestRunner() {
 
     @Test
     fun `flytter ikke lukket søknad`() {
-        every { sakConsumer.hentSakUtenCache(SAKSNUMMER_1) } returns sak("4806")
+        every { sakConsumer.hentEierfogd(SAKSNUMMER_1) } returns sak("4806")
         val søknad = lagreSøknad(opprettTestrolle(), statuskode = "VF")
 
         transactionTemplate.executeWithoutResult { service.flytt(request) }
@@ -108,7 +104,7 @@ class FlyttSøknaderVedEnhetsbytteServiceTest : CommonTestRunner() {
 
     @Test
     fun `flytter ikke søknad på annen enhet`() {
-        every { sakConsumer.hentSakUtenCache(SAKSNUMMER_1) } returns sak("4806")
+        every { sakConsumer.hentEierfogd(SAKSNUMMER_1) } returns sak("4806")
         val søknad = lagreSøknad(opprettTestrolle(), behandlerenhet = "4100")
 
         transactionTemplate.executeWithoutResult { service.flytt(request) }
@@ -118,7 +114,7 @@ class FlyttSøknaderVedEnhetsbytteServiceTest : CommonTestRunner() {
 
     @Test
     fun `avviser soknadsflytting med 409 nar malsenheten ikke er eierfogd uten oppdatering`() {
-        every { sakConsumer.hentSakUtenCache(SAKSNUMMER_1) } returns sak("4100")
+        every { sakConsumer.hentEierfogd(SAKSNUMMER_1) } returns sak("4100")
         val søknad = lagreSøknad(opprettTestrolle())
 
         val exception = shouldThrow<ResponseStatusException> {
@@ -177,13 +173,5 @@ class FlyttSøknaderVedEnhetsbytteServiceTest : CommonTestRunner() {
         return søknad.søknadsid.shouldNotBeNull()
     }
 
-    private fun sak(eierfogd: String) = BidragssakDto(
-        eierfogd = Enhetsnummer(eierfogd),
-        saksnummer = Saksnummer(SAKSNUMMER_1),
-        saksstatus = Bidragssakstatus.IN,
-        kategori = Sakskategori.NASJONAL,
-        opprettetDato = LocalDate.parse("2026-01-01"),
-        levdeAdskilt = false,
-        ukjentPart = false,
-    )
+    private fun sak(eierfogd: String) = EierfogdDto(eierfogd = Enhetsnummer(eierfogd))
 }

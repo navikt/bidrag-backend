@@ -103,6 +103,8 @@ class BidragSakService(
         )
     }
 
+    fun finnEierfogd(saksnummer: Saksnummer): Enhetsnummer? = bidragssakRepository.findEierfogdBySaksnummer(saksnummer.verdi)?.let(::Enhetsnummer)
+
     fun finnSakMetadata(
         saksnummer: Saksnummer,
         visRollehistorikk: Boolean,

@@ -1,9 +1,6 @@
 package no.nav.bidrag.oppgave.service
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
-import no.nav.bidrag.domene.enums.sak.Bidragssakstatus
-import no.nav.bidrag.domene.enums.sak.Sakskategori
-import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.oppgave.OppgaveTestData.oppgaveDto
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.OppgaveClient
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.model.EksternOppgaveId
@@ -15,7 +12,7 @@ import no.nav.bidrag.oppgave.consumer.organisasjon.OrganisasjonClient
 import no.nav.bidrag.oppgave.consumer.sak.BidragSakConsumer
 import no.nav.bidrag.oppgave.controller.FlyttOppgaverRequest
 import no.nav.bidrag.transport.felles.Sporingsdata
-import no.nav.bidrag.transport.sak.BidragssakDto
+import no.nav.bidrag.transport.sak.EierfogdDto
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.hamcrest.CoreMatchers.containsString
@@ -39,7 +36,6 @@ import org.springframework.web.server.ResponseStatusException
 import tools.jackson.databind.json.JsonMapper
 import java.time.Clock
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneOffset
 import no.nav.bidrag.domene.organisasjon.Enhetsnummer as SakEnhetsnummer
 
@@ -336,16 +332,8 @@ class FlyttOppgaverServiceTest {
     }
 
     private fun svarSak(eierfogd: String) {
-        val sak = BidragssakDto(
-            eierfogd = SakEnhetsnummer(eierfogd),
-            saksnummer = Saksnummer("1234567"),
-            saksstatus = Bidragssakstatus.IN,
-            kategori = Sakskategori.NASJONAL,
-            opprettetDato = LocalDate.parse("2026-01-01"),
-            levdeAdskilt = false,
-            ukjentPart = false,
-        )
-        sakServer.expect(requestTo("/bidrag-sak/sak/1234567"))
+        val sak = EierfogdDto(eierfogd = SakEnhetsnummer(eierfogd))
+        sakServer.expect(requestTo("/bidrag-sak/sak/1234567/eierfogd"))
             .andRespond(json(mapper.writeValueAsString(sak)))
     }
 

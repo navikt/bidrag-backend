@@ -15,6 +15,7 @@ import no.nav.bidrag.sak.dto.SakshendelseDto
 import no.nav.bidrag.sak.service.BidragSakService
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import no.nav.bidrag.transport.sak.BidragssakDto
+import no.nav.bidrag.transport.sak.EierfogdDto
 import no.nav.bidrag.transport.sak.FjernMidlertidligTilgangRequest
 import no.nav.bidrag.transport.sak.FogdhistorikkDto
 import no.nav.bidrag.transport.sak.OppdaterRollerISakRequest
@@ -26,6 +27,7 @@ import no.nav.bidrag.transport.sak.OpprettSakResponse
 import no.nav.bidrag.transport.sak.SamhandlerSakerDto
 import no.nav.bidrag.transport.sak.SamhandlerSakerRequestDto
 import no.nav.security.token.support.core.api.Protected
+import no.nav.security.token.support.core.api.ProtectedWithClaims
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
@@ -72,6 +74,15 @@ class BidragSakController(
         val sakDto = bidragSakService.finnSakMetadata(saksnummer, visRollehistorikk)
         secureLogger.info { "Hentet sak $saksnummer $sakDto" }
         return ResponseEntity(sakDto, if (sakDto == null) HttpStatus.NOT_FOUND else HttpStatus.OK)
+    }
+
+    @GetMapping("/bidrag-sak$SAK_SOK/{saksnummer}/eierfogd")
+    @ProtectedWithClaims(issuer = "aad", claimMap = ["idtyp=app", "roles=flytt-eierfogd"])
+    fun hentEierfogd(@PathVariable saksnummer: Saksnummer): ResponseEntity<EierfogdDto> {
+        if (!saksnummer.gyldig()) return ResponseEntity.notFound().build()
+
+        val eierfogd = bidragSakService.finnEierfogd(saksnummer) ?: return ResponseEntity.notFound().build()
+        return ResponseEntity.ok(EierfogdDto(eierfogd))
     }
 
     @GetMapping("/bidrag-sak$SAK_SOK/{saksnummer}/fogdhistorikk")

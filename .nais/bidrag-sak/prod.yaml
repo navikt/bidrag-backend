@@ -59,9 +59,15 @@ azure_access_inbound:
   - application: bidrag-bbm
     namespace: bidrag
     cluster: prod-fss
+    permissions:
+      roles:
+        - "flytt-eierfogd"
   - application: bidrag-oppgave
     namespace: bidrag
     cluster: prod-gcp
+    permissions:
+      roles:
+        - "flytt-eierfogd"
   - application: bidrag-tilgangskontroll
     namespace: bidrag
     cluster: prod-gcp

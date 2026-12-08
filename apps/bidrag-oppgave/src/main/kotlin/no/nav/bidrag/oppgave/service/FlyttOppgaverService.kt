@@ -50,7 +50,7 @@ class FlyttOppgaverService(
     }
 
     private fun flyttÅpneOppgaver(request: FlyttOppgaverRequest) {
-        val eierfogd = sakConsumer.hentSakUtenCache(request.saksnummer).eierfogd.verdi
+        val eierfogd = sakConsumer.hentEierfogd(request.saksnummer).eierfogd.verdi
         if (eierfogd != request.tilEnhet) {
             throw ResponseStatusException(HttpStatus.CONFLICT, "Målenheten er ikke sakens eierfogd")
         }

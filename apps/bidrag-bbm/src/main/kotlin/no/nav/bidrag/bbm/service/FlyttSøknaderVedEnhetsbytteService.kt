@@ -17,13 +17,13 @@ import java.util.Objects
 private const val METRIKK = "bidrag.bbm.enhetsbytte"
 
 @Service
-@Profile("nais", "lokal-nais")
+@Profile("nais")
 class FlyttSøknaderVedEnhetsbytteService(
     private val sakConsumer: BidragSakConsumer,
     private val flytting: FlyttSøknaderTransaksjon,
 ) {
     fun flytt(request: FlyttSøknaderVedEnhetsbytteRequest) {
-        val eierfogd = sakConsumer.hentSakUtenCache(request.saksnummer).eierfogd.verdi
+        val eierfogd = sakConsumer.hentEierfogd(request.saksnummer).eierfogd.verdi
         if (eierfogd != request.tilEnhet) {
             throw ResponseStatusException(HttpStatus.CONFLICT, "Målenheten er ikke sakens eierfogd")
         }
@@ -33,7 +33,7 @@ class FlyttSøknaderVedEnhetsbytteService(
 }
 
 @Service
-@Profile("nais", "lokal-nais")
+@Profile("nais")
 class FlyttSøknaderTransaksjon(
     private val søknadRepository: SøknadRepository,
     private val meterRegistry: MeterRegistry,

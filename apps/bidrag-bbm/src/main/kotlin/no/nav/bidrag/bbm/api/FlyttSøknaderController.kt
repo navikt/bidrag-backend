@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RestController
 
 @RestController
 @RequestMapping("/api/beregning")
-@Profile("nais", "lokal-nais")
+@Profile("nais")
 class FlyttSøknaderController(
     private val flyttSøknaderService: FlyttSøknaderVedEnhetsbytteService,
 ) {
