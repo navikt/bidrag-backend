@@ -19,13 +19,17 @@ import no.nav.bidrag.behandling.database.datamodell.Tilleggsstønad
 import no.nav.bidrag.behandling.database.datamodell.Underholdskostnad
 import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordelingRolle
 import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordelingSøknadBarn
+import no.nav.bidrag.behandling.database.datamodell.json.VarsletHjemmel
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterBeregnTilDatoRequestDto
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterOpphørsdatoRequestDto
+import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterVarsletHjemmelRequestDto
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdatereVirkningstidspunkt
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdatereVirkningstidspunktBegrunnelseDto
 import no.nav.bidrag.behandling.dto.v2.behandling.OppdatereBegrunnelse
 import no.nav.bidrag.behandling.transformers.behandling.tilDto
+import no.nav.bidrag.behandling.transformers.grunnlag.tilGrunnlagPerson
 import no.nav.bidrag.behandling.transformers.opphørSisteTilDato
+import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.byggGrunnlagVarsletHjemmel
 import no.nav.bidrag.behandling.utils.testdata.opprettGyldigBehandlingForBeregningOgVedtak
 import no.nav.bidrag.behandling.utils.testdata.opprettInntekt
 import no.nav.bidrag.behandling.utils.testdata.opprettInntektsposter
@@ -33,7 +37,10 @@ import no.nav.bidrag.behandling.utils.testdata.testdataBarn1
 import no.nav.bidrag.behandling.utils.testdata.testdataBarn2
 import no.nav.bidrag.behandling.utils.testdata.testdataHusstandsmedlem1
 import no.nav.bidrag.domene.enums.barnetilsyn.Tilsynstype
+import no.nav.bidrag.domene.enums.behandling.Behandlingstype
+import no.nav.bidrag.domene.enums.behandling.HjemmelEgetTiltak
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
+import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.diverse.Kilde
@@ -46,6 +53,8 @@ import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.enums.vedtak.VirkningstidspunktÅrsakstype
 import no.nav.bidrag.transport.behandling.felles.grunnlag.NotatGrunnlag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.VarsletHjemmelGrunnlag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -661,6 +670,85 @@ class VirkningstidspunktServiceTest : CommonMockServiceTest() {
 
             barn1.beregnTil shouldBe null
             barn2.beregnTil shouldBe BeregnTil.INNEVÆRENDE_MÅNED
+        }
+
+        @Test
+        fun `skal lagre varslet hjemmel kun for angitt barn og bygge grunnlag for hjemmelen`() {
+            val (behandling, barn1, barn2) = opprettBehandlingMedBarnIToSaker()
+            behandling.søknadstype = Behandlingstype.BEGRENSET_REVURDERING
+            val varsletBarnetillegg = VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD, YearMonth.parse("2025-02"))
+
+            virkningstidspunktService.oppdaterVarsletHjemmel(
+                behandling.id!!,
+                OppdaterVarsletHjemmelRequestDto(idRolle = barn2.id!!, varsletHjemmel = listOf(varsletBarnetillegg)),
+            )
+
+            barn1.varsletHjemmelListe shouldHaveSize 0
+            barn2.varsletHjemmelListe shouldBe listOf(varsletBarnetillegg)
+
+            val grunnlag = behandling.byggGrunnlagVarsletHjemmel()
+            grunnlag shouldHaveSize 1
+            assertSoftly(grunnlag.single()) {
+                type shouldBe Grunnlagstype.VARSLET_HJEMMEL
+                gjelderBarnReferanse shouldBe barn2.tilGrunnlagPerson().referanse
+                innholdTilObjekt<VarsletHjemmelGrunnlag>() shouldBe
+                    VarsletHjemmelGrunnlag(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD, YearMonth.parse("2025-02"))
+            }
+        }
+
+        @Test
+        fun `skal fjerne varslet hjemmel når listen er tom`() {
+            val (behandling, barn1, _) = opprettBehandlingMedBarnIToSaker()
+            behandling.søknadstype = Behandlingstype.BEGRENSET_REVURDERING
+            barn1.varsletHjemmelListe = listOf(VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD, YearMonth.parse("2025-02")))
+
+            virkningstidspunktService.oppdaterVarsletHjemmel(behandling.id!!, OppdaterVarsletHjemmelRequestDto(idRolle = barn1.id!!))
+
+            barn1.varsletHjemmelListe shouldHaveSize 0
+        }
+
+        @Test
+        fun `skal avvise varslet hjemmel når bidraget ikke er tatt opp etter forskotteringsloven`() {
+            val (behandling, barn1, _) = opprettBehandlingMedBarnIToSaker()
+            behandling.søknadstype = Behandlingstype.REVURDERING
+
+            val feil = shouldThrow<HttpClientErrorException> {
+                virkningstidspunktService.oppdaterVarsletHjemmel(
+                    behandling.id!!,
+                    OppdaterVarsletHjemmelRequestDto(
+                        idRolle = barn1.id!!,
+                        varsletHjemmel = listOf(VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD, YearMonth.parse("2025-02"))),
+                    ),
+                )
+            }
+
+            feil.message shouldContain "forskotteringsloven § 3"
+            barn1.varsletHjemmelListe shouldHaveSize 0
+        }
+
+        @Test
+        fun `skal avvise forskotteringsloven som varslet hjemmel og samme hjemmel to ganger`() {
+            val (behandling, barn1, _) = opprettBehandlingMedBarnIToSaker()
+            behandling.søknadstype = Behandlingstype.BEGRENSET_REVURDERING
+            val barnetillegg = VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD, YearMonth.parse("2025-02"))
+
+            shouldThrow<HttpClientErrorException> {
+                virkningstidspunktService.oppdaterVarsletHjemmel(
+                    behandling.id!!,
+                    OppdaterVarsletHjemmelRequestDto(
+                        idRolle = barn1.id!!,
+                        varsletHjemmel = listOf(VarsletHjemmel(HjemmelEgetTiltak.FORSKOTTERINGSLOVEN_PARAGRAF_3, YearMonth.parse("2025-02"))),
+                    ),
+                )
+            }
+            shouldThrow<HttpClientErrorException> {
+                virkningstidspunktService.oppdaterVarsletHjemmel(
+                    behandling.id!!,
+                    OppdaterVarsletHjemmelRequestDto(idRolle = barn1.id!!, varsletHjemmel = listOf(barnetillegg, barnetillegg.copy(gjelderFra = YearMonth.parse("2025-05")))),
+                )
+            }
+
+            barn1.varsletHjemmelListe shouldHaveSize 0
         }
 
         @Test

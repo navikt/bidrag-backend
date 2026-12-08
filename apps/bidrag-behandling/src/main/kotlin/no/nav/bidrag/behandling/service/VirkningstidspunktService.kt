@@ -12,6 +12,7 @@ import no.nav.bidrag.behandling.dto.v1.behandling.ManuellVedtakDto
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterBeregnTilDatoRequestDto
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterManuellVedtakRequest
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterOpphørsdatoRequestDto
+import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterVarsletHjemmelRequestDto
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdatereVirkningstidspunkt
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdatereVirkningstidspunktBegrunnelseDto
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
@@ -21,7 +22,9 @@ import no.nav.bidrag.behandling.transformers.tilType
 import no.nav.bidrag.behandling.transformers.valider
 import no.nav.bidrag.behandling.transformers.vedtak.finnStønadsendringNyesteIdent
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregnTilDatoBehandling
+import no.nav.bidrag.behandling.ugyldigForespørsel
 import no.nav.bidrag.commons.util.secureLogger
+import no.nav.bidrag.domene.enums.behandling.HjemmelEgetTiltak
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.vedtak.BeregnTil
@@ -173,6 +176,19 @@ class VirkningstidspunktService(
         .orElseThrow { behandlingNotFoundException(behandlingsid) }
         .let { behandling ->
             oppdaterBeregnTilDato(request, behandling)
+            behandling
+        }
+
+    @Transactional
+    fun oppdaterVarsletHjemmel(
+        behandlingsid: Long,
+        request: OppdaterVarsletHjemmelRequestDto,
+    ): Behandling = behandlingRepository
+        .findBehandlingById(behandlingsid)
+        .orElseThrow { behandlingNotFoundException(behandlingsid) }
+        .let { behandling ->
+            val søknadsbarn = request.validerOgFinnSøknadsbarn(behandling)
+            søknadsbarn.varsletHjemmelListe = request.varsletHjemmel
             behandling
         }
 
@@ -780,6 +796,23 @@ class VirkningstidspunktService(
             oppdaterVirkningstidspunkt(null, nyVirkningstidspunkt, this)
         }
     }
+}
+
+// Forskotteringsloven § 3 følger av søknadstypen og skal ikke varsles som egen hjemmel. De andre hjemlene bygger på at bidraget er tatt opp
+// etter § 3.
+private fun OppdaterVarsletHjemmelRequestDto.validerOgFinnSøknadsbarn(behandling: Behandling): Rolle {
+    val søknadsbarn = behandling.søknadsbarn.find { it.id == idRolle }
+        ?: ugyldigForespørsel("Fant ikke søknadsbarn med id $idRolle i behandling ${behandling.id}")
+    if (behandling.søknadstype?.erTattOppEtterForskotteringsloven() != true) {
+        ugyldigForespørsel("Varslet hjemmel kan bare settes når bidraget er tatt opp etter forskotteringsloven § 3")
+    }
+    if (varsletHjemmel.any { it.hjemmel == HjemmelEgetTiltak.FORSKOTTERINGSLOVEN_PARAGRAF_3 }) {
+        ugyldigForespørsel("Forskotteringsloven § 3 følger av søknadstypen og kan ikke settes som varslet hjemmel")
+    }
+    if (varsletHjemmel.distinctBy { it.hjemmel }.size != varsletHjemmel.size) {
+        ugyldigForespørsel("Samme hjemmel kan bare varsles én gang per barn")
+    }
+    return søknadsbarn
 }
 
 // Opphørsdato gjelder kun hvis alle barna har opphørsdato. Da brukes seneste opphørsdato

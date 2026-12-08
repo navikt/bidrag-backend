@@ -1207,6 +1207,7 @@ class Dtomapper(
                         rolle = it.tilDto(),
                         beregnTil = it.beregnTil ?: BeregnTil.INNEVÆRENDE_MÅNED,
                         beregnTilDato = finnBeregnTilDatoBehandling(it),
+                        varsletHjemmel = it.varsletHjemmelListe,
                         virkningstidspunkt = it.virkningstidspunkt ?: virkningstidspunkt,
                         opprinneligVedtakstidspunkt =
                         omgjøringsdetaljer?.sisteVedtakstidspunktBeregnetUtNåværendeMåned?.toLocalDate()

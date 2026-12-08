@@ -10,6 +10,7 @@ import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterBeregnTilDatoRequestDt
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterManuellVedtakRequest
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterManuellVedtakResponse
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterOpphørsdatoRequestDto
+import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterVarsletHjemmelRequestDto
 import no.nav.bidrag.behandling.dto.v1.beregning.ResultatBidragsberegning
 import no.nav.bidrag.behandling.dto.v2.behandling.BehandlingDtoV2
 import no.nav.bidrag.behandling.service.BehandlingService
@@ -60,6 +61,22 @@ class VirkningstidspunktController(
         secureLogger.info { "Oppdaterer beregnTilDato for behandling $behandlingsid med forespørsel $request" }
 
         val behandling = virkningstidspunktService.oppdaterBeregnTilDato(behandlingsid, request)
+
+        return dtomapper.tilDto(behandling)
+    }
+
+    @PutMapping("/behandling/{behandlingsid}/varslethjemmel")
+    @Operation(
+        description = "Oppdatere hvilke hjemler partene er varslet om for et søknadsbarn, når Nav har tatt opp bidraget på eget initiativ.",
+        security = [SecurityRequirement(name = "bearer-key")],
+    )
+    fun oppdatereVarsletHjemmel(
+        @PathVariable behandlingsid: Long,
+        @Valid @RequestBody(required = true) request: OppdaterVarsletHjemmelRequestDto,
+    ): BehandlingDtoV2 {
+        secureLogger.info { "Oppdaterer varslet hjemmel for behandling $behandlingsid med forespørsel $request" }
+
+        val behandling = virkningstidspunktService.oppdaterVarsletHjemmel(behandlingsid, request)
 
         return dtomapper.tilDto(behandling)
     }
