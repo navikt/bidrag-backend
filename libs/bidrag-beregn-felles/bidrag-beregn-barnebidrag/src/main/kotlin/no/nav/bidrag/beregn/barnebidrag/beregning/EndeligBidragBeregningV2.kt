@@ -2,6 +2,7 @@ package no.nav.bidrag.beregn.barnebidrag.beregning
 
 import no.nav.bidrag.beregn.barnebidrag.bo.AndelAvBidragsevneBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.AndelAvBidragsevneBeregningResultat
+import no.nav.bidrag.beregn.barnebidrag.bo.BegrensetRevurderingBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.BidragJustertForBPBarnetilleggBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.BidragJustertForBPBarnetilleggBeregningResultat
 import no.nav.bidrag.beregn.barnebidrag.bo.BidragTilFordelingBeregningGrunnlag
@@ -26,6 +27,7 @@ import no.nav.bidrag.beregn.barnebidrag.unleash.BarnebidragUnleashFeatures
 import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
+import no.nav.bidrag.domene.util.avrundetMedNullDesimaler
 import no.nav.bidrag.domene.util.avrundetMedTiDesimaler
 import no.nav.bidrag.domene.util.avrundetMedToDesimaler
 import no.nav.bidrag.domene.util.avrundetTilNærmesteTier
@@ -301,6 +303,20 @@ internal object EndeligBidragBeregningV2 {
     }
 
     fun beregnSluttberegningBarnebidrag(grunnlag: SluttberegningBarnebidragV2BeregningGrunnlag): SluttberegningBarnebidragV2BeregningResultat {
+        val begrensetRevurdering = grunnlag.begrensetRevurderingBeregningGrunnlag
+
+        // Begrenset revurdering: uten hjemmel i perioden skal bidraget løpe som før. Det gjelder også når forskotteringsloven § 3 er eneste
+        // hjemmel og det løpende bidraget allerede er høyere enn forskuddet. Avslagsgrunnene under vurderes da ikke.
+        if (begrensetRevurdering != null && begrensetRevurdering.skalVidereføreLøpendeBidrag()) {
+            return SluttberegningBarnebidragV2BeregningResultat(
+                uendretBidrag = true,
+                beregnetBeløp = begrensetRevurdering.løpendeBidrag?.avrundetMedToDesimaler,
+                resultatBeløp = begrensetRevurdering.løpendeBidrag?.avrundetMedNullDesimaler,
+                løpendeForskudd = begrensetRevurdering.løpendeForskudd?.avrundetMedNullDesimaler,
+                grunnlagsreferanseListe = begrensetRevurdering.referanseListe,
+            )
+        }
+
         // Hvis søknadsbarnet bor hos BP skal det resultere i avslag og bidragsbeløp settes til null
         if (grunnlag.søknadsbarnetBorHosBpGrunnlag.søknadsbarnetBorHosBp) {
             return SluttberegningBarnebidragV2BeregningResultat(
@@ -353,15 +369,32 @@ internal object EndeligBidragBeregningV2 {
             grunnlag.bidragJustertForBPBarnetilleggBeregningGrunnlag.bidragJustertForNettoBarnetilleggBP
         val samværsfradrag = if (erDeltBosted) BigDecimal.ZERO else grunnlag.samværsfradragBeregningGrunnlag.beløp
         val beregnetBeløp = maxOf((bidragJustertForNettoBarnetilleggBP - samværsfradrag), BigDecimal.ZERO)
+        val grunnlagsreferanseListe = listOfNotNull(
+            grunnlag.bidragJustertForBPBarnetilleggBeregningGrunnlag.referanse,
+            grunnlag.samværsfradragBeregningGrunnlag.referanse,
+            grunnlag.bidragspliktigesAndelDeltBostedBeregningGrunnlag?.referanse,
+        ) + begrensetRevurdering?.referanseListe.orEmpty()
+
+        // Begrenset revurdering: når forskotteringsloven § 3 er eneste hjemmel kan bidraget ikke settes høyere enn forskuddet.
+        // Sammenligningen gjøres etter avrunding til nærmeste tier.
+        val løpendeForskudd = begrensetRevurdering?.løpendeForskudd?.avrundetMedNullDesimaler
+        if (begrensetRevurdering != null && løpendeForskudd != null && begrensetRevurdering.erBegrensetTilForskudd() &&
+            beregnetBeløp.avrundetTilNærmesteTier > løpendeForskudd
+        ) {
+            return SluttberegningBarnebidragV2BeregningResultat(
+                bidragJustertTilForskuddssats = true,
+                beregnetBeløp = løpendeForskudd.avrundetMedToDesimaler,
+                resultatBeløp = løpendeForskudd,
+                løpendeForskudd = løpendeForskudd,
+                grunnlagsreferanseListe = grunnlagsreferanseListe,
+            )
+        }
 
         return SluttberegningBarnebidragV2BeregningResultat(
             beregnetBeløp = beregnetBeløp.avrundetMedToDesimaler,
             resultatBeløp = beregnetBeløp.avrundetTilNærmesteTier,
-            grunnlagsreferanseListe = listOfNotNull(
-                grunnlag.bidragJustertForBPBarnetilleggBeregningGrunnlag.referanse,
-                grunnlag.samværsfradragBeregningGrunnlag.referanse,
-                grunnlag.bidragspliktigesAndelDeltBostedBeregningGrunnlag?.referanse,
-            ),
+            løpendeForskudd = løpendeForskudd,
+            grunnlagsreferanseListe = grunnlagsreferanseListe,
         )
     }
 
@@ -381,6 +414,12 @@ internal object EndeligBidragBeregningV2 {
             ?.valutakurs ?: throw IllegalArgumentException("Ikke mulig å finne valutakurs for omregning mellom $valutakodeFra og $valutakodeTil")
     }
 }
+
+// Forskotteringsloven § 3 er eneste hjemmel i perioden
+private fun BegrensetRevurderingBeregningGrunnlag.erBegrensetTilForskudd() = harHjemmelForskudd && !harHjemmelBarnetillegg
+
+private fun BegrensetRevurderingBeregningGrunnlag.skalVidereføreLøpendeBidrag() = (!harHjemmelForskudd && !harHjemmelBarnetillegg) ||
+    (erBegrensetTilForskudd() && løpendeBidrag != null && løpendeForskudd != null && løpendeBidrag > løpendeForskudd)
 
 // Ved delt bosted betaler BP bare for den delen av andelen som er over 50 %. Er BPs andel under 50 %, gir perioden avslag.
 // Ved nøyaktig 50 % blir bidraget 0, men perioden gir ikke avslag.

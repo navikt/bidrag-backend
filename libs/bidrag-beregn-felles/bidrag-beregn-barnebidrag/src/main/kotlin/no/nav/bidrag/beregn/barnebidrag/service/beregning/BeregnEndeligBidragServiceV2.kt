@@ -7,6 +7,9 @@ import no.nav.bidrag.beregn.barnebidrag.bo.AndelAvBidragsevneDelberegningBeregni
 import no.nav.bidrag.beregn.barnebidrag.bo.AndelAvBidragsevnePeriodeGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.AndelAvBidragsevnePeriodeResultat
 import no.nav.bidrag.beregn.barnebidrag.bo.BarnetilleggDelberegningBeregningGrunnlag
+import no.nav.bidrag.beregn.barnebidrag.bo.BegrensetRevurderingBeregningGrunnlag
+import no.nav.bidrag.beregn.barnebidrag.bo.BegrensetRevurderingV2PeriodeGrunnlag
+import no.nav.bidrag.beregn.barnebidrag.bo.BeløpshistorikkPeriodeGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.BidragJustertForBPBarnetilleggBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.BidragJustertForBPBarnetilleggDelberegningBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.BidragJustertForBPBarnetilleggPeriodeGrunnlag
@@ -48,6 +51,7 @@ import no.nav.bidrag.beregn.barnebidrag.bo.SøknadsbarnetBorHosBpGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.UnderholdskostnadDelberegningBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.mapper.EndeligBidragMapperV2
 import no.nav.bidrag.beregn.core.service.BeregnService
+import no.nav.bidrag.domene.enums.behandling.HjemmelEgetTiltak
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.person.Bostatuskode
@@ -72,6 +76,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.opprettDelberegningref
 import no.nav.bidrag.transport.behandling.felles.grunnlag.opprettSluttberegningreferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.personObjekt
 import no.nav.bidrag.transport.behandling.felles.grunnlag.tilInnholdMedReferanse
+import java.math.BigDecimal
 import java.time.YearMonth
 
 internal object BeregnEndeligBidragServiceV2 : BeregnService() {
@@ -1730,10 +1735,51 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                     .map { it.bidragspliktigesAndelDeltBostedPeriode.periode },
             )
             .plus(grunnlagListe.underholdskostnadDelberegningPeriodeGrunnlagListe.asSequence().map { it.underholdskostnadPeriode.periode })
+            .plus(grunnlagListe.begrensetRevurderingPeriodeGrunnlag.bruddperioder())
             .plus(virkningFraPeriode?.let { sequenceOf(ÅrMånedsperiode(it, null)) } ?: emptySequence())
 
         return lagBruddPeriodeListe(periodeListe, beregningsperiode)
     }
+
+    // Hjemlene i en begrenset revurdering kan endre seg når forskuddet, det løpende bidraget eller BPs barnetillegg endrer seg, og fra
+    // måneden en varslet hjemmel gjelder fra
+    private fun BegrensetRevurderingV2PeriodeGrunnlag?.bruddperioder(): Sequence<ÅrMånedsperiode> = if (this == null) {
+        emptySequence()
+    } else {
+        beløpshistorikkForskuddPeriodeGrunnlag?.beløpshistorikkPeriode?.beløpshistorikk.orEmpty().asSequence().map { it.periode }
+            .plus(beløpshistorikkBidragPeriodeGrunnlag?.beløpshistorikkPeriode?.beløpshistorikk.orEmpty().asSequence().map { it.periode })
+            .plus(nettoBarnetilleggBPDelberegningPeriodeGrunnlagListe.asSequence().map { it.nettoBarnetilleggPeriode.periode })
+            .plus(varsletHjemmelPeriodeGrunnlagListe.asSequence().map { ÅrMånedsperiode(it.varsletHjemmel.gjelderFra, null) })
+    }
+
+    // Finner løpende forskudd, løpende bidrag og hjemmel etter barnelova § 70 sjette ledd for bruddPeriode
+    private fun BegrensetRevurderingV2PeriodeGrunnlag.tilBeregningGrunnlag(bruddPeriode: ÅrMånedsperiode): BegrensetRevurderingBeregningGrunnlag {
+        val løpendeForskudd = beløpshistorikkForskuddPeriodeGrunnlag?.beløpIPeriode(bruddPeriode)
+        val løpendeBidrag = beløpshistorikkBidragPeriodeGrunnlag?.beløpIPeriode(bruddPeriode)
+        // § 70 sjette ledd gir hjemmel når BP mottar barnetillegg, uavhengig av størrelsen. Derfor brukes brutto og ikke netto barnetillegg.
+        val barnetilleggBP = nettoBarnetilleggBPDelberegningPeriodeGrunnlagListe.firstOrNull {
+            it.nettoBarnetilleggPeriode.periode.inneholder(bruddPeriode) && it.nettoBarnetilleggPeriode.summertBruttoBarnetillegg > BigDecimal.ZERO
+        }
+        val varsletBarnetillegg = varsletHjemmelPeriodeGrunnlagListe.filter {
+            it.varsletHjemmel.hjemmel == HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD && !it.varsletHjemmel.gjelderFra.isAfter(bruddPeriode.fom)
+        }
+        val harHjemmelBarnetillegg = barnetilleggBP != null && varsletBarnetillegg.isNotEmpty()
+
+        return BegrensetRevurderingBeregningGrunnlag(
+            løpendeForskudd = løpendeForskudd,
+            løpendeBidrag = løpendeBidrag,
+            harHjemmelBarnetillegg = harHjemmelBarnetillegg,
+            referanseListe = listOfNotNull(
+                beløpshistorikkForskuddPeriodeGrunnlag?.referanse.takeIf { løpendeForskudd != null },
+                beløpshistorikkBidragPeriodeGrunnlag?.referanse.takeIf { løpendeBidrag != null },
+                barnetilleggBP?.referanse.takeIf { harHjemmelBarnetillegg },
+            ) + if (harHjemmelBarnetillegg) varsletBarnetillegg.map { it.referanse } else emptyList(),
+        )
+    }
+
+    private fun BeløpshistorikkPeriodeGrunnlag.beløpIPeriode(bruddPeriode: ÅrMånedsperiode): BigDecimal? = beløpshistorikkPeriode.beløpshistorikk
+        .firstOrNull { it.periode.inneholder(bruddPeriode) }
+        ?.beløp
 
     // Lager grunnlag for sluttberegning barnebidrag som ligger innenfor bruddPeriode
     private fun lagSluttberegningBarnebidragBeregningGrunnlag(
@@ -1803,6 +1849,8 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             søknadsbarnetBorHosBpGrunnlag = søknadsbarnetBorHosBpGrunnlag,
             bidragspliktigesAndelDeltBostedBeregningGrunnlag = bidragspliktigesAndelDeltBostedBeregningGrunnlag,
             underholdskostnadBeregningGrunnlag = underholdskostnadBeregningGrunnlag,
+            begrensetRevurderingBeregningGrunnlag =
+            sluttberegningBarnebidragBeregnetPeriodeGrunnlag.begrensetRevurderingPeriodeGrunnlag?.tilBeregningGrunnlag(bruddPeriode),
         )
     }
 
@@ -1828,6 +1876,9 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                         ikkeOmsorgForBarnet = it.resultat.ikkeOmsorgForBarnet,
                         bidragIkkeBeregnetDeltBosted = it.resultat.bidragIkkeBeregnetDeltBosted,
                         forpleiningDekkerUnderholdskostnaden = it.resultat.forpleiningDekkerUnderholdskostnaden,
+                        bidragJustertTilForskuddssats = it.resultat.bidragJustertTilForskuddssats,
+                        uendretBidrag = it.resultat.uendretBidrag,
+                        løpendeForskudd = it.resultat.løpendeForskudd,
                     ),
                 ),
                 grunnlagsreferanseListe = it.resultat.grunnlagsreferanseListe.sorted(),

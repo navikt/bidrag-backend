@@ -5,13 +5,16 @@ import io.kotest.matchers.shouldBe
 import no.nav.bidrag.beregn.barnebidrag.bo.AndelAvBidragsevneBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.AndelAvBidragsevneDelberegningBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.BarnetilleggDelberegningBeregningGrunnlag
+import no.nav.bidrag.beregn.barnebidrag.bo.BegrensetRevurderingBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.BidragJustertForBPBarnetilleggBeregningGrunnlag
+import no.nav.bidrag.beregn.barnebidrag.bo.BidragJustertForBPBarnetilleggDelberegningBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.BidragTilFordelingBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.BidragTilFordelingDelberegningBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.BidragspliktigesAndelDeltBostedDelberegningBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.BpAndelUnderholdskostnadDelberegningBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.Evne25ProsentAvInntektDelberegningBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.SamværsfradragDelberegningBeregningGrunnlag
+import no.nav.bidrag.beregn.barnebidrag.bo.SluttberegningBarnebidragV2BeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.SumBidragTilFordelingDelberegningBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.SøknadsbarnetBorHosBpGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.UnderholdskostnadDelberegningBeregningGrunnlag
@@ -171,7 +174,154 @@ class EndeligBidragBeregningV2Test {
             erAvslag(underholdskostnad = 0, bpAndel = 0, forpleining = null) shouldBe false
         }
     }
+
+    @Nested
+    inner class BegrensetRevurdering {
+
+        @Test
+        fun `bidrag som ikke er tatt opp som begrenset revurdering skal ikke begrenses`() {
+            val resultat = EndeligBidragBeregningV2.beregnSluttberegningBarnebidrag(sluttberegningGrunnlag(bidrag = 3500, begrensetRevurdering = null))
+
+            assertSoftly(resultat) {
+                resultatBeløp shouldBe BigDecimal(3500)
+                bidragJustertTilForskuddssats shouldBe false
+                uendretBidrag shouldBe false
+            }
+        }
+
+        @Test
+        fun `bidrag lik forskuddet etter avrunding skal ikke regnes som redusert til forskuddssats`() {
+            val resultat = beregn(bidrag = 2004, løpendeForskudd = 2000)
+
+            assertSoftly(resultat) {
+                resultatBeløp shouldBe BigDecimal(2000)
+                bidragJustertTilForskuddssats shouldBe false
+                uendretBidrag shouldBe false
+            }
+        }
+
+        @Test
+        fun `bidrag over forskuddet etter avrunding skal reduseres til forskuddet når forskudd er eneste hjemmel`() {
+            val resultat = beregn(bidrag = 2005, løpendeForskudd = 2000)
+
+            assertSoftly(resultat) {
+                resultatBeløp shouldBe BigDecimal(2000)
+                bidragJustertTilForskuddssats shouldBe true
+                uendretBidrag shouldBe false
+            }
+        }
+
+        @Test
+        fun `bidrag under forskuddet skal fastsettes til beregnet beløp, også når det er lavere enn løpende bidrag`() {
+            val resultat = beregn(bidrag = 1500, løpendeForskudd = 2000, løpendeBidrag = 2000)
+
+            assertSoftly(resultat) {
+                resultatBeløp shouldBe BigDecimal(1500)
+                bidragJustertTilForskuddssats shouldBe false
+                uendretBidrag shouldBe false
+            }
+        }
+
+        @Test
+        fun `periode uten forskudd skal videreføre løpende bidrag`() {
+            val resultat = beregn(bidrag = 3000, løpendeForskudd = null, løpendeBidrag = 1000)
+
+            assertSoftly(resultat) {
+                resultatBeløp shouldBe BigDecimal(1000)
+                uendretBidrag shouldBe true
+                bidragJustertTilForskuddssats shouldBe false
+            }
+        }
+
+        @Test
+        fun `periode uten forskudd og uten løpende bidrag skal ikke gi noe bidrag`() {
+            val resultat = beregn(bidrag = 3000, løpendeForskudd = null, løpendeBidrag = null)
+
+            assertSoftly(resultat) {
+                resultatBeløp shouldBe null
+                uendretBidrag shouldBe true
+            }
+        }
+
+        @Test
+        fun `løpende bidrag høyere enn forskuddet skal videreføres når forskudd er eneste hjemmel`() {
+            val resultat = beregn(bidrag = 1500, løpendeForskudd = 2000, løpendeBidrag = 2100)
+
+            assertSoftly(resultat) {
+                resultatBeløp shouldBe BigDecimal(2100)
+                uendretBidrag shouldBe true
+            }
+        }
+
+        @Test
+        fun `hjemmel for barnetillegg skal gi bidrag over forskuddet og i perioder uten forskudd`() {
+            val medForskudd = beregn(bidrag = 3000, løpendeForskudd = 2000, løpendeBidrag = 2100, harHjemmelBarnetillegg = true)
+            val utenForskudd = beregn(bidrag = 3500, løpendeForskudd = null, løpendeBidrag = 1000, harHjemmelBarnetillegg = true)
+
+            assertSoftly {
+                medForskudd.resultatBeløp shouldBe BigDecimal(3000)
+                medForskudd.bidragJustertTilForskuddssats shouldBe false
+                medForskudd.uendretBidrag shouldBe false
+                utenForskudd.resultatBeløp shouldBe BigDecimal(3500)
+                utenForskudd.uendretBidrag shouldBe false
+            }
+        }
+
+        @Test
+        fun `avslagsgrunn skal bare vurderes i perioder med hjemmel`() {
+            val utenHjemmel = beregn(bidrag = 3000, løpendeForskudd = null, løpendeBidrag = 1000, søknadsbarnetBorHosBp = true)
+            val medHjemmel = beregn(bidrag = 3000, løpendeForskudd = 2000, løpendeBidrag = 1000, søknadsbarnetBorHosBp = true)
+
+            assertSoftly {
+                utenHjemmel.uendretBidrag shouldBe true
+                utenHjemmel.ikkeOmsorgForBarnet shouldBe false
+                utenHjemmel.resultatBeløp shouldBe BigDecimal(1000)
+                medHjemmel.uendretBidrag shouldBe false
+                medHjemmel.ikkeOmsorgForBarnet shouldBe true
+                medHjemmel.resultatBeløp shouldBe null
+            }
+        }
+
+        private fun beregn(
+            bidrag: Int,
+            løpendeForskudd: Int?,
+            løpendeBidrag: Int? = null,
+            harHjemmelBarnetillegg: Boolean = false,
+            søknadsbarnetBorHosBp: Boolean = false,
+        ) = EndeligBidragBeregningV2.beregnSluttberegningBarnebidrag(
+            sluttberegningGrunnlag(
+                bidrag = bidrag,
+                søknadsbarnetBorHosBp = søknadsbarnetBorHosBp,
+                begrensetRevurdering = BegrensetRevurderingBeregningGrunnlag(
+                    løpendeForskudd = løpendeForskudd?.let { BigDecimal(it) },
+                    løpendeBidrag = løpendeBidrag?.let { BigDecimal(it) },
+                    harHjemmelBarnetillegg = harHjemmelBarnetillegg,
+                ),
+            ),
+        )
+    }
 }
+
+private fun sluttberegningGrunnlag(
+    bidrag: Int,
+    begrensetRevurdering: BegrensetRevurderingBeregningGrunnlag?,
+    søknadsbarnetBorHosBp: Boolean = false,
+) = SluttberegningBarnebidragV2BeregningGrunnlag(
+    bidragJustertForBPBarnetilleggBeregningGrunnlag = BidragJustertForBPBarnetilleggDelberegningBeregningGrunnlag(
+        referanse = "bidragJustertForBPBarnetillegg",
+        bidragJustertForNettoBarnetilleggBP = BigDecimal(bidrag),
+    ),
+    samværsfradragBeregningGrunnlag = SamværsfradragDelberegningBeregningGrunnlag(referanse = "samværsfradrag", beløp = BigDecimal.ZERO),
+    bpAndelUnderholdskostnadBeregningGrunnlag = BpAndelUnderholdskostnadDelberegningBeregningGrunnlag(
+        referanse = "bpAndelUnderholdskostnad",
+        andelBeløp = BigDecimal(bidrag),
+        andelFaktor = BigDecimal("0.5"),
+        barnetErSelvforsørget = false,
+    ),
+    søknadsbarnetBorHosBpGrunnlag = SøknadsbarnetBorHosBpGrunnlag(referanse = "søknadsbarnetBorHosBp", søknadsbarnetBorHosBp = søknadsbarnetBorHosBp),
+    bidragspliktigesAndelDeltBostedBeregningGrunnlag = null,
+    begrensetRevurderingBeregningGrunnlag = begrensetRevurdering,
+)
 
 private fun andelDeltBosted(beløp: BigDecimal) = BidragspliktigesAndelDeltBostedDelberegningBeregningGrunnlag(
     referanse = "andelDeltBosted",
