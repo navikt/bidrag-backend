@@ -163,6 +163,9 @@ OPPHØR:
 INGEN_ENDRING_UNDER_GRENSE:
   intern: "Ingen endring under grense"
 
+UENDRET_BIDRAG:
+  intern: "Uendret bidrag"
+
 IKKE_STERK_NOK_GRUNN_OG_BIDRAGET_HAR_OPPHØRT:
   intern: "Ikke sterk nok grunn og bidraget har opphørt"
 

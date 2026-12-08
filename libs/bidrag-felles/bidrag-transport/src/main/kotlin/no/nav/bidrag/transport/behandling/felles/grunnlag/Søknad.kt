@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore
 import io.swagger.v3.oas.annotations.media.Schema
 import no.nav.bidrag.domene.enums.behandling.Behandlingstema
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
+import no.nav.bidrag.domene.enums.behandling.HjemmelEgetTiltak
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.rolle.SøktAvType
 import no.nav.bidrag.domene.enums.vedtak.BeregnTil
@@ -51,6 +52,12 @@ data class VirkningstidspunktGrunnlag(
     val årsak: VirkningstidspunktÅrsakstype? = null,
     val avslag: Resultatkode? = null,
     val beregnTil: BeregnTil? = null,
+) : GrunnlagInnhold
+
+/** En hjemmel som partene er varslet om. Beregningen bruker ikke hjemmelen før [gjelderFra]. */
+data class VarsletHjemmelGrunnlag(
+    val hjemmel: HjemmelEgetTiltak,
+    val gjelderFra: YearMonth,
 ) : GrunnlagInnhold
 
 data class BehandlingDetaljerGrunnlag(
