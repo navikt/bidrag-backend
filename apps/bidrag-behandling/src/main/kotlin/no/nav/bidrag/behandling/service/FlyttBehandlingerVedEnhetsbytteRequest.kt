@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore
 import jakarta.validation.constraints.AssertTrue
 import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
+import java.util.Objects
 
 data class FlyttBehandlingerVedEnhetsbytteRequest(
     @field:Pattern(regexp = "[0-9]{7}", message = "Ugyldig saksnummer")
@@ -15,5 +16,5 @@ data class FlyttBehandlingerVedEnhetsbytteRequest(
 ) {
     @AssertTrue(message = "Ugyldig fra-enhet")
     @JsonIgnore
-    fun isFraEnheterGyldige(): Boolean = fraEnheter.all { it.matches(Regex("[0-9]{4}")) }
+    fun isFraEnheterGyldige(): Boolean = fraEnheter.all { Objects.nonNull(it) && it.matches(Regex("[0-9]{4}")) }
 }

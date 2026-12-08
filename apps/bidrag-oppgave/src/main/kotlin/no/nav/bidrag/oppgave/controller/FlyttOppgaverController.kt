@@ -6,7 +6,7 @@ import jakarta.validation.constraints.AssertTrue
 import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
 import no.nav.bidrag.oppgave.service.FlyttOppgaverService
-import no.nav.bidrag.transport.dokument.Sporingsdata
+import no.nav.bidrag.transport.felles.Sporingsdata
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody

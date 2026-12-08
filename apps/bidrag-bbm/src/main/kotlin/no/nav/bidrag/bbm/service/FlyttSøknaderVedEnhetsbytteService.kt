@@ -12,6 +12,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.server.ResponseStatusException
+import java.util.Objects
 
 private const val METRIKK = "bidrag.bbm.enhetsbytte"
 
@@ -58,5 +59,5 @@ data class FlyttSøknaderVedEnhetsbytteRequest(
 ) {
     @AssertTrue(message = "Ugyldig fra-enhet")
     @JsonIgnore
-    fun isFraEnheterGyldige(): Boolean = fraEnheter.all { it.matches(Regex("[0-9]{4}")) }
+    fun isFraEnheterGyldige(): Boolean = fraEnheter.all { Objects.nonNull(it) && it.matches(Regex("[0-9]{4}")) }
 }

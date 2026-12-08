@@ -4,7 +4,6 @@ import io.kotest.matchers.shouldBe
 import no.nav.bidrag.behandling.TestContainerRunner
 import no.nav.bidrag.behandling.database.datamodell.Behandling
 import no.nav.bidrag.behandling.database.datamodell.Rolle
-import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordeling
 import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordelingRolle
 import no.nav.bidrag.behandling.database.datamodell.json.VedtakDetaljer
 import no.nav.bidrag.behandling.database.repository.BehandlingRepository
@@ -21,30 +20,28 @@ class FlyttBehandlingerVedEnhetsbytteRepositoryTest : TestContainerRunner() {
     private lateinit var repository: BehandlingRepository
 
     @Test
-    fun `finner ikke behandling på annen enhet`() {
+    fun `finner åpen behandling på saken uavhengig av enhet`() {
         val behandling = oppretteBehandling().apply {
             saksnummer = "1234567"
             behandlerEnhet = "9999"
         }
         repository.save(behandling)
 
-        val resultat = repository.finnÅpneBehandlingerForEnhetsbytte("1234567", setOf("4833"))
+        val resultat = repository.finnÅpneBehandlingerForEnhetsbytte("1234567")
 
-        resultat.any { it.id == behandling.id } shouldBe false
+        resultat.contains(behandling.id) shouldBe true
     }
 
     @Test
-    fun `finner åpen behandling med overført enhet i fra-enheter`() {
+    fun `finner ikke behandling på annen sak`() {
         val behandling = oppretteBehandling().apply {
-            saksnummer = "1234567"
-            behandlerEnhet = "9999"
-            forholdsmessigFordeling = ForholdsmessigFordeling(overførtTilEnhet = "4833")
+            saksnummer = "7654321"
         }
         repository.save(behandling)
 
-        val resultat = repository.finnÅpneBehandlingerForEnhetsbytte("1234567", setOf("4833"))
+        val resultat = repository.finnÅpneBehandlingerForEnhetsbytte("1234567")
 
-        resultat.any { it.id == behandling.id } shouldBe true
+        resultat.contains(behandling.id) shouldBe false
     }
 
     @Test
@@ -56,17 +53,20 @@ class FlyttBehandlingerVedEnhetsbytteRepositoryTest : TestContainerRunner() {
         }
         repository.save(behandling)
 
-        val resultat = repository.finnÅpneBehandlingerForEnhetsbytte("1234567", setOf("4833"))
+        val resultat = repository.finnÅpneBehandlingerForEnhetsbytte("1234567")
 
-        resultat.any { it.id == behandling.id } shouldBe false
+        resultat.contains(behandling.id) shouldBe false
     }
 
     @Test
     fun `finner åpen behandling med FF-rolle på saken`() {
-        val behandling = behandlingMedRolle()
+        val behandling = behandlingMedRolle().apply {
+            roller.single().forholdsmessigFordeling =
+                roller.single().forholdsmessigFordeling!!.copy(behandlerenhet = "9999")
+        }
         repository.save(behandling)
 
-        val resultat = repository.finnÅpneBehandlingerMedFFRolleForSak("1234567")
+        val resultat = repository.finnÅpneBehandlingerForEnhetsbytte("1234567")
 
         resultat.contains(behandling.id) shouldBe true
     }
@@ -77,7 +77,31 @@ class FlyttBehandlingerVedEnhetsbytteRepositoryTest : TestContainerRunner() {
         behandling.vedtakDetaljer = VedtakDetaljer(vedtaksid = 123)
         repository.save(behandling)
 
-        val resultat = repository.finnÅpneBehandlingerMedFFRolleForSak("1234567")
+        val resultat = repository.finnÅpneBehandlingerForEnhetsbytte("1234567")
+
+        resultat.contains(behandling.id) shouldBe false
+    }
+
+    @Test
+    fun `finner ikke behandling gjennom slettet FF-rolle`() {
+        val behandling = behandlingMedRolle()
+        behandling.roller.single().deleted = true
+        repository.save(behandling)
+
+        val resultat = repository.finnÅpneBehandlingerForEnhetsbytte("1234567")
+
+        resultat.contains(behandling.id) shouldBe false
+    }
+
+    @Test
+    fun `finner ikke slettet behandling på saken`() {
+        val behandling = oppretteBehandling().apply {
+            saksnummer = "1234567"
+            deleted = true
+        }
+        repository.save(behandling)
+
+        val resultat = repository.finnÅpneBehandlingerForEnhetsbytte("1234567")
 
         resultat.contains(behandling.id) shouldBe false
     }

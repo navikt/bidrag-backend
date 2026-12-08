@@ -14,7 +14,7 @@ import no.nav.bidrag.oppgave.consumer.oppgaveapi.model.SokOppgaverResponse
 import no.nav.bidrag.oppgave.consumer.organisasjon.OrganisasjonClient
 import no.nav.bidrag.oppgave.consumer.sak.BidragSakConsumer
 import no.nav.bidrag.oppgave.controller.FlyttOppgaverRequest
-import no.nav.bidrag.transport.dokument.Sporingsdata
+import no.nav.bidrag.transport.felles.Sporingsdata
 import no.nav.bidrag.transport.sak.BidragssakDto
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy

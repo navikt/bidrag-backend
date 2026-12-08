@@ -3,7 +3,7 @@ package no.nav.bidrag.transport.sak
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.ident.ReellMottaker
 import no.nav.bidrag.domene.sak.Saksnummer
-import no.nav.bidrag.transport.dokument.Sporingsdata
+import no.nav.bidrag.transport.felles.Sporingsdata
 
 data class SakHendelse(
     val saksnummer: Saksnummer,

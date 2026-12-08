@@ -220,6 +220,34 @@ class OppgaveHendelseTest : AbstractBehandleHendelseTest() {
     }
 
     @Test
+    fun `skal ikke overføre journalføringsoppgave på nytt etter endring fra arbeidsflyt`() {
+        val oppgaveId = 12323215L
+        stubHentOppgaveSok(emptyList())
+        stubHentJournalpost(journalpostResponse(journalpostId1, journalStatus = JournalpostStatus.MOTTATT))
+        val vurderDokumentOppgave =
+            createOppgaveData(
+                oppgaveId,
+                journalpostId = journalpostId1,
+                oppgavetype = "VUR",
+                tildeltEnhetsnr = "9999",
+            ).copy(saksreferanse = "1234567", endretAv = "bidrag-oppgave")
+        stubHentOppgave(vurderDokumentOppgave.id, vurderDokumentOppgave)
+
+        behandleOppgaveHendelseService.behandleOppgaveHendelse(
+            vurderDokumentOppgave.toHendelse(OppgaveKafkaHendelse.Hendelse.Hendelsestype.OPPGAVE_ENDRET),
+        )
+
+        val journalforingsoppgave = vurderDokumentOppgave.copy(oppgavetype = "JFR", endretAv = "bidrag-arbeidsflyt")
+        stubHentOppgave(journalforingsoppgave.id, journalforingsoppgave)
+        behandleOppgaveHendelseService.behandleOppgaveHendelse(
+            journalforingsoppgave.toHendelse(OppgaveKafkaHendelse.Hendelse.Hendelsestype.OPPGAVE_ENDRET),
+        )
+
+        verify(1, patchRequestedFor(urlEqualTo("/oppgave/api/v1/oppgaver/$oppgaveId")))
+        verifyHentJournalforendeEnheterKalt(0)
+    }
+
+    @Test
     fun `skal slette oppgave fra databasen nar oppgave lukket`() {
         stubHentJournalpost()
         val oppgaveData =

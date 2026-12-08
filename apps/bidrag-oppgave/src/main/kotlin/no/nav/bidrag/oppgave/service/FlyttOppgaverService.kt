@@ -9,7 +9,7 @@ import no.nav.bidrag.oppgave.consumer.oppgaveapi.model.OppgaveDto
 import no.nav.bidrag.oppgave.consumer.organisasjon.OrganisasjonClient
 import no.nav.bidrag.oppgave.consumer.sak.BidragSakConsumer
 import no.nav.bidrag.oppgave.controller.FlyttOppgaverRequest
-import no.nav.bidrag.transport.dokument.Sporingsdata
+import no.nav.bidrag.transport.felles.Sporingsdata
 import org.springframework.http.HttpStatus
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClientException

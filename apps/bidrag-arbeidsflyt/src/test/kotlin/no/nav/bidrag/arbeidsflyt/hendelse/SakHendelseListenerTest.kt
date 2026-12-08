@@ -51,7 +51,7 @@ internal class SakHendelseListenerTest : AbstractKafkaHendelseTest() {
         )
         stubHentSak(sak)
         testDataGenerator.opprettSak("1234567", "4833")
-        enableUnleashFeature(UnleashFeatures.FLYTT_OPPGAVER_VED_ENHETSBYTTE)
+        enableUnleashFeature(UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE)
         stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(204)))
         stubFor(post(FLYTT_BEHANDLINGER_URL).willReturn(aResponse().withStatus(204)))
         stubFor(post(FLYTT_URL).willReturn(aResponse().withStatus(204)))

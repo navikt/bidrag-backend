@@ -5,14 +5,19 @@ import io.swagger.v3.oas.annotations.enums.SecuritySchemeType
 import io.swagger.v3.oas.annotations.info.Info
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.security.SecurityScheme
+import no.nav.bidrag.commons.security.service.ClientConfigurationWellknownProperties
 import no.nav.bidrag.commons.web.DefaultCorsFilter
 import no.nav.bidrag.commons.web.MdcFilter
 import no.nav.bidrag.commons.web.UserMdcFilter
+import no.nav.bidrag.commons.web.config.RestOperationsAzure
 import no.nav.security.token.support.client.spring.oauth2.EnableOAuth2Client
 import no.nav.security.token.support.spring.api.EnableJwtTokenValidation
+import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.EnableAspectJAutoProxy
 import org.springframework.context.annotation.Import
+import org.springframework.http.client.observation.ClientRequestObservationConvention
+import org.springframework.http.client.observation.DefaultClientRequestObservationConvention
 
 @EnableAspectJAutoProxy
 @OpenAPIDefinition(info = Info(title = "bidrag-bbm", version = "v1"), security = [SecurityRequirement(name = "bearer-key")])
@@ -20,5 +25,14 @@ import org.springframework.context.annotation.Import
 @Configuration
 @EnableJwtTokenValidation
 @EnableOAuth2Client(cacheEnabled = true)
-@Import(DefaultCorsFilter::class, MdcFilter::class, UserMdcFilter::class)
-class DefaultConfiguration
+@Import(
+    DefaultCorsFilter::class,
+    MdcFilter::class,
+    UserMdcFilter::class,
+    RestOperationsAzure::class,
+    ClientConfigurationWellknownProperties::class,
+)
+class DefaultConfiguration {
+    @Bean
+    fun clientRequestObservationConvention(): ClientRequestObservationConvention = DefaultClientRequestObservationConvention()
+}

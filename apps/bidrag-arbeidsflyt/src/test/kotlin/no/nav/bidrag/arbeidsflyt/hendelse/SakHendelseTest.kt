@@ -1,5 +1,6 @@
 package no.nav.bidrag.arbeidsflyt.hendelse
 
+import com.github.tomakehurst.wiremock.client.WireMock
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
 import com.github.tomakehurst.wiremock.client.WireMock.equalTo
 import com.github.tomakehurst.wiremock.client.WireMock.equalToJson
@@ -26,7 +27,7 @@ import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.sak.Tilgangstype
 import no.nav.bidrag.domene.organisasjon.Enhetsnummer
 import no.nav.bidrag.domene.sak.Saksnummer
-import no.nav.bidrag.transport.dokument.Sporingsdata
+import no.nav.bidrag.transport.felles.Sporingsdata
 import no.nav.bidrag.transport.sak.BidragssakDto
 import no.nav.bidrag.transport.sak.FogdhistorikkDto
 import no.nav.bidrag.transport.sak.SakHendelse
@@ -73,7 +74,73 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
         stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(204)))
         stubFor(post(FLYTT_URL).willReturn(aResponse().withStatus(204)))
         testDataGenerator.opprettSak("1234567", "4833")
-        enableUnleashFeature(UnleashFeatures.FLYTT_OPPGAVER_VED_ENHETSBYTTE)
+        enableUnleashFeature(UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE)
+    }
+
+    @Test
+    fun `skal bruke sporingsdata fra første forsøk ved retry`() {
+        val opprinneligSporing = Sporingsdata(
+            correlationId = "første-forsøk",
+            brukerident = "Z123456",
+            saksbehandlersNavn = "Test Saksbehandler",
+            enhetsnummer = "4806",
+        )
+        val retrySporing = opprinneligSporing.copy(correlationId = "retry")
+        WireMock.reset()
+        stubHentSak(sak)
+        stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(204)))
+        stubFor(post(FLYTT_BEHANDLINGER_URL).willReturn(aResponse().withStatus(204)))
+        stubFor(post(FLYTT_URL).willReturn(aResponse().withStatus(500)))
+
+        shouldThrow<HttpServerErrorException> {
+            service.behandleHendelse(hendelse.copy(sporing = opprinneligSporing))
+        }
+        WireMock.reset()
+        stubHentSak(sak)
+        stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(204)))
+        stubFor(post(FLYTT_BEHANDLINGER_URL).willReturn(aResponse().withStatus(204)))
+        stubFor(post(FLYTT_URL).willReturn(aResponse().withStatus(204)))
+        service.behandleHendelse(hendelse.copy(sporing = retrySporing))
+
+        verify(
+            1,
+            postRequestedFor(urlEqualTo(FLYTT_URL))
+                .withRequestBody(
+                    equalToJson(
+                        """{"saksnummer":"1234567","fraEnheter":["4833"],"tilEnhet":"4806","sporing":{"correlationId":"første-forsøk","brukerident":"Z123456","saksbehandlersNavn":"Test Saksbehandler","enhetsnummer":"4806"}}""",
+                    ),
+                ),
+        )
+        lagretSak().sporing shouldBe null
+        lagretSak().flytterFraEierfogder shouldBe emptySet()
+    }
+
+    @Test
+    fun `skal bevare sporingsdata mens flytting venter på aktivert funksjonsflagg`() {
+        val opprinneligSporing = Sporingsdata(
+            correlationId = "første-hendelse",
+            brukerident = "Z123456",
+            saksbehandlersNavn = "Test Saksbehandler",
+            enhetsnummer = "4806",
+        )
+        val senereSporing = opprinneligSporing.copy(correlationId = "senere-hendelse")
+        disableUnleashFeature(UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE)
+
+        service.behandleHendelse(hendelse.copy(sporing = opprinneligSporing))
+
+        lagretSak().sporing shouldBe opprinneligSporing
+        enableUnleashFeature(UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE)
+        service.behandleHendelse(hendelse.copy(sporing = senereSporing))
+
+        verify(
+            1,
+            postRequestedFor(urlEqualTo(FLYTT_URL))
+                .withRequestBody(
+                    equalToJson(
+                        """{"saksnummer":"1234567","fraEnheter":["4833"],"tilEnhet":"4806","sporing":{"correlationId":"første-hendelse","brukerident":"Z123456","saksbehandlersNavn":"Test Saksbehandler","enhetsnummer":"4806"}}""",
+                    ),
+                ),
+        )
     }
 
     @Nested
@@ -158,7 +225,7 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
 
         @Test
         fun `skal bare lagre eierfogd når flagget er av`() {
-            disableUnleashFeature(UnleashFeatures.FLYTT_OPPGAVER_VED_ENHETSBYTTE)
+            disableUnleashFeature(UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE)
 
             service.behandleHendelse(hendelse)
 
@@ -175,7 +242,7 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
             val enhetD = "4804"
             testDataGenerator.sakRepository.deleteAll()
             testDataGenerator.sakRepository.save(Sak(saksnummer = "1234567", eierfogd = enhetA))
-            disableUnleashFeature(UnleashFeatures.FLYTT_OPPGAVER_VED_ENHETSBYTTE)
+            disableUnleashFeature(UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE)
 
             stubHentSak(sak.copy(eierfogd = Enhetsnummer(enhetB)))
             service.behandleHendelse(hendelse)
@@ -183,7 +250,7 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
             stubHentSak(sak.copy(eierfogd = Enhetsnummer(enhetC)))
             service.behandleHendelse(hendelse)
 
-            enableUnleashFeature(UnleashFeatures.FLYTT_OPPGAVER_VED_ENHETSBYTTE)
+            enableUnleashFeature(UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE)
             stubHentSak(sak.copy(eierfogd = Enhetsnummer(enhetD)))
             service.behandleHendelse(hendelse)
 

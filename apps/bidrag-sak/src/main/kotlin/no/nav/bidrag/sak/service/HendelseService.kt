@@ -13,7 +13,7 @@ import no.nav.bidrag.sak.mapper.personidentBidragsmottaker
 import no.nav.bidrag.sak.mapper.personidentBidragspliktig
 import no.nav.bidrag.sak.mapper.toBarnISak
 import no.nav.bidrag.sak.repository.HendelseRepository
-import no.nav.bidrag.transport.dokument.Sporingsdata
+import no.nav.bidrag.transport.felles.Sporingsdata
 import no.nav.bidrag.transport.sak.OppdaterSakRequest
 import no.nav.bidrag.transport.sak.SakHendelse
 import no.nav.bidrag.transport.sak.SakKafkaHendelsestype

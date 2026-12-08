@@ -7,7 +7,7 @@ enum class UnleashFeatures(
     val featureName: String,
     defaultValue: Boolean,
 ) {
-    FLYTT_OPPGAVER_VED_ENHETSBYTTE("arbeidsflyt.flytt_oppgaver_ved_enhetsbytte", false),
+    FLYTT_SAKSDATA_VED_ENHETSBYTTE("arbeidsflyt.flytt_saksdata_ved_enhetsbytte", false),
     ;
 
     private var defaultValue = false

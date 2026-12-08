@@ -2,7 +2,10 @@ package no.nav.bidrag.behandling.service
 
 import io.micrometer.core.instrument.MeterRegistry
 import no.nav.bidrag.behandling.consumer.BidragSakConsumer
+import no.nav.bidrag.behandling.database.datamodell.Behandling
+import no.nav.bidrag.behandling.database.datamodell.Rolle
 import no.nav.bidrag.behandling.database.repository.BehandlingRepository
+import no.nav.bidrag.domene.enums.behandling.Behandlingstatus
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -32,42 +35,74 @@ class FlyttBehandlingerTransaksjon(
 ) {
     @Transactional
     fun flytt(request: FlyttBehandlingerVedEnhetsbytteRequest) {
-        val egne = behandlingRepository.finnÅpneBehandlingerForEnhetsbytte(request.saksnummer, request.fraEnheter)
-        val ffIder = behandlingRepository.finnÅpneBehandlingerMedFFRolleForSak(request.saksnummer)
-        val behandlinger = (egne + behandlingRepository.findAllById(ffIder)).distinctBy { it.id }
+        val behandlinger = låsOgLastBehandlinger(request.saksnummer)
         var antallBehandlinger = 0
         var antallRoller = 0
-        behandlinger.forEach { behandling ->
-            var endret = false
-            var behandlingEndret = false
-            if (behandling.saksnummer == request.saksnummer) {
-                if (behandling.behandlerEnhet in request.fraEnheter) {
-                    behandling.behandlerEnhet = request.tilEnhet
-                    behandlingEndret = true
-                }
-                val ff = behandling.forholdsmessigFordeling
-                if (ff?.overførtTilEnhet in request.fraEnheter) {
-                    behandling.forholdsmessigFordeling = ff?.copy(overførtTilEnhet = request.tilEnhet)
-                    behandlingEndret = true
-                }
-            }
-            if (behandlingEndret) {
-                antallBehandlinger++
-                endret = true
-            }
-            behandling.roller.forEach { rolle ->
-                val ff = rolle.forholdsmessigFordeling
-                if (!rolle.deleted && ff?.tilhørerSak == request.saksnummer && ff.behandlerenhet in request.fraEnheter) {
-                    rolle.forholdsmessigFordeling = ff.copy(behandlerenhet = request.tilEnhet)
-                    antallRoller++
-                    endret = true
-                }
-            }
-            if (endret) {
-                behandlingService.lagreBehandling(behandling, forceSave = true)
-            }
+        behandlinger.filter { !it.deleted && it.vedtakDetaljer == null }.forEach { behandling ->
+            val behandlingEndret = flyttBehandlingensEnheter(behandling, request)
+            val flyttedeRoller = behandling.roller.count { flyttFFRollensEnhet(it, request) }
+            val rollerMedFlyttedeSøknader = behandling.roller.count { flyttFFSøknader(it, request) }
+            val harEndringer = behandlingEndret || flyttedeRoller > 0 || rollerMedFlyttedeSøknader > 0
+            if (harEndringer) behandlingService.lagreBehandling(behandling, forceSave = true)
+            if (behandlingEndret) antallBehandlinger++
+            antallRoller += flyttedeRoller
         }
         meterRegistry.counter(METRIKK, "resultat", "behandling_flyttet").increment(antallBehandlinger.toDouble())
         meterRegistry.counter(METRIKK, "resultat", "ff_rolle_flyttet").increment(antallRoller.toDouble())
+    }
+
+    private fun låsOgLastBehandlinger(saksnummer: String): Iterable<Behandling> {
+        val behandlingIder =
+            behandlingRepository
+                .finnÅpneBehandlingerForEnhetsbytte(saksnummer)
+                .distinct()
+                .sorted()
+        behandlingIder.forEach { behandlingRepository.låsBehandlingForOppdatering(it) }
+        behandlingRepository.tømPersistenceContext()
+        return behandlingRepository.findAllById(behandlingIder)
+    }
+
+    private fun flyttBehandlingensEnheter(behandling: Behandling, request: FlyttBehandlingerVedEnhetsbytteRequest): Boolean {
+        if (behandling.saksnummer != request.saksnummer) return false
+        var endret = false
+        if (behandling.behandlerEnhet in request.fraEnheter) {
+            behandling.behandlerEnhet = request.tilEnhet
+            endret = true
+        }
+        val ff = behandling.forholdsmessigFordeling
+        if (ff != null && ff.overførtTilEnhet in request.fraEnheter) {
+            behandling.forholdsmessigFordeling = ff.copy(overførtTilEnhet = request.tilEnhet)
+            endret = true
+        }
+        return endret
+    }
+
+    private fun flyttFFRollensEnhet(rolle: Rolle, request: FlyttBehandlingerVedEnhetsbytteRequest): Boolean {
+        if (rolle.deleted) return false
+        val ff = rolle.forholdsmessigFordeling ?: return false
+        if (ff.tilhørerSak != request.saksnummer || ff.behandlerenhet !in request.fraEnheter) return false
+        rolle.forholdsmessigFordeling = ff.copy(behandlerenhet = request.tilEnhet)
+        return true
+    }
+
+    private fun flyttFFSøknader(rolle: Rolle, request: FlyttBehandlingerVedEnhetsbytteRequest): Boolean {
+        if (rolle.deleted) return false
+        val ff = rolle.forholdsmessigFordeling ?: return false
+        val søknader =
+            ff.søknader
+                .map { søknad ->
+                    if (
+                        søknad.saksnummer == request.saksnummer &&
+                        (søknad.status == null || søknad.status == Behandlingstatus.UNDER_BEHANDLING) &&
+                        søknad.enhet in request.fraEnheter
+                    ) {
+                        søknad.copy(enhet = request.tilEnhet)
+                    } else {
+                        søknad
+                    }
+                }.toMutableSet()
+        if (søknader == ff.søknader) return false
+        rolle.forholdsmessigFordeling = ff.copy(søknader = søknader)
+        return true
     }
 }

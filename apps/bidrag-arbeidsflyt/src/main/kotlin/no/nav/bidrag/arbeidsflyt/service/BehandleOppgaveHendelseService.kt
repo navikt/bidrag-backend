@@ -178,7 +178,7 @@ class BehandleOppgaveHendelseService(
         }
     }
     fun overførSøknadsoppgaverTilSammeSaksbehandler(oppgave: OppgaveData) {
-        if (oppgave.endretAvArbeidsflyt() || oppgave.endretVedEnhetsbytte()) return
+        if (oppgave.endretAvArbeidsflyt() || oppgave.endretAvBidragOppgave()) return
         if (!erSøknadsoppgaveSaksbehandlerEndretTilNoeAnnet(oppgave)) return
 
         oppgaveService.oppdaterSaksbehandlerPåAlleOppgaverSomTilhørerSammeBehandling(oppgave)
@@ -187,7 +187,7 @@ class BehandleOppgaveHendelseService(
         if (oppgave.endretAvArbeidsflyt()) return
         if (!erSøknadsoppgaveEnhetEndretTilNoeAnnet(oppgave)) return
 
-        if (!oppgave.endretVedEnhetsbytte()) oppgaveService.oppdaterAlleOppgaverSomTilhørerSammeBehandling(oppgave)
+        if (!oppgave.endretAvBidragOppgave()) oppgaveService.oppdaterAlleOppgaverSomTilhørerSammeBehandling(oppgave)
         behandlingService.oppdaterBehandlingEnhet(oppgave)
     }
     fun erSøknadsoppgaveSaksbehandlerEndretTilNoeAnnet(oppgave: OppgaveData): Boolean {

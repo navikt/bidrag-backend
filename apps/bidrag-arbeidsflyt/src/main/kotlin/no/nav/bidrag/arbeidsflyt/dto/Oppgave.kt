@@ -12,7 +12,7 @@ import no.nav.bidrag.arbeidsflyt.utils.lagSaksbehandlerInfoMedEnhet
 import no.nav.bidrag.commons.service.organisasjon.EnhetProvider
 import no.nav.bidrag.commons.util.VirkedagerProvider
 import no.nav.bidrag.transport.dokument.JournalpostHendelse
-import no.nav.bidrag.transport.dokument.Sporingsdata
+import no.nav.bidrag.transport.felles.Sporingsdata
 import org.springframework.util.LinkedMultiValueMap
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -173,7 +173,7 @@ data class OppgaveData(
 
     fun endretAvArbeidsflyt(): Boolean = endretAv?.startsWith("bidrag-arbeidsflyt") == true
 
-    fun endretVedEnhetsbytte(): Boolean = endretAv?.startsWith("bidrag-oppgave") == true
+    fun endretAvBidragOppgave(): Boolean = endretAv?.startsWith("bidrag-oppgave") == true
 
     fun erTemaBIDEllerFAR(): Boolean = tema == "BID" || tema == "FAR"
 
