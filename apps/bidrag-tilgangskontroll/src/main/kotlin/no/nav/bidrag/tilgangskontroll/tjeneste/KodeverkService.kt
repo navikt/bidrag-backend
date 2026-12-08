@@ -72,6 +72,6 @@ class KodeverkService {
     fun hentAdgruppe(behandlingstema: Behandlingstema): String = behandlingstemaMap[behandlingstema.name]?.adgruppe
         ?: error("Finner ikke AD-gruppe for behandlingstema: ${behandlingstema.name}")
 
-    fun hentAdgruppe(informasjonstilgang: Informasjonstilgang): String = informasjonstilgangerMap[informasjonstilgang.name]?.adgruppe
-        ?: error("Finner ikke AD-gruppe for informasjonstilgang: ${informasjonstilgang.name}")
+    fun hentAdgrupper(informasjonstilgang: Informasjonstilgang): List<String> = informasjonstilgangerMap[informasjonstilgang.name]?.adgruppe
+        ?: error("Finner ikke AD-grupper for informasjonstilgang: ${informasjonstilgang.name}")
 }

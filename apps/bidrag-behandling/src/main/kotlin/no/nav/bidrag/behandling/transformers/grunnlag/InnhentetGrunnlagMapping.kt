@@ -6,6 +6,7 @@ import no.nav.bidrag.behandling.database.datamodell.Behandling
 import no.nav.bidrag.behandling.database.datamodell.Grunnlag
 import no.nav.bidrag.behandling.database.datamodell.Inntekt
 import no.nav.bidrag.behandling.database.datamodell.Rolle
+import no.nav.bidrag.behandling.database.datamodell.hentAlleAktiv
 import no.nav.bidrag.behandling.database.datamodell.hentAlleIkkeAktiv
 import no.nav.bidrag.behandling.database.datamodell.hentSisteAktiv
 import no.nav.bidrag.behandling.database.datamodell.konvertereData
@@ -284,8 +285,13 @@ fun Behandling.opprettInnhentetHusstandsmedlemGrunnlagHvisMangler(
                 ).tilGrunnlagsobjekt(
                     LocalDateTime.now().withSecond(0).withNano(0),
                     personobjektInnhentesForRolle.referanse,
-                    personobjekter.hentPersonNyesteIdent(it.ident)?.referanse
-                        ?: søknadsbarn.find { r -> r.erSammeRolle(it.ident!!, null) }!!.tilGrunnlagsreferanse(),
+                    if (it.ident.isNullOrEmpty()) {
+                        // Husstandsmedlem uten ident er lagt inn manuelt. Oppslag på ident ville gitt første person uten ident
+                        it.tilGrunnlagsreferanse()
+                    } else {
+                        personobjekter.hentPersonNyesteIdent(it.ident)?.referanse
+                            ?: søknadsbarn.find { r -> r.erSammeRolle(it.ident!!, null) }!!.tilGrunnlagsreferanse()
+                    },
                 )
             }
 
@@ -518,10 +524,17 @@ fun Set<Grunnlag>.hentGrunnlagsreferanserForInntekt(
     stønadstype: Stønadstype? = null,
     inntekt: Inntekt,
     sjekkAktive: Boolean = true,
+    sjekkAlleAktive: Boolean = false,
 ): List<Grunnlagsreferanse> {
     if (inntekt.kilde == Kilde.MANUELL) return emptyList()
     val periode = ÅrMånedsperiode(inntekt.opprinneligFom!!, inntekt.opprinneligTom)
-    val grunnlag = if (sjekkAktive) hentSisteAktiv() else hentAlleIkkeAktiv()
+    val grunnlag = if (sjekkAktive && !sjekkAlleAktive) {
+        hentSisteAktiv()
+    } else if (sjekkAlleAktive) {
+        hentAlleAktiv()
+    } else {
+        hentAlleIkkeAktiv()
+    }
     val inntekterGjelderGrunnlag =
         grunnlag.filter {
             it.type == inntekt.type.tilGrunnlagsdataType() &&
@@ -542,6 +555,7 @@ fun Set<Grunnlag>.hentGrunnlagsreferanserForInntekt(
                 inntekt.type == it.inntektRapportering &&
                 (inntekt.gjelderBarnIdent.isNullOrEmpty() || inntekt.gjelderBarnIdent == it.gjelderBarnPersonId.trimToNull())
         }
+
     val behandling = firstOrNull()?.behandling
     return if (UnleashFeatures.GRUNNLAGSINNHENTING_FUNKSJONELL_FEIL_TEKNISK.isEnabled && inntekterGjelderGrunnlag.isNotEmpty()) {
         opprettGrunnlagsreferanserForInntekt2(inntekt, inntekterGjelderGrunnlag.first().rolle.tilGrunnlagsreferanse())
@@ -553,7 +567,8 @@ fun Set<Grunnlag>.hentGrunnlagsreferanserForInntekt(
                         gjelderIdent,
                         stønadstype,
                         inntekt,
-                        false,
+                        !sjekkAlleAktive,
+                        !sjekkAlleAktive,
                     )
                 } else if (UnleashFeatures.GRUNNLAGSINNHENTING_FUNKSJONELL_FEIL_TEKNISK.isEnabled) {
                     emptyList()

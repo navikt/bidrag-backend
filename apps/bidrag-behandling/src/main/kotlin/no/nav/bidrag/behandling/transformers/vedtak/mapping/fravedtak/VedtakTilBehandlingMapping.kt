@@ -88,6 +88,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjektListe
 import no.nav.bidrag.transport.behandling.felles.grunnlag.personIdent
 import no.nav.bidrag.transport.behandling.felles.grunnlag.personObjekt
 import no.nav.bidrag.transport.behandling.felles.grunnlag.stønadstype
+import no.nav.bidrag.transport.behandling.felles.grunnlag.særbidragRimeligÅInnvilge
 import no.nav.bidrag.transport.behandling.felles.grunnlag.særbidragskategori
 import no.nav.bidrag.transport.behandling.felles.grunnlag.utgiftDirekteBetalt
 import no.nav.bidrag.transport.behandling.felles.grunnlag.utgiftMaksGodkjentBeløp
@@ -487,10 +488,12 @@ class VedtakTilBehandlingMapping(
         // For vedtak som ble fattet i Bisys så ble beløp i engangsbeløp satt til å være beregning minus beløpDirekteBetaltAvBp
         // I ny løsning så settes beløp til å være resultat fra beregningen og det som er direkte betalt blir satt til betaltBeløp i engangsbeløp objektet
         // Dette blir trukket fra resultat i bidrag-regnskap før det innkreves. Dette er en justering for å få riktig resultat i visningen
-        val beløpResultat = if (behandling.utgift != null && behandling.utgift!!.beløpDirekteBetaltAvBp > BigDecimal.ZERO && engangsbeløp.betaltBeløp == null) {
-            (engangsbeløp.beløp ?: BigDecimal.ZERO) + behandling.utgift!!.beløpDirekteBetaltAvBp
+        val beløp = engangsbeløp.beløp
+        val direkteBetalt = behandling.utgift?.beløpDirekteBetaltAvBp ?: BigDecimal.ZERO
+        val beløpResultat = if (beløp != null && direkteBetalt > BigDecimal.ZERO && engangsbeløp.betaltBeløp == null) {
+            beløp + direkteBetalt
         } else {
-            engangsbeløp.beløp
+            beløp
         }
         grunnlagListe.byggResultatSærbidragsberegning(
             behandling.virkningstidspunkt!!,
@@ -524,6 +527,8 @@ class VedtakTilBehandlingMapping(
                 maksGodkjentBeløpTaMed = utgiftMaksGodkjentBeløp != null,
                 maksGodkjentBeløp = utgiftMaksGodkjentBeløp?.beløp,
                 maksGodkjentBeløpBegrunnelse = utgiftMaksGodkjentBeløp?.begrunnelse,
+                rimeligÅInnvilge = særbidragRimeligÅInnvilge?.rimeligÅInnvilge ?: false,
+                rimeligÅInnvilgeBegrunnelse = særbidragRimeligÅInnvilge?.begrunnelse,
             )
         utgift.utgiftsposter =
             utgiftsposter
