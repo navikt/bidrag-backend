@@ -19,11 +19,17 @@ import no.nav.bidrag.arbeidsflyt.dto.METADATA_NØKKEL_BEHANDLING_ID
 import no.nav.bidrag.arbeidsflyt.dto.METADATA_NØKKEL_SØKNAD_ID
 import no.nav.bidrag.arbeidsflyt.dto.OppgaveData
 import no.nav.bidrag.arbeidsflyt.dto.OppgaveStatus
+import no.nav.bidrag.arbeidsflyt.hendelse.dto.OppgaveKafkaHendelse
 import no.nav.bidrag.arbeidsflyt.persistence.entity.Behandling
+import no.nav.bidrag.arbeidsflyt.persistence.entity.BehandlingOppgave
+import no.nav.bidrag.arbeidsflyt.persistence.entity.BehandlingOppgaveDetaljer
 import no.nav.bidrag.arbeidsflyt.persistence.repository.BehandlingRepository
 import no.nav.bidrag.arbeidsflyt.service.BehandleBehandlingHendelseService
+import no.nav.bidrag.arbeidsflyt.service.BehandleOppgaveHendelseService
+import no.nav.bidrag.arbeidsflyt.utils.createOppgave
 import no.nav.bidrag.arbeidsflyt.utils.enableUnleashFeature
 import no.nav.bidrag.arbeidsflyt.utils.opprettSakForBehandling
+import no.nav.bidrag.arbeidsflyt.utils.toHendelse
 import no.nav.bidrag.domene.enums.behandling.Behandlingstatus
 import no.nav.bidrag.domene.enums.behandling.Behandlingstema
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
@@ -60,6 +66,9 @@ import java.time.LocalDateTime
 internal class BehandlingHendelseFFOverforingTest : AbstractBehandleHendelseTest() {
     @Autowired
     lateinit var behandleHendelseService: BehandleBehandlingHendelseService
+
+    @Autowired
+    lateinit var behandleOppgaveHendelseService: BehandleOppgaveHendelseService
 
     @Autowired
     lateinit var behandlingRepository: BehandlingRepository
@@ -426,6 +435,61 @@ internal class BehandlingHendelseFFOverforingTest : AbstractBehandleHendelseTest
 
         verifyOppgaveNotEndret()
         hentBehandling(behandlingsid).oppgaverOverførtEtterFFOpprettet.shouldNotBeNull()
+    }
+
+    @Test
+    fun `skal oppdatere hovedbehandlingen og den flyttede oppgaven ved enhetsbytte på hovedsaken`() {
+        val behandlingsid = 555569L
+        val oppgave = klargjørOppgaveFlyttetVedEnhetsbytte(behandlingsid, SAKSNUMMER, "654321")
+
+        behandleOppgaveHendelseService.behandleOppgaveHendelse(oppgave.toHendelse(OppgaveKafkaHendelse.Hendelse.Hendelsestype.OPPGAVE_ENDRET))
+
+        verifyOppgaveNotEndret()
+        val behandling = hentBehandling(behandlingsid)
+        behandling.enhet shouldBe ANNEN_ENHET
+        behandling.oppgave!!.oppgaver.associate { it.oppgaveId to it.enhet } shouldBe
+            mapOf(OPPGAVE_ID to ANNEN_ENHET, OPPGAVE_ID + 1 to ENHET_SOM_OPPRETTET_FF)
+    }
+
+    @Test
+    fun `skal ikke endre enheten på hovedbehandlingen eller søskenoppgaven når en annen sak flyttes`() {
+        val behandlingsid = 555570L
+        val oppgave = klargjørOppgaveFlyttetVedEnhetsbytte(behandlingsid, "654321", SAKSNUMMER)
+
+        behandleOppgaveHendelseService.behandleOppgaveHendelse(oppgave.toHendelse(OppgaveKafkaHendelse.Hendelse.Hendelsestype.OPPGAVE_ENDRET))
+
+        verifyOppgaveNotEndret()
+        val behandling = hentBehandling(behandlingsid)
+        behandling.enhet shouldBe ENHET_SOM_OPPRETTET_FF
+        behandling.oppgave!!.oppgaver.associate { it.oppgaveId to it.enhet } shouldBe
+            mapOf(OPPGAVE_ID to ANNEN_ENHET, OPPGAVE_ID + 1 to ENHET_SOM_OPPRETTET_FF)
+    }
+
+    private fun klargjørOppgaveFlyttetVedEnhetsbytte(behandlingsid: Long, flyttetSak: String, urørtSak: String): OppgaveData {
+        behandlingRepository.save(
+            Behandling(
+                behandlingsid = behandlingsid,
+                søknadsid = 123,
+                oppgave = BehandlingOppgave(
+                    oppgaver = setOf(
+                        BehandlingOppgaveDetaljer(flyttetSak, OPPGAVE_ID, ENHET_SOM_OPPRETTET_FF, 123),
+                        BehandlingOppgaveDetaljer(urørtSak, OPPGAVE_ID + 1, ENHET_SOM_OPPRETTET_FF, 456),
+                    ),
+                ),
+                status = BehandlingStatusType.UNDER_BEHANDLING,
+                mottattDato = LocalDate.parse("2020-06-01"),
+                enhet = ENHET_SOM_OPPRETTET_FF,
+            ),
+        )
+        testDataGenerator.opprettOppgave(
+            createOppgave(OPPGAVE_ID, journalpostId = "", oppgaveType = "BEH_SAK")
+                .copy(søknadsoppgave = true, tildeltEnhetsnr = ENHET_SOM_OPPRETTET_FF),
+        )
+        stubHentBehandlingDetaljer(behandlingsid)
+        val oppgave = søknadsoppgave(OPPGAVE_ID, behandlingsid, tilordnetRessurs = null, tildeltEnhetsnr = ANNEN_ENHET)
+            .copy(saksreferanse = flyttetSak, oppgavetype = "BEH_SAK", endretAv = "bidrag-oppgave")
+        stubHentOppgave(oppgave.id, oppgave)
+        return oppgave
     }
 
     @Test

@@ -187,8 +187,12 @@ class BehandleOppgaveHendelseService(
         if (oppgave.endretAvArbeidsflyt()) return
         if (!erSøknadsoppgaveEnhetEndretTilNoeAnnet(oppgave)) return
 
-        if (!oppgave.endretAvBidragOppgave()) oppgaveService.oppdaterAlleOppgaverSomTilhørerSammeBehandling(oppgave)
-        behandlingService.oppdaterBehandlingEnhet(oppgave)
+        if (oppgave.endretAvBidragOppgave()) {
+            behandlingService.oppdaterEnhetEtterEnhetsbytte(oppgave)
+        } else {
+            oppgaveService.oppdaterAlleOppgaverSomTilhørerSammeBehandling(oppgave)
+            behandlingService.oppdaterBehandlingEnhet(oppgave)
+        }
     }
     fun erSøknadsoppgaveSaksbehandlerEndretTilNoeAnnet(oppgave: OppgaveData): Boolean {
         if (!oppgave.erSøknadsoppgave) {

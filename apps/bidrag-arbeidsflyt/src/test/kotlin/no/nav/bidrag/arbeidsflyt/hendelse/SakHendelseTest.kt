@@ -116,6 +116,42 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
     }
 
     @Test
+    fun `skal fortsatt flytte uten sporing når første forsøk manglet sporing`() {
+        val sporing = Sporingsdata(correlationId = "senere-hendelse", brukerident = "Z123456", enhetsnummer = "4806")
+        stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(500)))
+        shouldThrow<HttpServerErrorException> { service.behandleHendelse(hendelse) }
+        stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(204)))
+
+        service.behandleHendelse(hendelse.copy(sporing = sporing))
+
+        verify(
+            1,
+            postRequestedFor(urlEqualTo(FLYTT_URL))
+                .withRequestBody(equalToJson("""{"saksnummer":"1234567","fraEnheter":["4833"],"tilEnhet":"4806","sporing":null}""")),
+        )
+    }
+
+    @Test
+    fun `skal bruke den nye hendelsens sporing når en avbrutt flytting får ny målenhet`() {
+        val førsteSporing = Sporingsdata(correlationId = "første-hendelse", brukerident = "Z123456", enhetsnummer = "4806")
+        val nySporing = førsteSporing.copy(correlationId = "ny-hendelse", brukerident = "Z654321", enhetsnummer = "4802")
+        stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(500)))
+        shouldThrow<HttpServerErrorException> { service.behandleHendelse(hendelse.copy(sporing = førsteSporing)) }
+        stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(204)))
+        stubHentSak(sak.copy(eierfogd = Enhetsnummer("4802")))
+
+        service.behandleHendelse(hendelse.copy(sporing = nySporing))
+
+        verify(
+            1,
+            postRequestedFor(urlEqualTo(FLYTT_URL))
+                .withRequestBody(matchingJsonPath("$.tilEnhet", equalTo("4802")))
+                .withRequestBody(matchingJsonPath("$.sporing.correlationId", equalTo("ny-hendelse")))
+                .withRequestBody(matchingJsonPath("$.sporing.brukerident", equalTo("Z654321"))),
+        )
+    }
+
+    @Test
     fun `skal bevare sporingsdata mens flytting venter på aktivert funksjonsflagg`() {
         val opprinneligSporing = Sporingsdata(
             correlationId = "første-hendelse",
@@ -141,6 +177,20 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
                     ),
                 ),
         )
+    }
+
+    @Test
+    fun `skal erstatte sporing når målenheten endres mens flytting er av`() {
+        val førsteSporing = Sporingsdata(correlationId = "første-hendelse", brukerident = "Z123456", enhetsnummer = "4806")
+        disableUnleashFeature(UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE)
+        service.behandleHendelse(hendelse.copy(sporing = førsteSporing))
+        stubHentSak(sak.copy(eierfogd = Enhetsnummer("4802")))
+
+        service.behandleHendelse(hendelse)
+
+        lagretSak().eierfogd shouldBe "4802"
+        lagretSak().flytterFraEierfogder shouldBe setOf("4833", "4806")
+        lagretSak().sporing shouldBe null
     }
 
     @Nested

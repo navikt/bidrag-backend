@@ -46,7 +46,7 @@ class BehandleSakHendelseService(
             ?: sakRepository.save(Sak(saksnummer = saksnummer, eierfogd = forrigeEierfogdFraHistorikk(saksnummer) ?: eierfogd))
         val flytterFraEierfogder = lagretSak.flytterFraEierfogder + lagretSak.eierfogd - eierfogd
         if (flytterFraEierfogder.isEmpty()) return
-        val sporingForFlytting = lagretSak.sporing ?: sporing
+        val sporingForFlytting = if (lagretSak.eierfogd == eierfogd) lagretSak.sporing else sporing
         val sak = lagre(
             lagretSak.copy(
                 eierfogd = eierfogd,
@@ -90,7 +90,7 @@ class BehandleSakHendelseService(
 
             lagretSak.eierfogd != eierfogd -> {
                 val nyeFraEnheter = lagretSak.flytterFraEierfogder + lagretSak.eierfogd
-                lagre(lagretSak.copy(eierfogd = eierfogd, flytterFraEierfogder = nyeFraEnheter, sporing = lagretSak.sporing ?: sporing))
+                lagre(lagretSak.copy(eierfogd = eierfogd, flytterFraEierfogder = nyeFraEnheter, sporing = sporing))
             }
         }
     }
