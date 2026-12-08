@@ -297,12 +297,12 @@ class TilgangskontrollService(
         val brukerAdgrupper: List<String> = hentAdgrupper()
 
         return Brukertilganger(
-            bisysTilgang = brukerAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.BISYS)),
-            utlandTilgang = brukerAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.UTLAND)),
-            leseSakTilgang = brukerAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.LESE)),
-            behandleSakTilgang = brukerAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.BEHANDLE)),
+            bisysTilgang = harInformasjonstilgang(brukerAdgrupper, Informasjonstilgang.BISYS),
+            utlandTilgang = harInformasjonstilgang(brukerAdgrupper, Informasjonstilgang.UTLAND),
+            leseSakTilgang = harInformasjonstilgang(brukerAdgrupper, Informasjonstilgang.LESE),
+            behandleSakTilgang = harInformasjonstilgang(brukerAdgrupper, Informasjonstilgang.BEHANDLE),
             foreldreskapTilgang = brukerAdgrupper.contains(kodeverkService.hentAdgruppe(Behandlingstema.FARSSKAP)),
-            administrasjonTilgang = brukerAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.ADMINISTRASJON)),
+            administrasjonTilgang = harInformasjonstilgang(brukerAdgrupper, Informasjonstilgang.ADMINISTRASJON),
             behandlingstemaer = hentAlleBehandlingstemaerTilBruker(brukerAdgrupper),
         )
     }
@@ -316,7 +316,7 @@ class TilgangskontrollService(
 
     fun sjekkLesetilgangTilBehandlingstema(behandlingstema: List<Behandlingstema>): TilgangskontrollResponse {
         val brukersAdgrupper: List<String> = hentAdgrupper()
-        val harTilgangTilBisys = brukersAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.BISYS))
+        val harTilgangTilBisys = harInformasjonstilgang(brukersAdgrupper, Informasjonstilgang.BISYS)
         if (!harTilgangTilBisys) {
             return TilgangskontrollResponse(
                 harTilgang = false,
@@ -331,7 +331,7 @@ class TilgangskontrollService(
             )
         }
 
-        val harLeseTilgang = brukersAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.LESE))
+        val harLeseTilgang = harInformasjonstilgang(brukersAdgrupper, Informasjonstilgang.LESE)
         if (!harLeseTilgang) {
             return TilgangskontrollResponse(
                 harTilgang = false,
@@ -372,7 +372,7 @@ class TilgangskontrollService(
     fun sjekkSkrivetilgangTilBehandlingstema(behandlingstema: List<Behandlingstema>): TilgangskontrollResponse {
         val brukersAdgrupper: List<String> = hentAdgrupper()
 
-        val harTilgangTilBisys = brukersAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.BISYS))
+        val harTilgangTilBisys = harInformasjonstilgang(brukersAdgrupper, Informasjonstilgang.BISYS)
         if (!harTilgangTilBisys) {
             return TilgangskontrollResponse(
                 harTilgang = false,
@@ -387,7 +387,7 @@ class TilgangskontrollService(
             )
         }
 
-        val harBehandlingstilgang = brukersAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.BEHANDLE))
+        val harBehandlingstilgang = harInformasjonstilgang(brukersAdgrupper, Informasjonstilgang.BEHANDLE)
         if (!harBehandlingstilgang) {
             return TilgangskontrollResponse(
                 harTilgang = false,
@@ -433,6 +433,14 @@ class TilgangskontrollService(
                 brukerAdgrupper.contains(adgruppe)
             }
         return behhandlingstemaer
+    }
+
+    private fun harInformasjonstilgang(
+        brukerAdgrupper: List<String>,
+        informasjonstilgang: Informasjonstilgang,
+    ): Boolean {
+        val gyldigeAdgrupper = kodeverkService.hentAdgrupper(informasjonstilgang)
+        return brukerAdgrupper.any { it in gyldigeAdgrupper }
     }
 
     private fun hentAlleAdgrupperForBruker(brukerGrupper: BrukerGrupperResponse?): List<String> {

@@ -16,8 +16,8 @@
     <description>Oppgave-tjeneste for team Bidrag</description>
 
     <properties>
-        <springdoc-openapi-ui.version>3.1.1</springdoc-openapi-ui.version>
-        <kotlin-logging-jvm.version>8.0.4</kotlin-logging-jvm.version>
+        <springdoc-openapi-ui.version>3.2.1</springdoc-openapi-ui.version>
+        <kotlin-logging-jvm.version>8.0.7</kotlin-logging-jvm.version>
     </properties>
 
     <dependencies>

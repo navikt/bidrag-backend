@@ -1462,6 +1462,33 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
 
     // DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG
 
+    private fun ValutakursGrunnlag.harKursTilNok(valutakode: Valutakode): Boolean = valutakursListe.any { it.valutakode1 == valutakode && it.valutakode2 == Valutakode.NOK }
+
+    private fun ÅrMånedsperiode.overlapperEksklusivTil(annen: ÅrMånedsperiode): Boolean = fom < annen.tilEllerMax() && annen.fom < tilEllerMax()
+
+    private fun hentValutakursperioder(
+        valutakursGrunnlagListe: List<GrunnlagDto>,
+        bidragsperioder: List<Pair<ÅrMånedsperiode, Valutakode>>,
+    ): Sequence<ÅrMånedsperiode> {
+        val utenlandskeBidrag = bidragsperioder.filter { (_, valutakode) -> valutakode != Valutakode.NOK }
+        if (utenlandskeBidrag.isEmpty()) return emptySequence()
+
+        return valutakursGrunnlagListe
+            .filtrerOgKonverterBasertPåEgenReferanse<ValutakursGrunnlag>(Grunnlagstype.VALUTAKURS_GRUNNLAG)
+            .asSequence()
+            .mapNotNull { kurs ->
+                val kursperiode = requireNotNull(kurs.innhold.periode) {
+                    "Valutakursgrunnlaget må ha en periode ved beregning"
+                }
+                kursperiode.takeIf {
+                    utenlandskeBidrag.any { (bidragperiode, valutakode) ->
+                        // TODO: Skal endre til overlapper når overlapper er fikset i https://github.com/navikt/bidrag-backend/pull/583
+                        kurs.innhold.harKursTilNok(valutakode) && kursperiode.overlapperEksklusivTil(bidragperiode)
+                    }
+                }
+            }
+    }
+
     // Lager en liste over alle bruddperioder basert på grunnlag som skal brukes i beregningen
     private fun lagBruddPeriodeListeBidragTilFordelingLøpendeBidrag(
         grunnlagListe: BidragTilFordelingLøpendeBidragPeriodeGrunnlag,
@@ -1472,17 +1499,11 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             .plus(grunnlagListe.løpendeBidragPeriodeGrunnlagListe.asSequence().map { it.løpendeBidragPeriode.periode })
             .plus(grunnlagListe.samværsfradragDelberegningPeriodeGrunnlagListe.asSequence().map { it.samværsfradragPeriode.periode })
             .plus(
-                valutakursGrunnlagListe.filtrerOgKonverterBasertPåEgenReferanse<ValutakursGrunnlag>(Grunnlagstype.VALUTAKURS_GRUNNLAG)
-                    .filter { kurs ->
-                        val kursperiode = requireNotNull(kurs.innhold.periode) { "Valutakursgrunnlaget må ha en periode ved beregning" }
-                        grunnlagListe.løpendeBidragPeriodeGrunnlagListe.any { bidrag ->
-                            val løpende = bidrag.løpendeBidragPeriode
-                            løpende.valutakode != Valutakode.NOK &&
-                                kursperiode.fom < løpende.periode.tilEllerMax() && løpende.periode.fom < kursperiode.tilEllerMax() &&
-                                kurs.innhold.valutakursListe.any { it.valutakode1 == løpende.valutakode && it.valutakode2 == Valutakode.NOK }
-                        }
-                    }
-                    .map { requireNotNull(it.innhold.periode) { "Valutakursgrunnlaget må ha en periode ved beregning" } },
+                hentValutakursperioder(
+                    valutakursGrunnlagListe,
+                    grunnlagListe.løpendeBidragPeriodeGrunnlagListe
+                        .map { it.løpendeBidragPeriode.periode to it.løpendeBidragPeriode.valutakode },
+                ),
             )
 
         val løpendeBidragPerioder = grunnlagListe.løpendeBidragPeriodeGrunnlagListe
@@ -1571,17 +1592,11 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             .plus(grunnlagListe.indeksreguleringPrivatAvtalePeriodeGrunnlagListe.asSequence().map { it.privatAvtalePeriode.periode })
             .plus(grunnlagListe.samværsfradragDelberegningPeriodeGrunnlagListe.asSequence().map { it.samværsfradragPeriode.periode })
             .plus(
-                valutakursGrunnlagListe.filtrerOgKonverterBasertPåEgenReferanse<ValutakursGrunnlag>(Grunnlagstype.VALUTAKURS_GRUNNLAG)
-                    .filter { kurs ->
-                        val kursperiode = requireNotNull(kurs.innhold.periode) { "Valutakursgrunnlaget må ha en periode ved beregning" }
-                        grunnlagListe.indeksreguleringPrivatAvtalePeriodeGrunnlagListe.any { avtale ->
-                            val privat = avtale.privatAvtalePeriode
-                            privat.valutakode != Valutakode.NOK &&
-                                kursperiode.fom < privat.periode.tilEllerMax() && privat.periode.fom < kursperiode.tilEllerMax() &&
-                                kurs.innhold.valutakursListe.any { it.valutakode1 == privat.valutakode && it.valutakode2 == Valutakode.NOK }
-                        }
-                    }
-                    .map { requireNotNull(it.innhold.periode) { "Valutakursgrunnlaget må ha en periode ved beregning" } },
+                hentValutakursperioder(
+                    valutakursGrunnlagListe,
+                    grunnlagListe.indeksreguleringPrivatAvtalePeriodeGrunnlagListe
+                        .map { it.privatAvtalePeriode.periode to it.privatAvtalePeriode.valutakode },
+                ),
             )
 
         return lagBruddPeriodeListe(periodeListe, beregningsperiode)

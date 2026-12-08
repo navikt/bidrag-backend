@@ -35,7 +35,7 @@ class ResultatkodeTest {
     fun `Skal hente avslagskoder`() {
         val resultatkoder = Resultatkode.alleMedType(Resultatkode.ResultatkodeType.AVSLAG)
 
-        resultatkoder.shouldHaveSize(39)
+        resultatkoder.shouldHaveSize(40)
     }
 
     @Test
