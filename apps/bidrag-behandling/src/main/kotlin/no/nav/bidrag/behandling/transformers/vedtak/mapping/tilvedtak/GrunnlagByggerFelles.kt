@@ -59,6 +59,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.NotatGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.Person
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningGebyr
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SøknadGrunnlag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.VarsletHjemmelGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.VirkningstidspunktGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.hentPerson
 import no.nav.bidrag.transport.behandling.felles.grunnlag.opprettInnhentetHusstandsmedlemGrunnlagsreferanse
@@ -195,7 +196,7 @@ fun Behandling.byggGrunnlagSøknad(søknadsbarn: List<Rolle> = this.søknadsbarn
                         søktFraDato = søknad.søknadFomDato ?: søktFomDato,
                         søktAv = søknad.søktAvType,
                         behandlerenhet = søknad.enhet,
-                        begrensetRevurdering = søknad.behandlingstype?.erBegrensetRevurdering() == true,
+                        begrensetRevurdering = søknad.behandlingstype?.erTattOppEtterForskotteringsloven() == true,
                         innkrevingsgrunnlag = erInnkreving,
                         saksnummer = søknad.saksnummer ?: it.saksnummer,
                         egetTiltak =
@@ -233,7 +234,7 @@ fun Behandling.byggGrunnlagSøknad(søknadsbarn: List<Rolle> = this.søknadsbarn
                     behandlerenhet = behandlerEnhet,
                     søktFraDato = søktFomDato,
                     søktAv = soknadFra,
-                    begrensetRevurdering = søknadstype?.erBegrensetRevurdering() == true,
+                    begrensetRevurdering = søknadstype?.erTattOppEtterForskotteringsloven() == true,
                     innkrevingsgrunnlag = erInnkreving,
                     saksnummer = saksnummer,
                     egetTiltak =
@@ -336,6 +337,23 @@ fun byggGrunnlagVirkningstidspunktResultatvedtak(
         ),
     ),
 )
+
+// Ett grunnlag per hjemmel saksbehandler har varslet partene om, per søknadsbarn
+fun Behandling.byggGrunnlagVarsletHjemmel(
+    søknadsbarn: List<Rolle> = this.søknadsbarn,
+    grunnlagFraBeregning: List<GrunnlagDto> = emptyList(),
+): Set<GrunnlagDto> = søknadsbarn
+    .flatMap { sb ->
+        val søknadsbarnGrunnlag = grunnlagFraBeregning.hentPerson(sb.ident) ?: sb.tilGrunnlagPerson()
+        sb.varsletHjemmelListe.map {
+            GrunnlagDto(
+                referanse = "${Grunnlagstype.VARSLET_HJEMMEL}_${it.hjemmel}_${søknadsbarnGrunnlag.referanse}",
+                type = Grunnlagstype.VARSLET_HJEMMEL,
+                gjelderBarnReferanse = søknadsbarnGrunnlag.referanse,
+                innhold = POJONode(VarsletHjemmelGrunnlag(hjemmel = it.hjemmel, gjelderFra = it.gjelderFra)),
+            )
+        }
+    }.toSet()
 
 fun Behandling.byggGrunnlagVirkningsttidspunkt(
     søknadsbarn: List<Rolle> = this.søknadsbarn,

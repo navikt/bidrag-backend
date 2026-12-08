@@ -165,6 +165,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.hentPerson
 import no.nav.bidrag.transport.behandling.felles.grunnlag.hentPersonMedReferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
 import no.nav.bidrag.transport.behandling.felles.grunnlag.personIdent
+import no.nav.bidrag.transport.behandling.felles.grunnlag.resultatSluttberegning
 import no.nav.bidrag.transport.behandling.felles.grunnlag.personObjekt
 import no.nav.bidrag.transport.behandling.felles.grunnlag.sluttberegningPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.tilGrunnlagstype
@@ -1067,7 +1068,10 @@ private fun List<GrunnlagDto>.byggPeriodeBeregningDto(
         faktiskBidrag = resultat ?: BigDecimal.ZERO,
         erOpphør = resultat == null,
         resultatKode =
-        if (erResultatEndringUnderGrense) {
+        if (resultatSluttberegning(grunnlagsreferanseListe) == Resultatkode.UENDRET_BIDRAG) {
+            // Går foran INGEN_ENDRING_UNDER_GRENSE, fordi et uendret beløp alltid er under grensen for endring
+            Resultatkode.UENDRET_BIDRAG
+        } else if (erResultatEndringUnderGrense) {
             Resultatkode.INGEN_ENDRING_UNDER_GRENSE
         } else if (resultatkode == Resultatkode.INGEN_ENDRING_UNDER_GRENSE) {
             Resultatkode.BEREGNET_BIDRAG

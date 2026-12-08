@@ -590,7 +590,7 @@ class GrunnlagService(
         if (behandling.stonadstype == Stønadstype.BIDRAG18AAR) {
             feilrapporteringer.putAll(hentOgLagreBeløpshistorikk(Stønadstype.BIDRAG18AAR, behandling, true))
         }
-        if (behandling.søknadstype == Behandlingstype.BEGRENSET_REVURDERING) {
+        if (behandling.søknadstype in søknadstyperSomKreverBeløpshistorikkForskudd) {
             feilrapporteringer.putAll(hentOgLagreBeløpshistorikk(Stønadstype.FORSKUDD, behandling, true))
         }
         return feilrapporteringer
@@ -729,7 +729,7 @@ class GrunnlagService(
         if (skalHenteBeløpshistorikk18År) {
             feilrapporteringer.putAll(hentOgLagreBeløpshistorikk(Stønadstype.BIDRAG18AAR, behandling, false))
         }
-        if (behandling.søknadstype == Behandlingstype.BEGRENSET_REVURDERING) {
+        if (behandling.søknadstype in søknadstyperSomKreverBeløpshistorikkForskudd) {
             feilrapporteringer.putAll(hentOgLagreBeløpshistorikk(Stønadstype.FORSKUDD, behandling, false))
         }
         return feilrapporteringer

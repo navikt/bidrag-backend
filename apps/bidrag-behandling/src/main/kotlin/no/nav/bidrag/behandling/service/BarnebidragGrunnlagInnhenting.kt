@@ -30,7 +30,8 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.collections.contains
 
-val søknadstyperSomKreverBeløpshistorikkForskudd = setOf(Behandlingstype.BEGRENSET_REVURDERING)
+// Forskuddet avgjør hvilke perioder som kan endres, og hvor høyt bidraget kan settes, når bidraget er tatt opp etter forskotteringsloven § 3
+val søknadstyperSomKreverBeløpshistorikkForskudd = Behandlingstype.entries.filter { it.erTattOppEtterForskotteringsloven() }.toSet()
 val søknadstyperSomKreverBeløpshistorikkBidrag = setOf(Behandlingstype.BEGRENSET_REVURDERING)
 val stønadstyperSomKreverBeløpshistorikkBidrag = setOf(Stønadstype.BIDRAG, Stønadstype.BIDRAG18AAR)
 

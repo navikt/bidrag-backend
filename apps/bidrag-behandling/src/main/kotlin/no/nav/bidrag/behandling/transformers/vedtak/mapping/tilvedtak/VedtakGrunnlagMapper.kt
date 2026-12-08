@@ -657,7 +657,7 @@ class VedtakGrunnlagMapper(
                         val grunnlagsliste =
                             (
                                 personobjekter + bostatusBarn + inntekter + byggGrunnlagSøknad() + byggGrunnlagVirkningsttidspunkt() +
-                                    simulertGrunnlag
+                                    byggGrunnlagVarsletHjemmel() + simulertGrunnlag
                                 ).toMutableSet()
 
                         when (tilType()) {
