@@ -23,5 +23,8 @@ azure_access_inbound:
   - application: bidrag-sak-q1
     namespace: bidrag
     cluster: dev-fss
+  - application: bidrag-automatisk-jobb-q1
+    namespace: bidrag
+    cluster: dev-gcp
 database:
   secret_name: bidrag-bbm-feature-db

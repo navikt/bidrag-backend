@@ -8,6 +8,7 @@ import no.nav.bidrag.commons.service.organisasjon.SaksbehandlernavnProvider
 import no.nav.bidrag.commons.util.IdentUtils
 import no.nav.bidrag.commons.util.sanitizeForLog
 import no.nav.bidrag.commons.util.secureLogger
+import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.vedtak.BehandlingsrefKilde
 import no.nav.bidrag.domene.enums.vedtak.Beslutningstype
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
@@ -89,6 +90,12 @@ class VedtakService(
     val engangsbeløpsidGrunnlagSkalSlettesListe = mutableListOf<Int>()
 
     fun hentAlleVedtaksforslagIder(limit: Int): List<Int> = persistenceService.hentAlleVedtaksforslagIder(limit)
+
+    fun hentVedtaksiderMedGrunnlagstype(
+        grunnlagstype: Grunnlagstype,
+        fraVedtaksid: Int,
+        limit: Int,
+    ): List<Int> = persistenceService.hentVedtaksiderMedGrunnlagstype(grunnlagstype, fraVedtaksid, limit.coerceIn(1, 1000))
 
     // Opprett vedtak (alle tabeller)
     fun opprettVedtak(vedtakRequest: OpprettVedtakRequestDto, vedtaksforslag: Boolean): OpprettVedtakResponseDto {
