@@ -135,7 +135,7 @@ internal class BeregnSærbidragService(
 
         return utenlandskeValutaer.flatMap { valuta ->
             val dekkedePerioder = eksisterendeKurser
-                .filter { kurs -> kurs.valutakursListe.any { it.valutakode1 == valuta && it.valutakode2 == Valutakode.NOK } }
+                .filter { it.inneholderValutakursTilNok(valuta) }
                 .map { requireNotNull(it.periode) { "Valutakursgrunnlaget må ha en periode ved beregning" } }
 
             lagBruddPeriodeListe(sequenceOf(grunnlag.periode) + dekkedePerioder.asSequence(), grunnlag.periode)

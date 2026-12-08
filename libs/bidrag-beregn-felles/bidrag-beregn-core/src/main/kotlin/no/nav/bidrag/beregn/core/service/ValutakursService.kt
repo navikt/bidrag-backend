@@ -13,6 +13,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.PrivatAvtalePeriodeGru
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutaPar
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutakursGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
 import org.springframework.context.annotation.Import
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -23,61 +24,80 @@ import java.time.YearMonth
 @Service
 @Import(ValutakursConsumer::class)
 class ValutakursService(private val consumer: ValutakursConsumer) {
-    fun hentValutakursgrunnlag(beregningsgrunnlag: List<BeregnGrunnlag>): List<GrunnlagDto> {
-        val oppslag = mutableSetOf<Pair<Valutakode, YearMonth>>()
-        for (beregnGrunnlag in beregningsgrunnlag) {
-            val beregningsperiode = beregnGrunnlag.periode
-            val valutaperioder = finnValutaperioder(beregnGrunnlag.grunnlagListe, beregningsperiode)
-            for ((valuta, periode) in valutaperioder) {
-                if (valuta == Valutakode.NOK) continue
-                val beregnTil = requireNotNull(beregningsperiode.til) { "Beregningsperioden må ha en sluttdato ved henting av valutakurs" }
+    fun hentValutakursgrunnlag(beregningsgrunnlag: List<BeregnGrunnlag>): List<GrunnlagDto> = // API-et tilbyr enkeltoppslag. Samme valuta og halvår hentes bare én gang per beregning.
+        finnHalvårsoppslag(beregningsgrunnlag)
+            .map { (valuta, halvårsstart) -> hentOgMapValutakurs(valuta, halvårsstart) }
+
+    private fun finnHalvårsoppslag(beregningsgrunnlag: List<BeregnGrunnlag>): List<Pair<Valutakode, YearMonth>> = beregningsgrunnlag
+        .flatMap { finnHalvårsoppslagForGrunnlag(it) }
+        .distinct()
+        .sortedWith(compareBy({ it.first.name }, { it.second }))
+
+    private fun finnHalvårsoppslagForGrunnlag(grunnlag: BeregnGrunnlag): List<Pair<Valutakode, YearMonth>> {
+        val beregningsperiode = grunnlag.periode
+        return finnValutaperioder(grunnlag.grunnlagListe, beregningsperiode)
+            .filter { (valuta, _) -> valuta != Valutakode.NOK }
+            .flatMap { (valuta, periode) ->
+                val beregnTil = requireNotNull(beregningsperiode.til) {
+                    "Beregningsperioden må ha en sluttdato ved henting av valutakurs"
+                }
                 val fra = maxOf(periode.fom, beregningsperiode.fom)
                 val til = minOf(periode.til ?: beregnTil, beregnTil)
-                if (fra >= til) continue
-                var halvårsstart = YearMonth.of(fra.year, if (fra.monthValue < 7) 1 else 7)
-                while (halvårsstart < til) {
-                    oppslag.add(valuta to halvårsstart)
-                    halvårsstart = halvårsstart.plusMonths(6)
-                }
+                halvårsstarter(fra, til).map { valuta to it }
             }
-        }
+    }
 
-        val resultat = mutableListOf<GrunnlagDto>()
-        // API-et tilbyr enkeltoppslag. Samme valuta og halvår hentes bare én gang per beregning.
-        for ((valuta, halvårsstart) in oppslag.sortedWith(compareBy({ it.first.name }, { it.second }))) {
-            val kursgrunnlag = consumer.hentValutakurs(valuta, halvårsstart.atDay(1))
-            val kurs = requireNotNull(kursgrunnlag.kurs) { "Valutakurs er ikke tilgjengelig" }
-            require(!kursgrunnlag.feiletHenting && kurs.signum() > 0 && kursgrunnlag.multiplikator == 0) {
-                "Valutakursgrunnlaget må inneholde en gyldig, normalisert kurs"
-            }
-            require(kursgrunnlag.basisvaluta == valuta && kursgrunnlag.kvoteringsvaluta == Valutakode.NOK) {
-                "Valutakursgrunnlaget har feil valutapar"
-            }
-            val brukTil = kursgrunnlag.brukTil
-            require(
-                kursgrunnlag.brukFra <= halvårsstart.atDay(1).atStartOfDay() &&
-                    kursgrunnlag.brukFra.monthValue in listOf(1, 7) &&
-                    kursgrunnlag.brukFra.dayOfMonth == 1 &&
-                    kursgrunnlag.brukFra.toLocalTime() == LocalTime.MIDNIGHT &&
-                    (brukTil == null || brukTil >= halvårsstart.plusMonths(6).atDay(1).atStartOfDay()),
-            ) { "Valutakursgrunnlaget må dekke det forespurte halvåret" }
-            resultat.add(
-                GrunnlagDto(
-                    referanse = "innhentet_valutakurs_${valuta.name}_$halvårsstart",
-                    type = Grunnlagstype.VALUTAKURS_GRUNNLAG,
-                    innhold = POJONode(
-                        ValutakursGrunnlag(
-                            periode = ÅrMånedsperiode(halvårsstart, halvårsstart.plusMonths(6)),
-                            valutakursListe = listOf(
-                                ValutaPar(valuta, Valutakode.NOK, kurs),
-                                ValutaPar(Valutakode.NOK, valuta, BigDecimal.ONE.divide(kurs, MathContext.DECIMAL128)),
-                            ),
-                        ),
+    private fun halvårsstarter(fra: YearMonth, til: YearMonth): Sequence<YearMonth> {
+        if (fra >= til) return emptySequence()
+        val førsteHalvår = YearMonth.of(fra.year, if (fra.monthValue < 7) 1 else 7)
+        return generateSequence(førsteHalvår) { it.plusMonths(6) }.takeWhile { it < til }
+    }
+
+    private fun hentOgMapValutakurs(valuta: Valutakode, halvårsstart: YearMonth): GrunnlagDto {
+        val kursgrunnlag = consumer.hentValutakurs(valuta, halvårsstart.atDay(1))
+        val kurs = validerOgHentKurs(kursgrunnlag, valuta, halvårsstart)
+        return GrunnlagDto(
+            referanse = "innhentet_valutakurs_${valuta.name}_$halvårsstart",
+            type = Grunnlagstype.VALUTAKURS_GRUNNLAG,
+            innhold = POJONode(
+                ValutakursGrunnlag(
+                    periode = ÅrMånedsperiode(halvårsstart, halvårsstart.plusMonths(6)),
+                    valutakursListe = listOf(
+                        ValutaPar(valuta, Valutakode.NOK, kurs),
+                        ValutaPar(Valutakode.NOK, valuta, BigDecimal.ONE.divide(kurs, MathContext.DECIMAL128)),
                     ),
                 ),
-            )
+            ),
+        )
+    }
+
+    private fun validerOgHentKurs(
+        kursgrunnlag: ValutakursgrunnlagDto,
+        valuta: Valutakode,
+        halvårsstart: YearMonth,
+    ): BigDecimal {
+        val kurs = requireNotNull(kursgrunnlag.kurs) { "Valutakurs er ikke tilgjengelig" }
+        require(!kursgrunnlag.feiletHenting && kurs.signum() > 0 && kursgrunnlag.multiplikator == 0) {
+            "Valutakursgrunnlaget må inneholde en gyldig, normalisert kurs"
         }
-        return resultat
+        require(kursgrunnlag.basisvaluta == valuta && kursgrunnlag.kvoteringsvaluta == Valutakode.NOK) {
+            "Valutakursgrunnlaget har feil valutapar"
+        }
+        require(kursgrunnlag.dekkerHalvår(halvårsstart)) {
+            "Valutakursgrunnlaget må dekke det forespurte halvåret"
+        }
+        return kurs
+    }
+
+    private fun ValutakursgrunnlagDto.dekkerHalvår(halvårsstart: YearMonth): Boolean {
+        val halvårStartTidspunkt = halvårsstart.atDay(1).atStartOfDay()
+        val halvårSluttTidspunkt = halvårsstart.plusMonths(6).atDay(1).atStartOfDay()
+        val til = brukTil
+        return brukFra <= halvårStartTidspunkt &&
+            brukFra.monthValue in listOf(1, 7) &&
+            brukFra.dayOfMonth == 1 &&
+            brukFra.toLocalTime() == LocalTime.MIDNIGHT &&
+            (til == null || til >= halvårSluttTidspunkt)
     }
 
     private fun finnValutaperioder(
