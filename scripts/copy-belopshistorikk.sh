@@ -25,8 +25,8 @@ TRUNCATE_HINT="TRUNCATE TABLE periode, stønad, engangsbeløp RESTART IDENTITY C
 usage() {
     cat <<'EOF'
 Usage:
-  copy-belopshistorikk-prod-to-q1.sh (--sak <saksnummer> | --all) [options]
-  copy-belopshistorikk-prod-to-q1.sh --print-proxy
+  copy-belopshistorikk.sh (--sak <saksnummer> | --all) [options]
+  copy-belopshistorikk.sh --print-proxy
 
 Required (one of):
   --sak <saksnummer>             Copy stønad, periode, and engangsbeløp for one sak
@@ -65,14 +65,14 @@ Notes:
 
 Examples:
   # Cloud SQL prod -> Cloud SQL q1 (URLs):
-  ./scripts/copy-belopshistorikk-prod-to-q1.sh --sak 1234567 \
+  ./scripts/copy-belopshistorikk.sh --sak 1234567 \
     --source-url "postgresql://localhost:5562/bidrag-belopshistorikk-prod?user=fornavn.etternavn@nav.no" \
     --target-url "postgresql://localhost:5563/bidrag-belopshistorikk-q1?user=fornavn.etternavn@nav.no" \
     --vedtak-source-url "postgresql://localhost:5552/bidrag-vedtak-prod?user=fornavn.etternavn@nav.no" \
     --dry-run
 
   # Any source -> local Docker Postgres (different user/password):
-  PGPASSWORD=admin ./scripts/copy-belopshistorikk-prod-to-q1.sh --sak 1234567 --skip-enhet-check \
+  PGPASSWORD=admin ./scripts/copy-belopshistorikk.sh --sak 1234567 --skip-enhet-check \
     --source-port 5562 --source-db bidrag-belopshistorikk-prod --source-user fornavn.etternavn@nav.no \
     --target-port 5454 --target-db bidrag-belopshistorikk-q1 --target-user cloudsqliamuser
 EOF

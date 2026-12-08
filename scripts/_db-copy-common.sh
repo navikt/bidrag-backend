@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared helper functions for bidrag database copy scripts.
-# Sourced by copy-vedtak-prod-to-q1.sh, copy-belopshistorikk-prod-to-q1.sh,
-# and copy-behandling-prod-to-q1.sh.
+# Sourced by copy-vedtak.sh, copy-belopshistorikk.sh,
+# copy-behandling.sh, and copy-grunnlag.sh.
 
 BLOCKED_ENHETER="'2103', '4883'"
 _DB_COPY_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

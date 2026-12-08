@@ -38,8 +38,8 @@ TRUNCATE_HINT="TRUNCATE TABLE bostatusperiode, inntektspost, utgiftspost, barnet
 usage() {
     cat <<'EOF'
 Usage:
-  copy-behandling-prod-to-q1.sh (--behandling-id <id[,id...]> | --sak <saksnummer> | --all) [options]
-  copy-behandling-prod-to-q1.sh --print-proxy
+  copy-behandling.sh (--behandling-id <id[,id...]> | --sak <saksnummer> | --all) [options]
+  copy-behandling.sh --print-proxy
 
 Required (one of):
   --behandling-id <id[,id...]>   Copy one or more behandling IDs (comma-separated)
@@ -81,12 +81,12 @@ Notes:
 
 Examples:
   # Cloud SQL prod -> local Docker Postgres (replaces rebuildprod.sh):
-  PGPASSWORD=admin ./scripts/copy-behandling-prod-to-q1.sh --behandling-id 12345 --delete --reset-for-local \
+  PGPASSWORD=admin ./scripts/copy-behandling.sh --behandling-id 12345 --delete --reset-for-local \
     --source-url "postgresql://localhost:5542/bidrag-behandling?user=fornavn.etternavn@nav.no" \
     --target-url "postgresql://localhost:5454/bidrag-behandling-debug?user=cloudsqliamuser"
 
   # Cloud SQL q2 -> local Docker Postgres (replaces rebuildq2.sh):
-  PGPASSWORD=admin ./scripts/copy-behandling-prod-to-q1.sh --behandling-id 12345 --delete --reset-for-local \
+  PGPASSWORD=admin ./scripts/copy-behandling.sh --behandling-id 12345 --delete --reset-for-local \
     --source-port 5544 --source-db bidrag-behandling --source-user fornavn.etternavn@nav.no \
     --target-port 5454 --target-db bidrag-behandling-q2 --target-user cloudsqliamuser
 EOF

@@ -29,8 +29,8 @@ TRUNCATE_HINT="TRUNCATE TABLE periodegrunnlag, stønadsendringgrunnlag, engangsb
 usage() {
     cat <<'EOF'
 Usage:
-  copy-vedtak-prod-to-q1.sh (--vedtaksid <id> | --sak <saksnummer> | --all) [options]
-  copy-vedtak-prod-to-q1.sh --print-proxy
+  copy-vedtak.sh (--vedtaksid <id> | --sak <saksnummer> | --all) [options]
+  copy-vedtak.sh --print-proxy
 
 Required (one of):
   --vedtaksid <id>          Copy a single vedtaksid
@@ -68,13 +68,13 @@ Notes:
 
 Examples:
   # Cloud SQL prod -> Cloud SQL q1 (URLs):
-  ./scripts/copy-vedtak-prod-to-q1.sh --sak 1234567 \
+  ./scripts/copy-vedtak.sh --sak 1234567 \
     --source-url "postgresql://localhost:5552/bidrag-vedtak-prod?user=fornavn.etternavn@nav.no" \
     --target-url "postgresql://localhost:5553/bidrag-vedtak-q1?user=fornavn.etternavn@nav.no" \
     --dry-run
 
   # Cloud SQL prod -> local Docker Postgres (different user/password):
-  PGPASSWORD=admin ./scripts/copy-vedtak-prod-to-q1.sh --vedtaksid 123456 \
+  PGPASSWORD=admin ./scripts/copy-vedtak.sh --vedtaksid 123456 \
     --source-port 5552 --source-db bidrag-vedtak-prod --source-user fornavn.etternavn@nav.no \
     --target-port 5454 --target-db bidrag-vedtak-q1 --target-user cloudsqliamuser
 EOF

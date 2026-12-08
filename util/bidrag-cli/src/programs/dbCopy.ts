@@ -12,25 +12,25 @@ interface IDbCopyTarget {
 const DB_COPY_TARGETS: IDbCopyTarget[] = [
   {
     name: "behandling",
-    script: "copy-behandling-prod-to-q1.sh",
+    script: "copy-behandling.sh",
     description:
       "Kopier behandlingsdata fra prod/q til q1/q2/lokal (bidrag-behandling)",
   },
   {
     name: "vedtak",
-    script: "copy-vedtak-prod-to-q1.sh",
+    script: "copy-vedtak.sh",
     description:
       "Kopier vedtaksdata fra prod/q til q1/q2/lokal (bidrag-vedtak)",
   },
   {
     name: "belopshistorikk",
-    script: "copy-belopshistorikk-prod-to-q1.sh",
+    script: "copy-belopshistorikk.sh",
     description:
       "Kopier beløpshistorikk fra prod/q til q1/q2/lokal (bidrag-belopshistorikk)",
   },
   {
     name: "grunnlag",
-    script: "copy-grunnlag-prod-to-q1.sh",
+    script: "copy-grunnlag.sh",
     description:
       "Kopier grunnlagspakke-data fra prod/q til q1/q2/lokal (bidrag-grunnlag)",
   },
