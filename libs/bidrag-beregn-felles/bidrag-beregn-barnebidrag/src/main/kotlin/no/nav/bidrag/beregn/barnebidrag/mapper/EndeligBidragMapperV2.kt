@@ -216,6 +216,10 @@ internal object EndeligBidragMapperV2 : CoreMapper() {
                 .filtrerOgKonverterBasertPåEgenReferanse<VarsletHjemmelGrunnlag>(Grunnlagstype.VARSLET_HJEMMEL)
                 .filter { it.gjelderBarnReferanse == null || it.gjelderBarnReferanse == mottattGrunnlag.søknadsbarnReferanse }
                 .map { VarsletHjemmelPeriodeGrunnlag(referanse = it.referanse, varsletHjemmel = it.innhold) },
+            bidragTilFordelingBegrensetTilForskuddPeriodeListe = mottattGrunnlag.grunnlagListe
+                .filtrerOgKonverterBasertPåEgenReferanse<DelberegningBidragTilFordeling>(Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING)
+                .filter { it.gjelderBarnReferanse == mottattGrunnlag.søknadsbarnReferanse && it.innhold.erBegrensetTilForskudd }
+                .map { it.innhold.periode },
         )
     }
 

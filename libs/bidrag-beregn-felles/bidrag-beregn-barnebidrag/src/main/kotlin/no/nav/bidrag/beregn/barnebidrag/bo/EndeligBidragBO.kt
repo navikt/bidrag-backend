@@ -197,6 +197,8 @@ data class BidragTilFordelingPeriodeGrunnlag(
     val samværsfradragDelberegningPeriodeGrunnlagListe: List<SamværsfradragDelberegningPeriodeGrunnlag>,
     val bidragspliktigesAndelDeltBostedDelberegningPeriodeGrunnlagListe: List<BidragspliktigesAndelDeltBostedDelberegningPeriodeGrunnlag>,
     val bostatusPeriodeGrunnlagListe: List<BostatusPeriodeGrunnlag>,
+    val begrensetRevurderingPeriodeGrunnlag: BegrensetRevurderingV2PeriodeGrunnlag? = null,
+    val forholdsmessigFordelingHjemmelGrunnlag: ForholdsmessigFordelingHjemmelGrunnlag? = null,
 )
 
 data class BidragTilFordelingPeriodeResultat(val periode: ÅrMånedsperiode, val resultat: BidragTilFordelingBeregningResultat)
@@ -208,7 +210,11 @@ data class BidragTilFordelingBeregningGrunnlag(
     val samværsfradragBeregningGrunnlag: SamværsfradragDelberegningBeregningGrunnlag,
     val bidragspliktigesAndelDeltBostedBeregningGrunnlag: BidragspliktigesAndelDeltBostedDelberegningBeregningGrunnlag?,
     val søknadsbarnetBorHosBpGrunnlag: SøknadsbarnetBorHosBpGrunnlag,
+    /** Satt når forskotteringsloven § 3 er eneste hjemmel til å endre bidraget i perioden */
+    val forskuddBeregningGrunnlag: ForskuddBeregningGrunnlag? = null,
 )
+
+data class ForskuddBeregningGrunnlag(val referanse: String, val løpendeForskudd: BigDecimal)
 
 data class BidragTilFordelingBeregningResultat(
     val uMinusNettoBarnetilleggBM: BigDecimal,
@@ -218,6 +224,7 @@ data class BidragTilFordelingBeregningResultat(
     val bruttoBidragEtterBarnetilleggBM: BigDecimal,
     val erBidragJustertForNettoBarnetilleggBM: Boolean,
     val erAvslag: Boolean,
+    val erBegrensetTilForskudd: Boolean = false,
     val grunnlagsreferanseListe: List<String> = emptyList(),
 )
 
@@ -453,6 +460,8 @@ data class BegrensetRevurderingV2PeriodeGrunnlag(
     val beløpshistorikkBidragPeriodeGrunnlag: BeløpshistorikkPeriodeGrunnlag?,
     val nettoBarnetilleggBPDelberegningPeriodeGrunnlagListe: List<NettoBarnetilleggDelberegningPeriodeGrunnlag>,
     val varsletHjemmelPeriodeGrunnlagListe: List<VarsletHjemmelPeriodeGrunnlag>,
+    /** Perioder der bidraget til fordeling er redusert til forskuddet */
+    val bidragTilFordelingBegrensetTilForskuddPeriodeListe: List<ÅrMånedsperiode> = emptyList(),
 )
 
 data class VarsletHjemmelPeriodeGrunnlag(val referanse: String, val varsletHjemmel: VarsletHjemmelGrunnlag)
@@ -478,10 +487,15 @@ data class BegrensetRevurderingBeregningGrunnlag(
     val harHjemmelBarnetillegg: Boolean,
     /** Partene er varslet om barnelova § 75 andre ledd for perioden, og vilkårene for forholdsmessig fordeling er oppfylt */
     val harHjemmelForholdsmessigFordeling: Boolean = false,
+    /** Bidraget til fordeling er redusert til forskuddet i perioden */
+    val erBidragTilFordelingBegrensetTilForskudd: Boolean = false,
     val referanseListe: List<String> = emptyList(),
 ) {
     /** Forskotteringsloven § 3 gir bare hjemmel når det løper forskudd for barnet */
     val harHjemmelForskudd get() = løpendeForskudd != null && løpendeForskudd > BigDecimal.ZERO
+
+    /** Forskotteringsloven § 3 er eneste hjemmel i perioden */
+    val erBegrensetTilForskudd get() = harHjemmelForskudd && !harHjemmelBarnetillegg && !harHjemmelForholdsmessigFordeling
 }
 
 data class SluttberegningBarnebidragV2PeriodeResultat(val periode: ÅrMånedsperiode, val resultat: SluttberegningBarnebidragV2BeregningResultat)

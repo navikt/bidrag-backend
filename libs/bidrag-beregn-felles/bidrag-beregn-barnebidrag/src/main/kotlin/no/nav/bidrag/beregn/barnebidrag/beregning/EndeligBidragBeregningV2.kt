@@ -72,7 +72,12 @@ internal object EndeligBidragBeregningV2 {
 
         val uMinusNettoBarnetilleggBM = underholdskostnad - nettoBarnetilleggBM
         val bpAndelAvUMinusSamværsfradrag = bpAndelBeløp - samværsfradrag
-        val bidragTilFordeling = minOf(uMinusNettoBarnetilleggBM, bpAndelAvUMinusSamværsfradrag) + samværsfradrag
+        val bidragTilFordelingFørForskudd = minOf(uMinusNettoBarnetilleggBM, bpAndelAvUMinusSamværsfradrag) + samværsfradrag
+        // Begrenset revurdering: når forskotteringsloven § 3 er eneste hjemmel kan bidraget ikke settes høyere enn forskuddet. Da er det
+        // forskuddet (pluss samværsfradraget, som trekkes fra til slutt) som skal dekkes av evnen til BP.
+        val forskuddMedSamværsfradrag = grunnlag.forskuddBeregningGrunnlag?.let { it.løpendeForskudd + samværsfradrag }
+        val erBegrensetTilForskudd = forskuddMedSamværsfradrag != null && bidragTilFordelingFørForskudd > forskuddMedSamværsfradrag
+        val bidragTilFordeling = if (erBegrensetTilForskudd) forskuddMedSamværsfradrag!! else bidragTilFordelingFørForskudd
         val nettoBidragEtterBarnetilleggBM = maxOf(bidragTilFordeling - samværsfradrag, BigDecimal.ZERO)
         // Uten sjekken på barnetillegg blir flagget satt når U er 0 (f.eks. ved forpleining), selv om BM ikke har barnetillegg
         val erBidragJustertForNettoBarnetilleggBM =
@@ -93,12 +98,14 @@ internal object EndeligBidragBeregningV2 {
             bruttoBidragEtterBarnetilleggBM = bidragTilFordeling.avrundetMedToDesimaler,
             erBidragJustertForNettoBarnetilleggBM = erBidragJustertForNettoBarnetilleggBM,
             erAvslag = barnetErSelvforsørget || søknadsbarnetBorHosBP || bidragIkkeBeregnetDeltBosted || forpleiningDekkerUnderholdskostnaden,
+            erBegrensetTilForskudd = erBegrensetTilForskudd,
             grunnlagsreferanseListe = listOfNotNull(
                 grunnlag.underholdskostnadBeregningGrunnlag.referanse,
                 grunnlag.bpAndelUnderholdskostnadBeregningGrunnlag.referanse,
                 grunnlag.barnetilleggBMBeregningGrunnlag?.referanse,
                 grunnlag.samværsfradragBeregningGrunnlag.referanse,
                 grunnlag.bidragspliktigesAndelDeltBostedBeregningGrunnlag?.referanse,
+                grunnlag.forskuddBeregningGrunnlag?.referanse.takeIf { erBegrensetTilForskudd },
             ),
         )
     }
@@ -378,8 +385,12 @@ internal object EndeligBidragBeregningV2 {
         // Begrenset revurdering: når forskotteringsloven § 3 er eneste hjemmel kan bidraget ikke settes høyere enn forskuddet.
         // Sammenligningen gjøres etter avrunding til nærmeste tier.
         val løpendeForskudd = begrensetRevurdering?.løpendeForskudd?.avrundetMedNullDesimaler
-        if (begrensetRevurdering != null && løpendeForskudd != null && begrensetRevurdering.erBegrensetTilForskudd() &&
-            beregnetBeløp.avrundetTilNærmesteTier > løpendeForskudd
+        if (begrensetRevurdering != null && løpendeForskudd != null && begrensetRevurdering.erBegrensetTilForskudd &&
+            (
+                beregnetBeløp.avrundetTilNærmesteTier > løpendeForskudd ||
+                    // Bidraget er allerede redusert til forskuddet før fordelingen mellom barna
+                    (begrensetRevurdering.erBidragTilFordelingBegrensetTilForskudd && beregnetBeløp.avrundetTilNærmesteTier.compareTo(løpendeForskudd) == 0)
+                )
         ) {
             return SluttberegningBarnebidragV2BeregningResultat(
                 bidragJustertTilForskuddssats = true,
@@ -415,11 +426,8 @@ internal object EndeligBidragBeregningV2 {
     }
 }
 
-// Forskotteringsloven § 3 er eneste hjemmel i perioden
-private fun BegrensetRevurderingBeregningGrunnlag.erBegrensetTilForskudd() = harHjemmelForskudd && !harHjemmelBarnetillegg && !harHjemmelForholdsmessigFordeling
-
 private fun BegrensetRevurderingBeregningGrunnlag.skalVidereføreLøpendeBidrag() = (!harHjemmelForskudd && !harHjemmelBarnetillegg && !harHjemmelForholdsmessigFordeling) ||
-    (erBegrensetTilForskudd() && løpendeBidrag != null && løpendeForskudd != null && løpendeBidrag > løpendeForskudd)
+    (erBegrensetTilForskudd && løpendeBidrag != null && løpendeForskudd != null && løpendeBidrag > løpendeForskudd)
 
 // Ved delt bosted betaler BP bare for den delen av andelen som er over 50 %. Er BPs andel under 50 %, gir perioden avslag.
 // Ved nøyaktig 50 % blir bidraget 0, men perioden gir ikke avslag.
