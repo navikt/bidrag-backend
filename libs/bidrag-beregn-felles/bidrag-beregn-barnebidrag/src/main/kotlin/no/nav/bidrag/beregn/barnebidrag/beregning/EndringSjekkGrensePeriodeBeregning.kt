@@ -2,6 +2,7 @@ package no.nav.bidrag.beregn.barnebidrag.beregning
 
 import no.nav.bidrag.beregn.barnebidrag.bo.EndringSjekkGrensePeriodeBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.EndringSjekkGrensePeriodeBeregningResultat
+import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.sjablon.SjablonTallNavn
 import no.nav.bidrag.domene.util.avrundetMedNullDesimaler
 import no.nav.bidrag.domene.util.avrundetMedTiDesimaler
@@ -12,8 +13,20 @@ import java.math.RoundingMode
 internal object EndringSjekkGrensePeriodeBeregning {
 
     private val bigDecimal100 = BigDecimal.valueOf(100)
+    private const val FEILMELDING_UTENLANDSK_VALUTA = "Kan ikke endre bidrag som er fastsatt i utenlandsk valuta"
 
     fun beregn(grunnlag: EndringSjekkGrensePeriodeBeregningGrunnlag): EndringSjekkGrensePeriodeBeregningResultat {
+        grunnlag.løpendeBidragBeregningGrunnlag?.let { løpendeBidrag ->
+            val valutakode = løpendeBidrag.valutakode
+            require(
+                løpendeBidrag.beløp == null ||
+                    valutakode.isNullOrBlank() ||
+                    valutakode.equals(Valutakode.NOK.name, ignoreCase = true),
+            ) {
+                FEILMELDING_UTENLANDSK_VALUTA
+            }
+        }
+
         // Henter sjablonverdi
         val sjablonverdiEndringBidragGrenseProsent = hentSjablonverdi(grunnlag)
         val endringsgrenseFaktor = sjablonverdiEndringBidragGrenseProsent.divide(bigDecimal100, 10, RoundingMode.HALF_UP)
