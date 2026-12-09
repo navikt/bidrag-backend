@@ -40,6 +40,7 @@ import no.nav.bidrag.beregn.barnebidrag.BeregnGebyrApi
 import no.nav.bidrag.beregn.barnebidrag.BeregnSamværsklasseApi
 import no.nav.bidrag.commons.web.mock.stubSjablonProvider
 import no.nav.bidrag.commons.web.mock.stubSjablonService
+import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.diverse.Kilde
@@ -157,6 +158,85 @@ class VedtakGrunnlagMapperTest {
             grunnlagsliste.validerHarGrunnlag(Grunnlagstype.DELBEREGNING_INNTEKTSBASERT_GEBYR, antall = 1)
             grunnlagsliste.validerHarGrunnlag(Grunnlagstype.DELBEREGNING_SUM_INNTEKT, antall = 1)
         }
+    }
+
+    private fun opprettBegrensetRevurderingMedInntektOverGebyrgrensen(): Behandling {
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(true, typeBehandling = TypeBehandling.BIDRAG)
+        behandling.søknadstype = Behandlingstype.BEGRENSET_REVURDERING
+        behandling.inntekter =
+            mutableSetOf(
+                Inntekt(
+                    belop = BigDecimal(900000),
+                    datoFom = behandling.virkningstidspunkt,
+                    datoTom = null,
+                    rolle = behandling.bidragsmottaker!!,
+                    taMed = true,
+                    gjelderBarn = behandling.søknadsbarn.first().ident,
+                    kilde = Kilde.MANUELL,
+                    behandling = behandling,
+                    type = Inntektsrapportering.AINNTEKT_BEREGNET_12MND,
+                    id = 1,
+                ),
+            )
+        return behandling
+    }
+
+    @Test
+    fun `skal ilegge gebyr i begrenset revurdering når et søknadsbarn ikke har løpende bidrag`() {
+        val behandling = opprettBegrensetRevurderingMedInntektOverGebyrgrensen()
+
+        val resultat = vedtakGrunnlagMapper.beregnGebyr(behandling, behandling.bidragsmottaker!!)
+
+        assertSoftly(resultat) {
+            ilagtGebyr shouldBe true
+            resultatkode shouldBe Resultatkode.GEBYR_ILAGT
+        }
+    }
+
+    @Test
+    fun `skal ikke ilegge gebyr i begrenset revurdering når alle søknadsbarn har løpende bidrag`() {
+        val behandling = opprettBegrensetRevurderingMedInntektOverGebyrgrensen()
+        behandling.søknadsbarn.forEach { søknadsbarn ->
+            behandling.leggTilGrunnlagBeløpshistorikk(
+                Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG,
+                søknadsbarn,
+                listOf(
+                    opprettStønadPeriodeDto(
+                        ÅrMånedsperiode(behandling.virkningstidspunkt!!.minusYears(1), null),
+                        beløp = BigDecimal("2000"),
+                    ),
+                ),
+            )
+        }
+
+        val resultat = vedtakGrunnlagMapper.beregnGebyr(behandling, behandling.bidragsmottaker!!)
+
+        assertSoftly(resultat) {
+            ilagtGebyr shouldBe false
+            resultatkode shouldBe Resultatkode.GEBYR_FRITATT
+        }
+    }
+
+    @Test
+    fun `skal ilegge gebyr i ordinær søknad når alle søknadsbarn har løpende bidrag`() {
+        val behandling = opprettBegrensetRevurderingMedInntektOverGebyrgrensen()
+        behandling.søknadstype = Behandlingstype.SØKNAD
+        behandling.søknadsbarn.forEach { søknadsbarn ->
+            behandling.leggTilGrunnlagBeløpshistorikk(
+                Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG,
+                søknadsbarn,
+                listOf(
+                    opprettStønadPeriodeDto(
+                        ÅrMånedsperiode(behandling.virkningstidspunkt!!.minusYears(1), null),
+                        beløp = BigDecimal("2000"),
+                    ),
+                ),
+            )
+        }
+
+        val resultat = vedtakGrunnlagMapper.beregnGebyr(behandling, behandling.bidragsmottaker!!)
+
+        resultat.ilagtGebyr shouldBe true
     }
 
     @Test

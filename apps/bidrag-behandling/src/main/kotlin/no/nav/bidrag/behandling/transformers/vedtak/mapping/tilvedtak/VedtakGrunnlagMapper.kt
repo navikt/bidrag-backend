@@ -16,6 +16,7 @@ import no.nav.bidrag.behandling.transformers.dato18ÅrsBidrag
 import no.nav.bidrag.behandling.transformers.erBidrag
 import no.nav.bidrag.behandling.transformers.erDirekteAvslag
 import no.nav.bidrag.behandling.transformers.erForskudd
+import no.nav.bidrag.behandling.transformers.erTattOppEtterForskotteringslovenMedLøpendeBidrag
 import no.nav.bidrag.behandling.transformers.filtrerOgJusterFraVirkningstidspunkt
 import no.nav.bidrag.behandling.transformers.filtrerUtPrivatAvtalerSomIkkeErInnenforBeregningsperiode
 import no.nav.bidrag.behandling.transformers.finnEksisterendeVedtakMedOpphør
@@ -482,7 +483,12 @@ class VedtakGrunnlagMapper(
                     .filter { it.gjelderReferanse == rolle.tilGrunnlagsreferanse() },
             )
         }
-        val gebyrBeregning = beregnGebyrApi.beregnGebyr(grunnlagGebyr, rolle.tilGrunnlagsreferanse(), referanse)
+        val gebyrBeregning = beregnGebyrApi.beregnGebyr(
+            grunnlagGebyr,
+            rolle.tilGrunnlagsreferanse(),
+            referanse,
+            ikkeFørstegangsfastsettelse = behandling.erTattOppEtterForskotteringslovenMedLøpendeBidrag(),
+        )
         val delberegningSumInntekt = gebyrBeregning.gebyrDelberegningSumInntekt
         val delberegningSummInntektGrunnlag = gebyrBeregning.filtrerBasertPåFremmedReferanse(Grunnlagstype.DELBEREGNING_SUM_INNTEKT, rolle.tilGrunnlagsreferanse()).firstOrNull()
         return BeregnGebyrResultat(

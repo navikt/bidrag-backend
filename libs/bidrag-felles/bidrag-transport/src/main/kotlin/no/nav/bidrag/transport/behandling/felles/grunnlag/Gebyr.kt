@@ -16,6 +16,8 @@ data class DelberegningInnteksbasertGebyr(
 
 data class SluttberegningGebyr(
     val ilagtGebyr: Boolean,
+    // Bidraget er tatt opp av Nav etter forskotteringsloven § 3 og det løper bidrag fra før. Da ilegges det ikke gebyr, uavhengig av inntekt
+    val ikkeFørstegangsfastsettelse: Boolean = false,
 ) : GrunnlagInnhold
 
 val List<BaseGrunnlag>.gebyrDelberegningSumInntekt get() =

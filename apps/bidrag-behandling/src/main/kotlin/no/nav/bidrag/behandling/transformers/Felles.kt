@@ -199,6 +199,11 @@ fun Behandling.finnesLøpendeForskuddForRolle(rolle: Rolle): Boolean = finnSiste
 
 fun Behandling.finnesLøpendeBidragForRolle(rolle: Rolle): Boolean = finnSistePeriodeLøpendePeriodeInnenforSøktFomDato(rolle) != null
 
+// Når Nav tar opp bidraget etter forskotteringsloven § 3, ilegges gebyr bare ved førstegangsfastsettelse. Det er en førstegangsfastsettelse
+// når minst ett søknadsbarn ikke har løpende bidrag fra før.
+fun Behandling.erTattOppEtterForskotteringslovenMedLøpendeBidrag(): Boolean = søknadstype?.erTattOppEtterForskotteringsloven() == true &&
+    søknadsbarn.filter { !it.erRevurderingsbarn }.all { finnesLøpendeBidragForRolle(it) }
+
 fun Behandling.finnesLøpendeBidragForRolleEldsteVirkning(rolle: Rolle): Boolean = finnSistePeriodeLøpendePeriodeInnenforEldsteVirkning(rolle) != null
 
 fun Stønadstype.tilGrunnlagsdatatypeBeløpshistorikk() = when (this) {
