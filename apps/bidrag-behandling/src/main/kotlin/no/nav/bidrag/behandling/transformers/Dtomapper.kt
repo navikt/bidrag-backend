@@ -890,6 +890,7 @@ class Dtomapper(
                 stønadstype = stonadstype,
                 engangsbeløptype = engangsbeloptype,
                 erKlageEllerOmgjøring = erKlageEllerOmgjøring,
+                erTattOppEtterForskotteringsloven = søknadstype?.erTattOppEtterForskotteringsloven() == true,
                 opprettetTidspunkt = opprettetTidspunkt,
                 erVedtakFattet = vedtaksid != null,
                 erDelvedtakFattet = vedtakDetaljer?.fattetVedtak?.isNotEmpty() == true,

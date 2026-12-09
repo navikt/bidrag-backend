@@ -101,6 +101,8 @@ data class BehandlingDtoV2(
     val kanBehandlesINyLøsning: Boolean = true,
     val kanIkkeBehandlesBegrunnelse: String? = null,
     val erKlageEllerOmgjøring: Boolean = false,
+    @get:Schema(description = "Nav har tatt opp bidraget etter forskotteringsloven § 3. Da kan saksbehandler oppgi hvilke andre hjemler partene er varslet om")
+    val erTattOppEtterForskotteringsloven: Boolean = false,
     val skalInnkrevingKunneUtsettes: Boolean = false,
     val opprettetTidspunkt: LocalDateTime,
     @get:Schema(type = "string", format = "date", example = "01.12.2025")
