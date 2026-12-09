@@ -1,0 +1,267 @@
+package no.nav.bidrag.behandling.service
+
+import io.kotest.assertions.assertSoftly
+import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.comparables.shouldBeGreaterThan
+import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.slot
+import no.nav.bidrag.behandling.database.datamodell.Behandling
+import no.nav.bidrag.behandling.database.datamodell.json.VarsletHjemmel
+import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
+import no.nav.bidrag.behandling.dto.v2.vedtak.FatteVedtakRequestDto
+import no.nav.bidrag.behandling.utils.stubPersonConsumer
+import no.nav.bidrag.behandling.utils.testdata.erstattVariablerITestFil
+import no.nav.bidrag.behandling.utils.testdata.leggTilBarnetillegg
+import no.nav.bidrag.behandling.utils.testdata.leggTilGrunnlagBeløpshistorikk
+import no.nav.bidrag.behandling.utils.testdata.leggTilNotat
+import no.nav.bidrag.behandling.utils.testdata.leggTilSamvær
+import no.nav.bidrag.behandling.utils.testdata.opprettAlleAktiveGrunnlagFraFil
+import no.nav.bidrag.behandling.utils.testdata.opprettGyldigBehandlingForBeregningOgVedtak
+import no.nav.bidrag.behandling.utils.testdata.opprettInntekt
+import no.nav.bidrag.behandling.utils.testdata.opprettSakForBehandling
+import no.nav.bidrag.behandling.utils.testdata.opprettStønadPeriodeDto
+import no.nav.bidrag.behandling.utils.testdata.testdataBarn1
+import no.nav.bidrag.domene.enums.behandling.Behandlingstype
+import no.nav.bidrag.domene.enums.behandling.HjemmelEgetTiltak
+import no.nav.bidrag.domene.enums.behandling.TypeBehandling
+import no.nav.bidrag.domene.enums.beregning.Resultatkode
+import no.nav.bidrag.domene.enums.diverse.Kilde
+import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
+import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
+import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
+import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.transport.behandling.felles.grunnlag.NotatGrunnlag.NotatType
+import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragV2
+import no.nav.bidrag.transport.behandling.felles.grunnlag.finnGrunnlagSomErReferertFraGrunnlagsreferanseListe
+import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
+import no.nav.bidrag.transport.behandling.vedtak.request.OpprettPeriodeRequestDto
+import no.nav.bidrag.transport.behandling.vedtak.request.OpprettVedtakRequestDto
+import no.nav.bidrag.transport.behandling.vedtak.response.OpprettVedtakResponseDto
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.springframework.test.context.junit.jupiter.SpringExtension
+import java.math.BigDecimal
+import java.time.YearMonth
+
+/**
+ * Begrenset revurdering fra behandling til vedtak, med konstruert beløpshistorikk for bidrag og forskudd.
+ * BP har så høy inntekt at det beregnede bidraget alltid er høyere enn forskuddet.
+ */
+@ExtendWith(SpringExtension::class)
+class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
+    private val forskudd = BigDecimal("2000")
+
+    @Test
+    fun `skal begrense bidraget til forskuddet og videreføre løpende bidrag i perioder uten forskudd`() {
+        val behandling = opprettBegrensetRevurdering()
+        val virkning = YearMonth.from(behandling.virkningstidspunkt)
+        behandling.leggTilForskudd(
+            ÅrMånedsperiode(virkning.minusYears(1), virkning.plusMonths(3)),
+            ÅrMånedsperiode(virkning.plusMonths(6), null),
+        )
+        behandling.leggTilLøpendeBidrag(BigDecimal("1000"), virkning.minusYears(1))
+
+        val vedtak = behandling.fattVedtak()
+
+        assertSoftly(vedtak) {
+            // Forskudd løper: bidraget settes til forskuddet
+            periodeFor(virkning).skalVæreJustertTilForskuddet(vedtak)
+            periodeFor(virkning.plusMonths(2)).skalVæreJustertTilForskuddet(vedtak)
+            // Ikke forskudd: det løpende bidraget videreføres
+            periodeFor(virkning.plusMonths(3)).skalVæreUendretBidrag(BigDecimal("1000"))
+            periodeFor(virkning.plusMonths(5)).skalVæreUendretBidrag(BigDecimal("1000"))
+            // Forskudd løper igjen
+            periodeFor(virkning.plusMonths(6)).skalVæreJustertTilForskuddet(vedtak)
+            periodeFor(virkning.plusYears(2)).skalVæreJustertTilForskuddet(vedtak)
+        }
+    }
+
+    @Test
+    fun `skal gi opphør i perioder uten forskudd når det ikke løper bidrag fra før`() {
+        val behandling = opprettBegrensetRevurdering()
+        val virkning = YearMonth.from(behandling.virkningstidspunkt)
+        behandling.leggTilForskudd(ÅrMånedsperiode(virkning.minusYears(1), virkning.plusMonths(3)))
+
+        val vedtak = behandling.fattVedtak()
+
+        assertSoftly(vedtak) {
+            periodeFor(virkning).skalVæreJustertTilForskuddet(vedtak)
+            periodeFor(virkning.plusMonths(3)).skalVæreUendretBidrag(null)
+            periodeFor(virkning.plusYears(2)).skalVæreUendretBidrag(null)
+        }
+    }
+
+    @Test
+    fun `skal videreføre løpende bidrag som er høyere enn forskuddet`() {
+        val behandling = opprettBegrensetRevurdering()
+        val virkning = YearMonth.from(behandling.virkningstidspunkt)
+        behandling.leggTilForskudd(ÅrMånedsperiode(virkning.minusYears(1), null))
+        behandling.leggTilLøpendeBidrag(BigDecimal("2500"), virkning.minusYears(1))
+
+        val vedtak = behandling.fattVedtak()
+
+        assertSoftly(vedtak) {
+            periodeFor(virkning).skalVæreUendretBidrag(BigDecimal("2500"))
+            periodeFor(virkning.plusYears(2)).skalVæreUendretBidrag(BigDecimal("2500"))
+        }
+    }
+
+    @Test
+    fun `skal videreføre løpende bidrag når endringen til forskuddet er under 12 prosent`() {
+        val behandling = opprettBegrensetRevurdering()
+        val virkning = YearMonth.from(behandling.virkningstidspunkt)
+        behandling.leggTilForskudd(ÅrMånedsperiode(virkning.minusYears(1), null))
+        behandling.leggTilLøpendeBidrag(BigDecimal("1900"), virkning.minusYears(1))
+
+        val vedtak = behandling.fattVedtak()
+
+        assertSoftly(vedtak.periodeFor(virkning)) {
+            resultatkode shouldBe Resultatkode.INGEN_ENDRING_UNDER_GRENSE.name
+            beløp?.setScale(0) shouldBe BigDecimal("1900")
+        }
+    }
+
+    @Test
+    fun `skal ikke begrense bidraget til forskuddet fra måneden barnetillegg til BP er varslet`() {
+        val behandling = opprettBegrensetRevurdering()
+        val virkning = YearMonth.from(behandling.virkningstidspunkt)
+        val varsletFra = virkning.plusMonths(6)
+        behandling.leggTilForskudd(ÅrMånedsperiode(virkning.minusYears(1), null))
+        behandling.leggTilLøpendeBidrag(BigDecimal("1000"), virkning.minusYears(1))
+        // BP mottar barnetillegg fra måneden etter virkningstidspunktet
+        behandling.leggTilBarnetillegg(testdataBarn1, behandling.bidragspliktig!!, medId = true)
+        behandling.søknadsbarn.first().varsletHjemmelListe =
+            listOf(VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD, varsletFra))
+
+        val vedtak = behandling.fattVedtak()
+
+        assertSoftly(vedtak) {
+            // BP mottar barnetillegg, men hjemmelen er ikke varslet ennå
+            periodeFor(virkning.plusMonths(2)).skalVæreJustertTilForskuddet(vedtak)
+            periodeFor(varsletFra.minusMonths(1)).skalVæreJustertTilForskuddet(vedtak)
+            periodeFor(varsletFra).skalVæreHøyereEnnForskuddet(vedtak)
+            periodeFor(virkning.plusYears(2)).skalVæreHøyereEnnForskuddet(vedtak)
+        }
+    }
+
+    @Test
+    fun `skal ilegge gebyr når det ikke løper bidrag fra før`() {
+        val behandling = opprettBegrensetRevurdering()
+        val virkning = YearMonth.from(behandling.virkningstidspunkt)
+        behandling.bidragspliktig!!.harGebyrsøknad = true
+        behandling.leggTilForskudd(ÅrMånedsperiode(virkning.minusYears(1), null))
+
+        val vedtak = behandling.fattVedtak()
+
+        vedtak.gebyrSkyldner().resultatkode shouldBe Resultatkode.GEBYR_ILAGT.name
+    }
+
+    @Test
+    fun `skal ikke ilegge gebyr når det løper bidrag fra før`() {
+        val behandling = opprettBegrensetRevurdering()
+        val virkning = YearMonth.from(behandling.virkningstidspunkt)
+        behandling.bidragspliktig!!.harGebyrsøknad = true
+        behandling.leggTilForskudd(ÅrMånedsperiode(virkning.minusYears(1), null))
+        behandling.leggTilLøpendeBidrag(BigDecimal("1000"), virkning.minusYears(1))
+
+        val vedtak = behandling.fattVedtak()
+
+        assertSoftly(vedtak.gebyrSkyldner()) {
+            resultatkode shouldBe Resultatkode.GEBYR_FRITATT.name
+            beløp shouldBe null
+        }
+    }
+
+    private fun opprettBegrensetRevurdering(): Behandling {
+        stubPersonConsumer()
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(true, typeBehandling = TypeBehandling.BIDRAG)
+        behandling.søknadstype = Behandlingstype.BEGRENSET_REVURDERING
+        behandling.inntekter =
+            mutableSetOf(
+                opprettInntekt(
+                    datoFom = YearMonth.from(behandling.virkningstidspunkt),
+                    datoTom = null,
+                    beløp = BigDecimal(10000000),
+                    kilde = Kilde.MANUELL,
+                    type = Inntektsrapportering.LØNN_MANUELT_BEREGNET,
+                    gjelderRolle = behandling.bidragspliktig!!,
+                    behandling = behandling,
+                ),
+                opprettInntekt(
+                    datoFom = YearMonth.from(behandling.virkningstidspunkt),
+                    datoTom = null,
+                    beløp = BigDecimal(10000),
+                    kilde = Kilde.MANUELL,
+                    type = Inntektsrapportering.LØNN_MANUELT_BEREGNET,
+                    gjelderRolle = behandling.bidragsmottaker!!,
+                    behandling = behandling,
+                ),
+            )
+        behandling.leggTilSamvær(ÅrMånedsperiode(behandling.virkningstidspunkt!!, null), medId = true)
+        behandling.leggTilNotat("Inntekt", NotatType.INNTEKT, behandling.bidragsmottaker)
+        behandling.leggTilNotat("Virkningstidspunkt", NotatType.VIRKNINGSTIDSPUNKT)
+        behandling.leggTilNotat("Boforhold", NotatType.BOFORHOLD)
+        behandling.leggTilNotat("Samvær", NotatType.SAMVÆR, behandling.søknadsbarn.first())
+        behandling.leggTilNotat("Underhold barn", NotatType.UNDERHOLDSKOSTNAD, behandling.søknadsbarn.first())
+        behandling.leggTilNotat("Underhold andre barn", NotatType.UNDERHOLDSKOSTNAD, behandling.bidragsmottaker)
+        behandling.grunnlag =
+            opprettAlleAktiveGrunnlagFraFil(
+                behandling,
+                erstattVariablerITestFil("grunnlagresponse_bp_bm"),
+            )
+        every { behandlingService.hentBehandlingById(any()) } returns behandling
+        every { sakConsumer.hentSak(any()) } returns opprettSakForBehandling(behandling)
+        return behandling
+    }
+
+    private fun Behandling.leggTilForskudd(vararg perioder: ÅrMånedsperiode) = leggTilGrunnlagBeløpshistorikk(
+        Grunnlagsdatatype.BELØPSHISTORIKK_FORSKUDD,
+        søknadsbarn.first(),
+        perioder.map { opprettStønadPeriodeDto(it, beløp = forskudd) },
+    )
+
+    private fun Behandling.leggTilLøpendeBidrag(beløp: BigDecimal, fra: YearMonth) = leggTilGrunnlagBeløpshistorikk(
+        Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG,
+        søknadsbarn.first(),
+        listOf(opprettStønadPeriodeDto(ÅrMånedsperiode(fra, null), beløp = beløp)),
+    )
+
+    private fun Behandling.fattVedtak(): OpprettVedtakRequestDto {
+        val opprettVedtakSlot = slot<OpprettVedtakRequestDto>()
+        every { vedtakConsumer.fatteVedtak(capture(opprettVedtakSlot)) } returns OpprettVedtakResponseDto(1, emptyList())
+
+        vedtakService.fatteVedtak(id!!, FatteVedtakRequestDto(innkrevingUtsattAntallDager = 3))
+
+        val vedtak = opprettVedtakSlot.captured
+        vedtak.stønadsendringListe shouldHaveSize 1
+        return vedtak
+    }
+
+    private fun OpprettVedtakRequestDto.periodeFor(måned: YearMonth): OpprettPeriodeRequestDto = stønadsendringListe.first().periodeListe.first {
+        !måned.isBefore(it.periode.fom) && (it.periode.til == null || måned.isBefore(it.periode.til))
+    }
+
+    private fun OpprettVedtakRequestDto.gebyrSkyldner() = engangsbeløpListe.first { it.type == Engangsbeløptype.GEBYR_SKYLDNER }
+
+    private fun OpprettPeriodeRequestDto.skalVæreUendretBidrag(løpendeBidrag: BigDecimal?) {
+        resultatkode shouldBe Resultatkode.UENDRET_BIDRAG.name
+        beløp?.setScale(0) shouldBe løpendeBidrag
+    }
+
+    private fun OpprettPeriodeRequestDto.skalVæreJustertTilForskuddet(vedtak: OpprettVedtakRequestDto) {
+        beløp?.setScale(0) shouldBe forskudd
+        sluttberegning(vedtak).bidragJustertTilForskuddssats shouldBe true
+    }
+
+    private fun OpprettPeriodeRequestDto.skalVæreHøyereEnnForskuddet(vedtak: OpprettVedtakRequestDto) {
+        resultatkode shouldBe Resultatkode.BEREGNET_BIDRAG.name
+        beløp!! shouldBeGreaterThan forskudd
+        sluttberegning(vedtak).bidragJustertTilForskuddssats shouldBe false
+    }
+
+    private fun OpprettPeriodeRequestDto.sluttberegning(vedtak: OpprettVedtakRequestDto) = vedtak.grunnlagListe
+        .finnGrunnlagSomErReferertFraGrunnlagsreferanseListe(Grunnlagstype.SLUTTBEREGNING_BARNEBIDRAG, grunnlagReferanseListe)
+        .first()
+        .innholdTilObjekt<SluttberegningBarnebidragV2>()
+}
