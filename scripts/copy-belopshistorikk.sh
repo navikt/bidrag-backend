@@ -52,7 +52,8 @@ Options:
   --cutoff <date|timestamp>      Only include rows with opprettet_tidspunkt / gyldig_fra <= cutoff (default: now).
                                  Accepts YYYY-MM-DD (inclusive end of day) or YYYY-MM-DD[T| ]HH:MM[:SS].
   --skip-enhet-check             Skip enhet 2103/4883 verification against bidrag-vedtak
-  --batch-size <n>               Number of stønad/engangsbeløp rows per export batch (default: 5000)
+  --batch-size <n>               Number of stønad/engangsbeløp rows per batch (default: 5000)
+  --jobs, -j <n>                 Number of parallel export/import workers (default: 4)
   --dry-run                      Run full import in target inside a transaction and ROLLBACK
   --yes                          Skip interactive target-database confirmation prompt
   --allow-target-db <name>       Override allowed target DB regex (never allows *prod*)
@@ -97,6 +98,7 @@ SAK=""
 COPY_ALL=false
 CUTOFF=""
 BATCH_SIZE=5000
+JOBS=4
 SKIP_ENHET_CHECK=false
 DRY_RUN=false
 AUTO_YES=false
@@ -138,6 +140,8 @@ while [[ $# -gt 0 ]]; do
         --cutoff=*) CUTOFF="${1#*=}"; shift ;;
         --batch-size) BATCH_SIZE="${2:-}"; shift 2 ;;
         --batch-size=*) BATCH_SIZE="${1#*=}"; shift ;;
+        --jobs|-j) JOBS="${2:-}"; shift 2 ;;
+        --jobs=*) JOBS="${1#*=}"; shift ;;
         --skip-enhet-check) SKIP_ENHET_CHECK=true; shift ;;
         --dry-run) DRY_RUN=true; shift ;;
         --yes) AUTO_YES=true; shift ;;
@@ -155,6 +159,11 @@ fi
 
 if [[ ! "$BATCH_SIZE" =~ ^[1-9][0-9]*$ ]]; then
     echo "ERROR: --batch-size must be a positive integer. Got: $BATCH_SIZE" >&2
+    exit 1
+fi
+
+if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "ERROR: --jobs must be a positive integer. Got: $JOBS" >&2
     exit 1
 fi
 
@@ -407,103 +416,68 @@ else
     SAK_FILTER_E=""
 fi
 
-# Step 2: Export from source bidrag-belopshistorikk in batched REPEATABLE READ + READ ONLY transactions
-echo ""
-echo "[1/2] Exporting from source '${SOURCE_DB_NAME}' (read-only, batch size ${BATCH_SIZE})..."
+# Inspect target initial max IDs (non-overlapping batches stream directly via FIFOs)
+IFS=$'\t' read -r TGT_MAX_STONAD TGT_MAX_PERIODE TGT_MAX_ENGANGSBELOP <<< "$(psql_target -Atq -F $'\t' -c "
+    SELECT
+        COALESCE((SELECT MAX(stønadsid) FROM stønad), 0),
+        COALESCE((SELECT MAX(periodeid) FROM periode), 0),
+        COALESCE((SELECT MAX(engangsbeløpsid) FROM engangsbeløp), 0);
+")"
 
-psql_source -Atq -c "
-    SELECT s.stønadsid
-    FROM stønad s
-    WHERE ${SAK_FILTER_S}s.opprettet_tidspunkt <= ${CUTOFF_SQL}
-      AND EXISTS (SELECT 1 FROM periode p WHERE p.stønadsid = s.stønadsid AND p.gyldig_fra <= ${CUTOFF_SQL} ${BLOCKED_VEDTAK_FILTER})
-    ORDER BY s.stønadsid;
-" > "$TMPDIR/eligible_stonad_ids.txt"
-
-psql_source -Atq -c "
-    SELECT e.engangsbeløpsid
-    FROM engangsbeløp e
-    WHERE ${SAK_FILTER_E}e.opprettet_tidspunkt <= ${CUTOFF_SQL} ${BLOCKED_VEDTAK_FILTER}
-    ORDER BY e.engangsbeløpsid;
-" > "$TMPDIR/eligible_engangsbelop_ids.txt"
-
-STONAD_COUNT="$(wc -l < "$TMPDIR/eligible_stonad_ids.txt" | tr -d ' ')"
-EB_COUNT="$(wc -l < "$TMPDIR/eligible_engangsbelop_ids.txt" | tr -d ' ')"
-
-if [[ "$STONAD_COUNT" -eq 0 && "$EB_COUNT" -eq 0 ]]; then
-    echo "No eligible stønad or engangsbeløp rows found (${MODE_DISPLAY}). Nothing written to $TARGET_DB_NAME."
-    exit 0
+TARGET_IS_EMPTY=false
+if [[ "$TGT_MAX_STONAD" -eq 0 && "$TGT_MAX_PERIODE" -eq 0 && "$TGT_MAX_ENGANGSBELOP" -eq 0 ]]; then
+    TARGET_IS_EMPTY=true
+    echo "Target tables are empty: using direct FIFO streaming (preserving original IDs)."
+else
+    echo "Target tables contain existing rows: using hybrid direct FIFO streaming + resume-skip."
+    if [[ "$DRY_RUN" == "false" ]]; then
+        IFS=$'\t' read -r SRC_MAX_STONAD SRC_MAX_PERIODE SRC_MAX_ENGANGSBELOP <<< "$(psql_source -Atq -F $'\t' -c "
+            SELECT
+                COALESCE((SELECT MAX(stønadsid) FROM stønad), 0),
+                COALESCE((SELECT MAX(periodeid) FROM periode), 0),
+                COALESCE((SELECT MAX(engangsbeløpsid) FROM engangsbeløp), 0);
+        ")"
+        psql_target -q -c "
+            SELECT setval(pg_get_serial_sequence('stønad', 'stønadsid'), GREATEST(${SRC_MAX_STONAD}, ${TGT_MAX_STONAD}, 1), true);
+            SELECT setval(pg_get_serial_sequence('periode', 'periodeid'), GREATEST(${SRC_MAX_PERIODE}, ${TGT_MAX_PERIODE}, 1), true);
+            SELECT setval(pg_get_serial_sequence('engangsbeløp', 'engangsbeløpsid'), GREATEST(${SRC_MAX_ENGANGSBELOP}, ${TGT_MAX_ENGANGSBELOP}, 1), true);
+        " >/dev/null
+    fi
 fi
 
-: > "$TMPDIR/stonad.csv"
-: > "$TMPDIR/periode.csv"
-: > "$TMPDIR/engangsbelop.csv"
-
-if [[ "$STONAD_COUNT" -gt 0 ]]; then
-    split_ids_into_batches "$TMPDIR/eligible_stonad_ids.txt" "$BATCH_SIZE" "$TMPDIR/stonad_batch"
-    BATCH_FILES=("$TMPDIR"/stonad_batch_*.ids)
-    TOTAL_BATCHES="${#BATCH_FILES[@]}"
-    BATCH_NUM=0
-    for batch_file in "${BATCH_FILES[@]}"; do
-        BATCH_NUM=$((BATCH_NUM + 1))
-        BATCH_COUNT="$(wc -l < "$batch_file" | tr -d ' ')"
-        BATCH_IDS="$(join_ids_csv "$batch_file")"
-        IS_FIRST_BATCH="false"
-        [[ "$BATCH_NUM" -eq 1 ]] && IS_FIRST_BATCH="true"
-        echo "  Stønad/periode batch ${BATCH_NUM}/${TOTAL_BATCHES} (${BATCH_COUNT} stønad)..."
-        cat > "$TMPDIR/export_source.sql" <<EOF
-BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
-
-\copy (SELECT s.stønadsid, s.type, s.sak, s.skyldner, s.kravhaver, s.mottaker, s.neste_indeksreguleringsår, s.innkreving, s.opprettet_av, s.opprettet_tidspunkt, s.endret_av, s.endret_tidspunkt FROM stønad s WHERE s.stønadsid IN (${BATCH_IDS})) TO '$TMPDIR/batch_stonad.csv' WITH (FORMAT csv)
-\copy (SELECT p.periodeid, p.fom, p.til, p.stønadsid, p.vedtaksid, p.gyldig_fra, p.gyldig_til, p.periode_gjort_ugyldig_av_vedtaksid, p.beløp, p.valutakode, p.resultatkode FROM periode p WHERE p.stønadsid IN (${BATCH_IDS}) AND p.gyldig_fra <= ${CUTOFF_SQL} ${BLOCKED_VEDTAK_FILTER}) TO '$TMPDIR/batch_periode.csv' WITH (FORMAT csv)
-
-ROLLBACK;
-EOF
-        psql_source -q -f "$TMPDIR/export_source.sql"
-        append_batch_csv "$TMPDIR/batch_stonad.csv" "$TMPDIR/stonad.csv" "$IS_FIRST_BATCH"
-        append_batch_csv "$TMPDIR/batch_periode.csv" "$TMPDIR/periode.csv" "$IS_FIRST_BATCH"
-    done
-fi
-
-if [[ "$EB_COUNT" -gt 0 ]]; then
-    split_ids_into_batches "$TMPDIR/eligible_engangsbelop_ids.txt" "$BATCH_SIZE" "$TMPDIR/eb_batch"
-    BATCH_FILES=("$TMPDIR"/eb_batch_*.ids)
-    TOTAL_BATCHES="${#BATCH_FILES[@]}"
-    BATCH_NUM=0
-    for batch_file in "${BATCH_FILES[@]}"; do
-        BATCH_NUM=$((BATCH_NUM + 1))
-        BATCH_COUNT="$(wc -l < "$batch_file" | tr -d ' ')"
-        BATCH_IDS="$(join_ids_csv "$batch_file")"
-        IS_FIRST_BATCH="false"
-        [[ "$BATCH_NUM" -eq 1 ]] && IS_FIRST_BATCH="true"
-        echo "  Engangsbeløp batch ${BATCH_NUM}/${TOTAL_BATCHES} (${BATCH_COUNT} rows)..."
-        cat > "$TMPDIR/export_source.sql" <<EOF
-BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
-
-\copy (SELECT e.engangsbeløpsid, e.type, e.sak, e.skyldner, e.kravhaver, e.mottaker, e.vedtaksid, e.gyldig_fra, e.gyldig_til, e.gjort_ugyldig_av_vedtaksid, e.beløp, e.betalt_beløp, e.valutakode, e.resultatkode, e.innkreving, e.referanse, e.opprettet_av, e.opprettet_tidspunkt, e.endret_av, e.endret_tidspunkt FROM engangsbeløp e WHERE e.engangsbeløpsid IN (${BATCH_IDS})) TO '$TMPDIR/batch_engangsbelop.csv' WITH (FORMAT csv)
-
-ROLLBACK;
-EOF
-        psql_source -q -f "$TMPDIR/export_source.sql"
-        append_batch_csv "$TMPDIR/batch_engangsbelop.csv" "$TMPDIR/engangsbelop.csv" "$IS_FIRST_BATCH"
-    done
-fi
-
-# Step 3: Import into target inside a single transaction with DB-level guard
 END_TX="COMMIT;"
-END_TX_MSG="  Committing transaction..."
 if [[ "$DRY_RUN" == "true" ]]; then
     END_TX="ROLLBACK;"
-    END_TX_MSG="  Rolling back transaction (DRY RUN)..."
-    echo "DRY RUN enabled: target transaction will be rolled back."
+    echo "DRY RUN enabled: every batch transaction will be rolled back."
 fi
 
-echo ""
-echo "[2/2] Importing into target '${TARGET_DB_NAME}'..."
+stream_stonad_batch() {
+    local batch_num="$1"
+    local batch_count="$2"
+    local filter_a="$3"
+    local filter_b="$4"
+    local batch_dir="$5"
+    local stonad_where="$6"
+    local periode_where="$7"
 
-cat > "$TMPDIR/import_target.sql" <<EOF
+    mkfifo "$batch_dir/stonad.fifo" "$batch_dir/periode.fifo"
+
+    cat > "$batch_dir/stream_export.sql" <<EOF
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL max_parallel_workers_per_gather = 0;
+SET LOCAL work_mem = '16MB';
+
+\copy (SELECT s.stønadsid, s.type, s.sak, s.skyldner, s.kravhaver, s.mottaker, s.neste_indeksreguleringsår, s.innkreving, s.opprettet_av, s.opprettet_tidspunkt, s.endret_av, s.endret_tidspunkt FROM stønad s WHERE ${stonad_where}) TO '$batch_dir/stonad.fifo' WITH (FORMAT csv)
+\copy (SELECT p.periodeid, p.fom, p.til, p.stønadsid, p.vedtaksid, p.gyldig_fra, p.gyldig_til, p.periode_gjort_ugyldig_av_vedtaksid, p.beløp, p.valutakode, p.resultatkode FROM periode p WHERE ${periode_where}) TO '$batch_dir/periode.fifo' WITH (FORMAT csv)
+
+ROLLBACK;
+EOF
+
+    cat > "$batch_dir/stream_import.sql" <<EOF
 BEGIN;
+SET LOCAL synchronous_commit = off;
+SET LOCAL work_mem = '64MB';
 
--- Hard safety guard inside the target database transaction
 DO \$\$
 DECLARE
     db_name text := current_database();
@@ -516,7 +490,115 @@ BEGIN
     END IF;
 END \$\$;
 
-\echo '  Creating staging tables...'
+\copy stønad (stønadsid, type, sak, skyldner, kravhaver, mottaker, neste_indeksreguleringsår, innkreving, opprettet_av, opprettet_tidspunkt, endret_av, endret_tidspunkt) FROM '$batch_dir/stonad.fifo' WITH (FORMAT csv)
+\copy periode (periodeid, fom, til, stønadsid, vedtaksid, gyldig_fra, gyldig_til, periode_gjort_ugyldig_av_vedtaksid, beløp, valutakode, resultatkode) FROM '$batch_dir/periode.fifo' WITH (FORMAT csv)
+
+\copy (SELECT ${batch_count}, ${batch_count}, 0, (SELECT COUNT(*) FROM periode WHERE stønadsid BETWEEN ${filter_a} AND ${filter_b}), (SELECT COUNT(*) FROM periode WHERE stønadsid BETWEEN ${filter_a} AND ${filter_b}), 0, 0) TO '$TMPDIR/stats_st_${batch_num}.tsv' WITH (FORMAT text)
+
+${END_TX}
+EOF
+
+    run_fifo_stream_pair "$SOURCE_URL" "$batch_dir/stream_export.sql" "$TARGET_URL" "$batch_dir/stream_import.sql"
+}
+
+process_stonad_batch() {
+    local batch_num="$1"
+    local total_batches="$2"
+    local batch_count="$3"
+    local filter_mode="$4"
+    local filter_a="$5"
+    local filter_b="$6"
+    local t_start=$SECONDS
+
+    local batch_dir="$TMPDIR/st_${batch_num}"
+    mkdir -p "$batch_dir"
+
+    local stonad_where periode_where
+    if [[ "$filter_mode" == "range" ]]; then
+        stonad_where="s.stønadsid BETWEEN ${filter_a} AND ${filter_b} AND ${SAK_FILTER_S}s.opprettet_tidspunkt <= ${CUTOFF_SQL} AND EXISTS (SELECT 1 FROM periode p WHERE p.stønadsid = s.stønadsid AND p.gyldig_fra <= ${CUTOFF_SQL} ${BLOCKED_VEDTAK_FILTER})"
+        periode_where="p.stønadsid BETWEEN ${filter_a} AND ${filter_b} AND p.gyldig_fra <= ${CUTOFF_SQL} ${BLOCKED_VEDTAK_FILTER} AND EXISTS (SELECT 1 FROM stønad s WHERE s.stønadsid = p.stønadsid AND ${SAK_FILTER_S}s.opprettet_tidspunkt <= ${CUTOFF_SQL})"
+    else
+        stonad_where="s.stønadsid IN (${filter_a})"
+        periode_where="p.stønadsid IN (${filter_a}) AND p.gyldig_fra <= ${CUTOFF_SQL} ${BLOCKED_VEDTAK_FILTER}"
+    fi
+
+    local can_stream=false
+    if [[ "$filter_mode" == "range" ]]; then
+        batch_count="$(psql_source -Atq -c "SELECT COUNT(*) FROM stønad s WHERE ${stonad_where};")"
+        if [[ "$batch_count" -eq 0 ]]; then
+            printf '0\t0\t0\t0\t0\t0\t0\n' > "$TMPDIR/stats_st_${batch_num}.tsv"
+            rm -rf "$batch_dir"
+            return 0
+        fi
+        if [[ "$TARGET_IS_EMPTY" == "true" ]]; then
+            can_stream=true
+        else
+            local tgt_in_range=0
+            if [[ "$filter_a" -le "$TGT_MAX_STONAD" ]]; then
+                tgt_in_range="$(psql_target -Atq -c "SELECT COUNT(*) FROM stønad WHERE stønadsid BETWEEN ${filter_a} AND ${filter_b};")"
+                if [[ "$tgt_in_range" -ge "$batch_count" ]]; then
+                    printf '%s\t0\t%s\t0\t0\t0\t0\n' "$batch_count" "$batch_count" > "$TMPDIR/stats_st_${batch_num}.tsv"
+                    rm -rf "$batch_dir"
+                    echo "  Stønad/periode batch ${batch_num}/${total_batches} skipped (${batch_count} stønad already in target)."
+                    return 0
+                fi
+            fi
+            if [[ "$tgt_in_range" -eq 0 ]]; then
+                can_stream=true
+            fi
+        fi
+    fi
+
+    if [[ "$can_stream" == "true" ]]; then
+        if stream_stonad_batch "$batch_num" "$batch_count" "$filter_a" "$filter_b" "$batch_dir" "$stonad_where" "$periode_where" 2>"$batch_dir/stream_err.log"; then
+            rm -rf "$batch_dir"
+            echo "  Stønad/periode batch ${batch_num}/${total_batches} done in $((SECONDS - t_start))s [stream] (${batch_count} stønad)."
+            return 0
+        fi
+        if grep -q "duplicate key value violates unique constraint" "$batch_dir/stream_err.log"; then
+            echo "  Stønad/periode batch ${batch_num}/${total_batches} hit a key conflict during stream; falling back to merge..." >&2
+            rm -rf "$batch_dir"
+            mkdir -p "$batch_dir"
+        else
+            cat "$batch_dir/stream_err.log" >&2
+            rm -rf "$batch_dir"
+            return 1
+        fi
+    fi
+
+    cat > "$batch_dir/export.sql" <<EOF
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL max_parallel_workers_per_gather = 0;
+SET LOCAL work_mem = '16MB';
+
+\copy (SELECT s.stønadsid, s.type, s.sak, s.skyldner, s.kravhaver, s.mottaker, s.neste_indeksreguleringsår, s.innkreving, s.opprettet_av, s.opprettet_tidspunkt, s.endret_av, s.endret_tidspunkt FROM stønad s WHERE ${stonad_where}) TO '$batch_dir/stonad.csv' WITH (FORMAT csv)
+\copy (SELECT p.periodeid, p.fom, p.til, p.stønadsid, p.vedtaksid, p.gyldig_fra, p.gyldig_til, p.periode_gjort_ugyldig_av_vedtaksid, p.beløp, p.valutakode, p.resultatkode FROM periode p WHERE ${periode_where}) TO '$batch_dir/periode.csv' WITH (FORMAT csv)
+
+ROLLBACK;
+EOF
+
+    local t_exp_start=$SECONDS
+    psql_source -q -f "$batch_dir/export.sql"
+    local t_exp=$((SECONDS - t_exp_start))
+    local t_imp_start=$SECONDS
+
+    cat > "$batch_dir/import.sql" <<EOF
+BEGIN;
+SET LOCAL synchronous_commit = off;
+SET LOCAL work_mem = '64MB';
+
+DO \$\$
+DECLARE
+    db_name text := current_database();
+BEGIN
+    IF db_name ILIKE '%prod%' THEN
+        RAISE EXCEPTION 'SAFETY ABORT: Connected to production database (%).', db_name;
+    END IF;
+    IF db_name !~ '^(${ALLOWED_TARGET_DBS})\$' THEN
+        RAISE EXCEPTION 'SAFETY ABORT: Expected database matching %, got %.', '${ALLOWED_TARGET_DBS}', db_name;
+    END IF;
+END \$\$;
+
 CREATE TEMP TABLE _stg_stonad (
     old_id integer,
     type varchar(20),
@@ -546,76 +628,97 @@ CREATE TEMP TABLE _stg_periode (
     resultatkode varchar(255)
 ) ON COMMIT DROP;
 
-CREATE TEMP TABLE _stg_engangsbelop (
-    old_id integer,
-    type varchar(50),
+\copy _stg_stonad FROM '$batch_dir/stonad.csv' WITH (FORMAT csv)
+\copy _stg_periode FROM '$batch_dir/periode.csv' WITH (FORMAT csv)
+EOF
+
+    if [[ "$TARGET_IS_EMPTY" == "true" ]]; then
+        cat >> "$batch_dir/import.sql" <<EOF
+
+CREATE TEMP TABLE _inserted_stonad (stønadsid integer) ON COMMIT DROP;
+WITH ins AS (
+    INSERT INTO stønad (
+        stønadsid, type, sak, skyldner, kravhaver, mottaker,
+        neste_indeksreguleringsår, innkreving,
+        opprettet_av, opprettet_tidspunkt, endret_av, endret_tidspunkt
+    )
+    SELECT
+        s.old_id, s.type, s.sak, s.skyldner, s.kravhaver, s.mottaker,
+        s.neste_indeksreguleringsår, s.innkreving,
+        s.opprettet_av, s.opprettet_tidspunkt, s.endret_av, s.endret_tidspunkt
+    FROM _stg_stonad s
+    ON CONFLICT DO NOTHING
+    RETURNING stønadsid
+)
+INSERT INTO _inserted_stonad SELECT stønadsid FROM ins;
+
+CREATE TEMP TABLE _inserted_periode (periodeid integer) ON COMMIT DROP;
+WITH ins AS (
+    INSERT INTO periode (
+        periodeid, fom, til, stønadsid, vedtaksid, gyldig_fra, gyldig_til,
+        periode_gjort_ugyldig_av_vedtaksid, beløp, valutakode, resultatkode
+    )
+    SELECT
+        p.old_id, p.fom, p.til, p.old_stonadsid, p.vedtaksid, p.gyldig_fra, p.gyldig_til,
+        p.periode_gjort_ugyldig_av_vedtaksid, p.beløp, p.valutakode, p.resultatkode
+    FROM _stg_periode p
+    JOIN _inserted_stonad ins_s ON ins_s.stønadsid = p.old_stonadsid
+    ON CONFLICT DO NOTHING
+    RETURNING periodeid
+)
+INSERT INTO _inserted_periode SELECT periodeid FROM ins;
+
+\copy (SELECT (SELECT COUNT(*) FROM _stg_stonad), (SELECT COUNT(*) FROM _inserted_stonad), (SELECT COUNT(*) FROM _stg_stonad) - (SELECT COUNT(*) FROM _inserted_stonad), (SELECT COUNT(*) FROM _stg_periode), (SELECT COUNT(*) FROM _inserted_periode), 0, 0) TO '$TMPDIR/stats_st_${batch_num}.tsv' WITH (FORMAT text)
+
+${END_TX}
+EOF
+    else
+        cat >> "$batch_dir/import.sql" <<EOF
+
+CREATE TEMP TABLE _inserted_stonad (
+    stønadsid integer PRIMARY KEY,
+    type varchar(20),
     sak varchar(20),
     skyldner varchar(20),
-    kravhaver varchar(20),
-    mottaker varchar(20),
-    vedtaksid integer,
-    gyldig_fra timestamp,
-    gyldig_til timestamp,
-    gjort_ugyldig_av_vedtaksid integer,
-    beløp double precision,
-    betalt_beløp double precision,
-    valutakode varchar(10),
-    resultatkode varchar(255),
-    innkreving varchar(20),
-    referanse text,
-    opprettet_av varchar(50),
-    opprettet_tidspunkt timestamp,
-    endret_av varchar(50),
-    endret_tidspunkt timestamp
+    kravhaver varchar(20)
 ) ON COMMIT DROP;
 
-\echo '  Loading exported CSV files into staging tables...'
-\copy _stg_stonad FROM '$TMPDIR/stonad.csv' WITH (FORMAT csv)
-\copy _stg_periode FROM '$TMPDIR/periode.csv' WITH (FORMAT csv)
-\copy _stg_engangsbelop FROM '$TMPDIR/engangsbelop.csv' WITH (FORMAT csv)
+WITH ins AS (
+    INSERT INTO stønad (
+        type, sak, skyldner, kravhaver, mottaker,
+        neste_indeksreguleringsår, innkreving,
+        opprettet_av, opprettet_tidspunkt, endret_av, endret_tidspunkt
+    )
+    SELECT
+        s.type, s.sak, s.skyldner, s.kravhaver, s.mottaker,
+        s.neste_indeksreguleringsår, s.innkreving,
+        s.opprettet_av, s.opprettet_tidspunkt, s.endret_av, s.endret_tidspunkt
+    FROM _stg_stonad s
+    ORDER BY s.old_id
+    ON CONFLICT (type, sak, skyldner, kravhaver) DO NOTHING
+    RETURNING stønadsid, type, sak, skyldner, kravhaver
+)
+INSERT INTO _inserted_stonad SELECT stønadsid, type, sak, skyldner, kravhaver FROM ins;
 
--- 1. Insert stønad (or resolve existing stønadsid on UNIQUE(type, sak, skyldner, kravhaver))
-\echo '  Inserting stønad...'
 CREATE TEMP TABLE _map_stonad (
     old_id integer PRIMARY KEY,
     new_id integer NOT NULL,
     was_inserted boolean NOT NULL
 ) ON COMMIT DROP;
 
-DO \$\$
-DECLARE
-    r record;
-    v_id integer;
-BEGIN
-    FOR r IN SELECT * FROM _stg_stonad ORDER BY old_id LOOP
-        INSERT INTO stønad (
-            type, sak, skyldner, kravhaver, mottaker,
-            neste_indeksreguleringsår, innkreving,
-            opprettet_av, opprettet_tidspunkt, endret_av, endret_tidspunkt
-        ) VALUES (
-            r.type, r.sak, r.skyldner, r.kravhaver, r.mottaker,
-            r.neste_indeksreguleringsår, r.innkreving,
-            r.opprettet_av, r.opprettet_tidspunkt, r.endret_av, r.endret_tidspunkt
-        )
-        ON CONFLICT (type, sak, skyldner, kravhaver) DO NOTHING
-        RETURNING stønadsid INTO v_id;
+INSERT INTO _map_stonad (old_id, new_id, was_inserted)
+SELECT
+    s.old_id,
+    t.stønadsid,
+    (ins.stønadsid IS NOT NULL)
+FROM _stg_stonad s
+JOIN stønad t
+  ON t.type = s.type
+ AND t.sak = s.sak
+ AND t.skyldner = s.skyldner
+ AND t.kravhaver = s.kravhaver
+LEFT JOIN _inserted_stonad ins ON ins.stønadsid = t.stønadsid;
 
-        IF v_id IS NOT NULL THEN
-            INSERT INTO _map_stonad (old_id, new_id, was_inserted) VALUES (r.old_id, v_id, true);
-        ELSE
-            SELECT s.stønadsid INTO v_id
-            FROM stønad s
-            WHERE s.type = r.type
-              AND s.sak = r.sak
-              AND s.skyldner = r.skyldner
-              AND s.kravhaver = r.kravhaver;
-            INSERT INTO _map_stonad (old_id, new_id, was_inserted) VALUES (r.old_id, v_id, false);
-        END IF;
-    END LOOP;
-END \$\$;
-
--- 2. Insert periode with remapped stønadsid, skipping duplicates (including NULL periode_gjort_ugyldig_av_vedtaksid)
-\echo '  Inserting periode...'
 CREATE TEMP TABLE _inserted_periode (periodeid integer) ON COMMIT DROP;
 
 WITH ins AS (
@@ -642,10 +745,206 @@ WITH ins AS (
 )
 INSERT INTO _inserted_periode SELECT periodeid FROM ins;
 
--- 3. Insert engangsbeløp, skipping existing rows idempotently
-\echo '  Inserting engangsbeløp...'
-CREATE TEMP TABLE _inserted_engangsbelop (engangsbeløpsid integer) ON COMMIT DROP;
+\copy (SELECT (SELECT COUNT(*) FROM _stg_stonad), (SELECT COUNT(*) FROM _map_stonad WHERE was_inserted), (SELECT COUNT(*) FROM _map_stonad WHERE NOT was_inserted), (SELECT COUNT(*) FROM _stg_periode), (SELECT COUNT(*) FROM _inserted_periode), 0, 0) TO '$TMPDIR/stats_st_${batch_num}.tsv' WITH (FORMAT text)
 
+${END_TX}
+EOF
+    fi
+
+    psql_target -q -f "$batch_dir/import.sql"
+    local t_imp=$((SECONDS - t_imp_start))
+    rm -rf "$batch_dir"
+    echo "  Stønad/periode batch ${batch_num}/${total_batches} done in $((SECONDS - t_start))s (export ${t_exp}s, import ${t_imp}s) [merge] (${batch_count} stønad)."
+}
+
+stream_engangsbelop_batch() {
+    local batch_num="$1"
+    local batch_count="$2"
+    local batch_dir="$3"
+    local eb_where="$4"
+
+    mkfifo "$batch_dir/engangsbelop.fifo"
+
+    cat > "$batch_dir/stream_export.sql" <<EOF
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL max_parallel_workers_per_gather = 0;
+SET LOCAL work_mem = '16MB';
+
+\copy (SELECT e.engangsbeløpsid, e.type, e.sak, e.skyldner, e.kravhaver, e.mottaker, e.vedtaksid, e.gyldig_fra, e.gyldig_til, e.gjort_ugyldig_av_vedtaksid, e.beløp, e.betalt_beløp, e.valutakode, e.resultatkode, e.innkreving, e.referanse, e.opprettet_av, e.opprettet_tidspunkt, e.endret_av, e.endret_tidspunkt FROM engangsbeløp e WHERE ${eb_where}) TO '$batch_dir/engangsbelop.fifo' WITH (FORMAT csv)
+
+ROLLBACK;
+EOF
+
+    cat > "$batch_dir/stream_import.sql" <<EOF
+BEGIN;
+SET LOCAL synchronous_commit = off;
+SET LOCAL work_mem = '64MB';
+
+DO \$\$
+DECLARE
+    db_name text := current_database();
+BEGIN
+    IF db_name ILIKE '%prod%' THEN
+        RAISE EXCEPTION 'SAFETY ABORT: Connected to production database (%).', db_name;
+    END IF;
+    IF db_name !~ '^(${ALLOWED_TARGET_DBS})\$' THEN
+        RAISE EXCEPTION 'SAFETY ABORT: Expected database matching %, got %.', '${ALLOWED_TARGET_DBS}', db_name;
+    END IF;
+END \$\$;
+
+\copy engangsbeløp (engangsbeløpsid, type, sak, skyldner, kravhaver, mottaker, vedtaksid, gyldig_fra, gyldig_til, gjort_ugyldig_av_vedtaksid, beløp, betalt_beløp, valutakode, resultatkode, innkreving, referanse, opprettet_av, opprettet_tidspunkt, endret_av, endret_tidspunkt) FROM '$batch_dir/engangsbelop.fifo' WITH (FORMAT csv)
+
+\copy (SELECT 0, 0, 0, 0, 0, ${batch_count}, ${batch_count}) TO '$TMPDIR/stats_eb_${batch_num}.tsv' WITH (FORMAT text)
+
+${END_TX}
+EOF
+
+    run_fifo_stream_pair "$SOURCE_URL" "$batch_dir/stream_export.sql" "$TARGET_URL" "$batch_dir/stream_import.sql"
+}
+
+process_engangsbelop_batch() {
+    local batch_num="$1"
+    local total_batches="$2"
+    local batch_count="$3"
+    local filter_mode="$4"
+    local filter_a="$5"
+    local filter_b="$6"
+    local t_start=$SECONDS
+
+    local batch_dir="$TMPDIR/eb_${batch_num}"
+    mkdir -p "$batch_dir"
+
+    local eb_where
+    if [[ "$filter_mode" == "range" ]]; then
+        eb_where="e.engangsbeløpsid BETWEEN ${filter_a} AND ${filter_b} AND ${SAK_FILTER_E}e.opprettet_tidspunkt <= ${CUTOFF_SQL} ${BLOCKED_VEDTAK_FILTER}"
+    else
+        eb_where="e.engangsbeløpsid IN (${filter_a})"
+    fi
+
+    local can_stream=false
+    if [[ "$filter_mode" == "range" ]]; then
+        batch_count="$(psql_source -Atq -c "SELECT COUNT(*) FROM engangsbeløp e WHERE ${eb_where};")"
+        if [[ "$batch_count" -eq 0 ]]; then
+            printf '0\t0\t0\t0\t0\t0\t0\n' > "$TMPDIR/stats_eb_${batch_num}.tsv"
+            rm -rf "$batch_dir"
+            return 0
+        fi
+        if [[ "$TARGET_IS_EMPTY" == "true" || "$filter_a" -gt "$TGT_MAX_ENGANGSBELOP" ]]; then
+            can_stream=true
+        else
+            local tgt_in_range
+            tgt_in_range="$(psql_target -Atq -c "SELECT COUNT(*) FROM engangsbeløp WHERE engangsbeløpsid BETWEEN ${filter_a} AND ${filter_b};")"
+            if [[ "$tgt_in_range" -ge "$batch_count" ]]; then
+                printf '0\t0\t0\t0\t0\t%s\t0\n' "$batch_count" > "$TMPDIR/stats_eb_${batch_num}.tsv"
+                rm -rf "$batch_dir"
+                echo "  Engangsbeløp batch ${batch_num}/${total_batches} skipped (${batch_count} rows already in target)."
+                return 0
+            fi
+            if [[ "$tgt_in_range" -eq 0 ]]; then
+                can_stream=true
+            fi
+        fi
+    fi
+
+    if [[ "$can_stream" == "true" ]]; then
+        if stream_engangsbelop_batch "$batch_num" "$batch_count" "$batch_dir" "$eb_where" 2>"$batch_dir/stream_err.log"; then
+            rm -rf "$batch_dir"
+            echo "  Engangsbeløp batch ${batch_num}/${total_batches} done in $((SECONDS - t_start))s [stream] (${batch_count} rows)."
+            return 0
+        fi
+        if grep -q "duplicate key value violates unique constraint" "$batch_dir/stream_err.log"; then
+            echo "  Engangsbeløp batch ${batch_num}/${total_batches} hit a key conflict during stream; falling back to merge..." >&2
+            rm -rf "$batch_dir"
+            mkdir -p "$batch_dir"
+        else
+            cat "$batch_dir/stream_err.log" >&2
+            rm -rf "$batch_dir"
+            return 1
+        fi
+    fi
+
+    cat > "$batch_dir/export.sql" <<EOF
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL max_parallel_workers_per_gather = 0;
+SET LOCAL work_mem = '16MB';
+
+\copy (SELECT e.engangsbeløpsid, e.type, e.sak, e.skyldner, e.kravhaver, e.mottaker, e.vedtaksid, e.gyldig_fra, e.gyldig_til, e.gjort_ugyldig_av_vedtaksid, e.beløp, e.betalt_beløp, e.valutakode, e.resultatkode, e.innkreving, e.referanse, e.opprettet_av, e.opprettet_tidspunkt, e.endret_av, e.endret_tidspunkt FROM engangsbeløp e WHERE ${eb_where}) TO '$batch_dir/engangsbelop.csv' WITH (FORMAT csv)
+
+ROLLBACK;
+EOF
+
+    local t_exp_start=$SECONDS
+    psql_source -q -f "$batch_dir/export.sql"
+    local t_exp=$((SECONDS - t_exp_start))
+    local t_imp_start=$SECONDS
+
+    cat > "$batch_dir/import.sql" <<EOF
+BEGIN;
+SET LOCAL synchronous_commit = off;
+SET LOCAL work_mem = '64MB';
+
+DO \$\$
+DECLARE
+    db_name text := current_database();
+BEGIN
+    IF db_name ILIKE '%prod%' THEN
+        RAISE EXCEPTION 'SAFETY ABORT: Connected to production database (%).', db_name;
+    END IF;
+    IF db_name !~ '^(${ALLOWED_TARGET_DBS})\$' THEN
+        RAISE EXCEPTION 'SAFETY ABORT: Expected database matching %, got %.', '${ALLOWED_TARGET_DBS}', db_name;
+    END IF;
+END \$\$;
+
+CREATE TEMP TABLE _stg_engangsbelop (
+    old_id integer,
+    type varchar(50),
+    sak varchar(20),
+    skyldner varchar(20),
+    kravhaver varchar(20),
+    mottaker varchar(20),
+    vedtaksid integer,
+    gyldig_fra timestamp,
+    gyldig_til timestamp,
+    gjort_ugyldig_av_vedtaksid integer,
+    beløp double precision,
+    betalt_beløp double precision,
+    valutakode varchar(10),
+    resultatkode varchar(255),
+    innkreving varchar(20),
+    referanse text,
+    opprettet_av varchar(50),
+    opprettet_tidspunkt timestamp,
+    endret_av varchar(50),
+    endret_tidspunkt timestamp
+) ON COMMIT DROP;
+
+\copy _stg_engangsbelop FROM '$batch_dir/engangsbelop.csv' WITH (FORMAT csv)
+
+CREATE TEMP TABLE _inserted_engangsbelop (engangsbeløpsid integer) ON COMMIT DROP;
+EOF
+
+    if [[ "$TARGET_IS_EMPTY" == "true" ]]; then
+        cat >> "$batch_dir/import.sql" <<EOF
+WITH ins AS (
+    INSERT INTO engangsbeløp (
+        engangsbeløpsid, type, sak, skyldner, kravhaver, mottaker, vedtaksid,
+        gyldig_fra, gyldig_til, gjort_ugyldig_av_vedtaksid,
+        beløp, betalt_beløp, valutakode, resultatkode, innkreving, referanse,
+        opprettet_av, opprettet_tidspunkt, endret_av, endret_tidspunkt
+    )
+    SELECT
+        e.old_id, e.type, e.sak, e.skyldner, e.kravhaver, e.mottaker, e.vedtaksid,
+        e.gyldig_fra, e.gyldig_til, e.gjort_ugyldig_av_vedtaksid,
+        e.beløp, e.betalt_beløp, e.valutakode, e.resultatkode, e.innkreving, e.referanse,
+        e.opprettet_av, e.opprettet_tidspunkt, e.endret_av, e.endret_tidspunkt
+    FROM _stg_engangsbelop e
+    ON CONFLICT DO NOTHING
+    RETURNING engangsbeløpsid
+)
+INSERT INTO _inserted_engangsbelop SELECT engangsbeløpsid FROM ins;
+EOF
+    else
+        cat >> "$batch_dir/import.sql" <<EOF
 WITH ins AS (
     INSERT INTO engangsbeløp (
         type, sak, skyldner, kravhaver, mottaker, vedtaksid,
@@ -673,28 +972,163 @@ WITH ins AS (
     RETURNING engangsbeløpsid
 )
 INSERT INTO _inserted_engangsbelop SELECT engangsbeløpsid FROM ins;
+EOF
+    fi
 
--- Summary report
-\echo '  Summary:'
-SELECT
-    (SELECT COUNT(*) FROM _stg_stonad) AS staged_stonad,
-    (SELECT COUNT(*) FROM _map_stonad WHERE was_inserted) AS inserted_stonad,
-    (SELECT COUNT(*) FROM _map_stonad WHERE NOT was_inserted) AS reused_existing_stonad,
-    (SELECT COUNT(*) FROM _stg_periode) AS staged_periode,
-    (SELECT COUNT(*) FROM _inserted_periode) AS inserted_periode,
-    (SELECT COUNT(*) FROM _stg_engangsbelop) AS staged_engangsbelop,
-    (SELECT COUNT(*) FROM _inserted_engangsbelop) AS inserted_engangsbelop;
+    cat >> "$batch_dir/import.sql" <<EOF
 
-\copy (SELECT CASE WHEN (SELECT COUNT(*) FROM _map_stonad WHERE NOT was_inserted) > 0 OR (SELECT COUNT(*) FROM _stg_periode) > (SELECT COUNT(*) FROM _inserted_periode) OR (SELECT COUNT(*) FROM _stg_engangsbelop) > (SELECT COUNT(*) FROM _inserted_engangsbelop) THEN 1 ELSE 0 END) TO '$TMPDIR/has_skipped.txt'
+\copy (SELECT 0, 0, 0, 0, 0, (SELECT COUNT(*) FROM _stg_engangsbelop), (SELECT COUNT(*) FROM _inserted_engangsbelop)) TO '$TMPDIR/stats_eb_${batch_num}.tsv' WITH (FORMAT text)
 
-\echo '${END_TX_MSG}'
 ${END_TX}
 EOF
 
-psql_target -q -f "$TMPDIR/import_target.sql"
+    psql_target -q -f "$batch_dir/import.sql"
+    local t_imp=$((SECONDS - t_imp_start))
+    rm -rf "$batch_dir"
+    echo "  Engangsbeløp batch ${batch_num}/${total_batches} done in $((SECONDS - t_start))s (export ${t_exp}s, import ${t_imp}s) [merge] (${batch_count} rows)."
+}
 
-HAS_SKIPPED="$(tr -d '[:space:]' < "$TMPDIR/has_skipped.txt" 2>/dev/null || echo 0)"
-if [[ "${HAS_SKIPPED}" == "1" ]]; then
+# Step 2: Plan batches and stream export -> import in parallel
+echo ""
+echo "[1/2] Planning batches from source '${SOURCE_DB_NAME}' (batch size ${BATCH_SIZE}, jobs ${JOBS})..."
+
+STONAD_BATCH_TOTAL=0
+EB_BATCH_TOTAL=0
+
+if [[ "$COPY_ALL" == "true" ]]; then
+    IFS=$'\t' read -r SRC_HAS_ST SRC_MIN_ST SRC_MAX_ST <<< "$(psql_source -Atq -F $'\t' -c "
+        SELECT
+            CASE WHEN EXISTS (SELECT 1 FROM stønad LIMIT 1) THEN 1 ELSE 0 END,
+            COALESCE(MIN(stønadsid), 0),
+            COALESCE(MAX(stønadsid), 0)
+        FROM stønad;
+    ")"
+    generate_id_range_batches "$SRC_HAS_ST" "$SRC_MIN_ST" "$SRC_MAX_ST" "$BATCH_SIZE" "$TMPDIR/stonad_ranges.tsv"
+
+    IFS=$'\t' read -r SRC_HAS_EB SRC_MIN_EB SRC_MAX_EB <<< "$(psql_source -Atq -F $'\t' -c "
+        SELECT
+            CASE WHEN EXISTS (SELECT 1 FROM engangsbeløp LIMIT 1) THEN 1 ELSE 0 END,
+            COALESCE(MIN(engangsbeløpsid), 0),
+            COALESCE(MAX(engangsbeløpsid), 0)
+        FROM engangsbeløp;
+    ")"
+    generate_id_range_batches "$SRC_HAS_EB" "$SRC_MIN_EB" "$SRC_MAX_EB" "$BATCH_SIZE" "$TMPDIR/eb_ranges.tsv"
+
+    STONAD_BATCH_TOTAL="$(wc -l < "$TMPDIR/stonad_ranges.tsv" | tr -d ' ')"
+    EB_BATCH_TOTAL="$(wc -l < "$TMPDIR/eb_ranges.tsv" | tr -d ' ')"
+    STONAD_COUNT="$((STONAD_BATCH_TOTAL > 0 ? (SRC_MAX_ST - SRC_MIN_ST + 1) : 0))"
+    EB_COUNT="$((EB_BATCH_TOTAL > 0 ? (SRC_MAX_EB - SRC_MIN_EB + 1) : 0))"
+else
+    psql_source -Atq -c "
+        SELECT s.stønadsid
+        FROM stønad s
+        WHERE ${SAK_FILTER_S}s.opprettet_tidspunkt <= ${CUTOFF_SQL}
+          AND EXISTS (SELECT 1 FROM periode p WHERE p.stønadsid = s.stønadsid AND p.gyldig_fra <= ${CUTOFF_SQL} ${BLOCKED_VEDTAK_FILTER})
+        ORDER BY s.stønadsid;
+    " > "$TMPDIR/eligible_stonad_ids.txt"
+
+    psql_source -Atq -c "
+        SELECT e.engangsbeløpsid
+        FROM engangsbeløp e
+        WHERE ${SAK_FILTER_E}e.opprettet_tidspunkt <= ${CUTOFF_SQL} ${BLOCKED_VEDTAK_FILTER}
+        ORDER BY e.engangsbeløpsid;
+    " > "$TMPDIR/eligible_engangsbelop_ids.txt"
+
+    STONAD_COUNT="$(wc -l < "$TMPDIR/eligible_stonad_ids.txt" | tr -d ' ')"
+    EB_COUNT="$(wc -l < "$TMPDIR/eligible_engangsbelop_ids.txt" | tr -d ' ')"
+fi
+
+if [[ "$STONAD_COUNT" -eq 0 && "$EB_COUNT" -eq 0 ]]; then
+    echo "No eligible stønad or engangsbeløp rows found (${MODE_DISPLAY}). Nothing written to $TARGET_DB_NAME."
+    exit 0
+fi
+
+echo ""
+echo "[2/2] Copying ${STONAD_COUNT} stønad + ${EB_COUNT} engangsbeløp into '${TARGET_DB_NAME}' (${JOBS} parallel worker(s))..."
+
+worker_pool_init "$JOBS"
+
+if [[ "$COPY_ALL" == "true" ]]; then
+    if [[ "$STONAD_BATCH_TOTAL" -gt 0 ]]; then
+        while IFS=$'\t' read -r batch_num first_id last_id batch_count; do
+            worker_pool_wait_for_slot
+            process_stonad_batch "$batch_num" "$STONAD_BATCH_TOTAL" "$batch_count" "range" "$first_id" "$last_id" &
+            worker_pool_register "$!"
+        done < "$TMPDIR/stonad_ranges.tsv"
+    fi
+    if [[ "$EB_BATCH_TOTAL" -gt 0 ]]; then
+        while IFS=$'\t' read -r batch_num first_id last_id batch_count; do
+            worker_pool_wait_for_slot
+            process_engangsbelop_batch "$batch_num" "$EB_BATCH_TOTAL" "$batch_count" "range" "$first_id" "$last_id" &
+            worker_pool_register "$!"
+        done < "$TMPDIR/eb_ranges.tsv"
+    fi
+else
+    if [[ "$STONAD_COUNT" -gt 0 ]]; then
+        split_ids_into_batches "$TMPDIR/eligible_stonad_ids.txt" "$BATCH_SIZE" "$TMPDIR/stonad_batch"
+        BATCH_FILES=("$TMPDIR"/stonad_batch_*.ids)
+        STONAD_BATCH_TOTAL="${#BATCH_FILES[@]}"
+        BATCH_NUM=0
+        for batch_file in "${BATCH_FILES[@]}"; do
+            BATCH_NUM=$((BATCH_NUM + 1))
+            BATCH_COUNT="$(wc -l < "$batch_file" | tr -d ' ')"
+            BATCH_IDS="$(join_ids_csv "$batch_file")"
+            worker_pool_wait_for_slot
+            process_stonad_batch "$BATCH_NUM" "$STONAD_BATCH_TOTAL" "$BATCH_COUNT" "ids" "$BATCH_IDS" "" &
+            worker_pool_register "$!"
+        done
+    fi
+    if [[ "$EB_COUNT" -gt 0 ]]; then
+        split_ids_into_batches "$TMPDIR/eligible_engangsbelop_ids.txt" "$BATCH_SIZE" "$TMPDIR/eb_batch"
+        BATCH_FILES=("$TMPDIR"/eb_batch_*.ids)
+        EB_BATCH_TOTAL="${#BATCH_FILES[@]}"
+        BATCH_NUM=0
+        for batch_file in "${BATCH_FILES[@]}"; do
+            BATCH_NUM=$((BATCH_NUM + 1))
+            BATCH_COUNT="$(wc -l < "$batch_file" | tr -d ' ')"
+            BATCH_IDS="$(join_ids_csv "$batch_file")"
+            worker_pool_wait_for_slot
+            process_engangsbelop_batch "$BATCH_NUM" "$EB_BATCH_TOTAL" "$BATCH_COUNT" "ids" "$BATCH_IDS" "" &
+            worker_pool_register "$!"
+        done
+    fi
+fi
+
+worker_pool_wait_all
+
+if [[ "$DRY_RUN" != "true" ]]; then
+    echo "  Syncing target sequences..."
+    psql_target -q -c "
+        DO \$\$
+        DECLARE
+            seq text;
+        BEGIN
+            seq := pg_get_serial_sequence('stønad', 'stønadsid');
+            IF seq IS NOT NULL THEN
+                PERFORM setval(seq, COALESCE((SELECT MAX(stønadsid) FROM stønad), 1), (SELECT EXISTS (SELECT 1 FROM stønad)));
+            END IF;
+            seq := pg_get_serial_sequence('periode', 'periodeid');
+            IF seq IS NOT NULL THEN
+                PERFORM setval(seq, COALESCE((SELECT MAX(periodeid) FROM periode), 1), (SELECT EXISTS (SELECT 1 FROM periode)));
+            END IF;
+            seq := pg_get_serial_sequence('engangsbeløp', 'engangsbeløpsid');
+            IF seq IS NOT NULL THEN
+                PERFORM setval(seq, COALESCE((SELECT MAX(engangsbeløpsid) FROM engangsbeløp), 1), (SELECT EXISTS (SELECT 1 FROM engangsbeløp)));
+            END IF;
+        END \$\$;
+    "
+fi
+
+SUMMARY_LINE="$(awk -F'\t' '{for(i=1;i<=7;i++) s[i]+=$i} END {printf "%d\t%d\t%d\t%d\t%d\t%d\t%d\n", s[1],s[2],s[3],s[4],s[5],s[6],s[7]}' "$TMPDIR"/stats_*.tsv)"
+IFS=$'\t' read -r TOT_STG_ST TOT_INS_ST TOT_REU_ST TOT_STG_P TOT_INS_P TOT_STG_EB TOT_INS_EB <<< "$SUMMARY_LINE"
+
+echo ""
+echo "  Summary:"
+echo "    stønad:       staged=${TOT_STG_ST}, inserted=${TOT_INS_ST}, reused_existing=${TOT_REU_ST}"
+echo "    periode:      staged=${TOT_STG_P}, inserted=${TOT_INS_P}"
+echo "    engangsbeløp: staged=${TOT_STG_EB}, inserted=${TOT_INS_EB}"
+
+if [[ "$TOT_REU_ST" -gt 0 || "$TOT_STG_P" -gt "$TOT_INS_P" || "$TOT_STG_EB" -gt "$TOT_INS_EB" ]]; then
     echo ""
     echo "NOTE: Some rows already existed in '${TARGET_DB_NAME}' and were skipped/reused."
     echo "      If you want a clean copy into target, truncate target first:"

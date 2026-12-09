@@ -68,7 +68,8 @@ Options:
                                  pushes grunnlag_sist_innhentet +30 days, resets vedtaksid/vedtakstidspunkt/
                                  deleted/vedtak_detaljer.fattetVedtak)
   --allow-large-target           Allow writing to a target with >50,000 behandlinger
-  --batch-size <n>               Number of behandlinger per export batch (default: 5000)
+  --batch-size <n>               Number of behandlinger per batch (default: 5000)
+  --jobs, -j <n>                 Number of parallel export/import workers (default: 4)
   --dry-run                      Run full import in target inside a transaction and ROLLBACK
   --yes                          Skip interactive target-database confirmation prompt
   --allow-target-db <name>       Override allowed target DB regex (never allows *prod*)
@@ -113,6 +114,7 @@ DELETE_EXISTING=false
 RESET_FOR_LOCAL=false
 ALLOW_LARGE_TARGET=false
 BATCH_SIZE=5000
+JOBS=4
 DRY_RUN=false
 AUTO_YES=false
 ALLOWED_TARGET_DBS="bidrag-behandling-q1|bidrag-behandling-q2|bidrag-behandling-debug|bidrag-behandling-local|bidrag-behandling|postgres"
@@ -154,6 +156,8 @@ while [[ $# -gt 0 ]]; do
         --allow-large-target) ALLOW_LARGE_TARGET=true; shift ;;
         --batch-size) BATCH_SIZE="${2:-}"; shift 2 ;;
         --batch-size=*) BATCH_SIZE="${1#*=}"; shift ;;
+        --jobs|-j) JOBS="${2:-}"; shift 2 ;;
+        --jobs=*) JOBS="${1#*=}"; shift ;;
         --dry-run) DRY_RUN=true; shift ;;
         --yes) AUTO_YES=true; shift ;;
         --allow-target-db) ALLOWED_TARGET_DBS="${2:-}"; shift 2 ;;
@@ -170,6 +174,11 @@ fi
 
 if [[ ! "$BATCH_SIZE" =~ ^[1-9][0-9]*$ ]]; then
     echo "ERROR: --batch-size must be a positive integer. Got: $BATCH_SIZE" >&2
+    exit 1
+fi
+
+if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "ERROR: --jobs must be a positive integer. Got: $JOBS" >&2
     exit 1
 fi
 
@@ -389,122 +398,103 @@ if [[ "$BLOCKED_COUNT" =~ ^[0-9]+$ && "$BLOCKED_COUNT" -gt 0 ]]; then
     echo "WARNING: Excluding ${BLOCKED_COUNT} behandling(er) with restricted enhetsnummer (2103 / 4883)." >&2
 fi
 
-# Step 1: Export from source in a single REPEATABLE READ + READ ONLY transaction (no DDL/temp tables)
-echo ""
-# Resolve eligible behandling IDs once for batched export
-psql_source -Atq -c "
-    SELECT b.id
-    FROM behandling b
-    WHERE ${SCOPE_WHERE}
-      AND TRIM(COALESCE(b.behandler_enhet, '')) NOT IN (${BLOCKED_ENHETER})
-      AND TRIM(COALESCE(b.vedtak_fattet_av_enhet, '')) NOT IN (${BLOCKED_ENHETER})
-    ORDER BY b.id;
-" > "$TMPDIR/eligible_behandling_ids.txt"
-
-ALLOWED_COUNT="$(wc -l < "$TMPDIR/eligible_behandling_ids.txt" | tr -d ' ')"
-if [[ "$ALLOWED_COUNT" -eq 0 ]]; then
-    echo "No eligible behandlinger found matching scope (${MODE_DISPLAY}). Nothing written to ${TARGET_DB_NAME}."
-    exit 0
+TARGET_IS_EMPTY=false
+TGT_MAX_BEH=0
+if [[ "$DELETE_EXISTING" != "true" ]]; then
+    TGT_MAX_BEH="$(psql_target -Atq -c "SELECT COALESCE(MAX(id), 0) FROM behandling;")"
+    if [[ "$TGT_MAX_BEH" -eq 0 ]]; then
+        TARGET_IS_EMPTY=true
+        echo "Target tables are empty: using streaming copy."
+    else
+        echo "Target has existing data (max behandling.id=${TGT_MAX_BEH}): using streaming copy + resume-skip."
+    fi
 fi
 
-split_ids_into_batches "$TMPDIR/eligible_behandling_ids.txt" "$BATCH_SIZE" "$TMPDIR/beh_batch"
-BATCH_FILES=("$TMPDIR"/beh_batch_*.ids)
-TOTAL_BATCHES="${#BATCH_FILES[@]}"
+END_TX="COMMIT;"
+if [[ "$DRY_RUN" == "true" ]]; then
+    END_TX="ROLLBACK;"
+    echo "DRY RUN enabled: every batch transaction will be rolled back."
+fi
 
-echo "[1/2] Exporting ${ALLOWED_COUNT} eligible behandlinger from source '${SOURCE_DB_NAME}' (read-only, ${TOTAL_BATCHES} batch(es) of up to ${BATCH_SIZE})..."
+process_behandling_batch() {
+    local batch_num="$1"
+    local total_batches="$2"
+    local batch_count="$3"
+    local filter_mode="$4"
+    local filter_a="$5"
+    local filter_b="$6"
+    local t_start=$SECONDS
 
-BEHANDLING_TABLES=(
-    person
-    behandling
-    rolle
-    grunnlag
-    inntekt
-    inntektspost
-    husstandsmedlem
-    bostatusperiode
-    samvaer
-    samvaersperiode
-    underholdskostnad
-    tilleggsstonad
-    barnetilsyn
-    faktisk_tilsynsutgift
-    forpleining
-    privat_avtale
-    privat_avtale_periode
-    notat
-    sivilstand
-    utgift
-    utgiftspost
-)
-
-BATCH_NUM=0
-for batch_file in "${BATCH_FILES[@]}"; do
-    BATCH_NUM=$((BATCH_NUM + 1))
-    BATCH_COUNT="$(wc -l < "$batch_file" | tr -d ' ')"
-    BATCH_FIRST="$(head -n 1 "$batch_file")"
-    BATCH_LAST="$(tail -n 1 "$batch_file")"
-    BATCH_IDS="$(join_ids_csv "$batch_file")"
-    IS_FIRST_BATCH="false"
-    HEADER_OPT="HEADER false"
-    if [[ "$BATCH_NUM" -eq 1 ]]; then
-        IS_FIRST_BATCH="true"
-        HEADER_OPT="HEADER true"
+    # Check source slice count (1ms PK range scan) & resume-skip
+    if [[ "$filter_mode" == "range" ]]; then
+        batch_count="$(psql_source -Atq -c "SELECT COUNT(*) FROM behandling b WHERE b.id BETWEEN ${filter_a} AND ${filter_b} AND TRIM(COALESCE(b.behandler_enhet, '')) NOT IN (${BLOCKED_ENHETER}) AND TRIM(COALESCE(b.vedtak_fattet_av_enhet, '')) NOT IN (${BLOCKED_ENHETER});")"
+        if [[ "$batch_count" -eq 0 ]]; then
+            printf '0\t0\t0\n' > "$TMPDIR/stats_${batch_num}.tsv"
+            return 0
+        fi
     fi
 
-    echo "  Batch ${BATCH_NUM}/${TOTAL_BATCHES} (${BATCH_COUNT} behandlinger: id ${BATCH_FIRST}..${BATCH_LAST})..."
+    if [[ "$DELETE_EXISTING" != "true" && "$TARGET_IS_EMPTY" != "true" && "$filter_mode" == "range" && "$filter_a" -le "$TGT_MAX_BEH" ]]; then
+        local existing_cnt
+        existing_cnt="$(psql_target -Atq -c "SELECT COUNT(*) FROM behandling WHERE id BETWEEN ${filter_a} AND ${filter_b};")"
+        if [[ "$existing_cnt" -ge "$batch_count" ]]; then
+            printf '0\t0\t%s\n' "$batch_count" > "$TMPDIR/stats_${batch_num}.tsv"
+            echo "  Batch ${batch_num}/${total_batches} skipped (all ${batch_count} behandlinger already in target)."
+            return 0
+        fi
+    fi
 
-    BATCH_ROLLE_CTE="_target_rolle AS (SELECT DISTINCT r.id FROM rolle r WHERE r.behandling_id IN (${BATCH_IDS}) OR r.id IN (SELECT i.rolle_id FROM inntekt i WHERE i.behandling_id IN (${BATCH_IDS}) AND i.rolle_id IS NOT NULL))"
-    BATCH_PERSON_CTE="${BATCH_ROLLE_CTE}, _target_person AS (SELECT DISTINCT p.id FROM person p WHERE p.id IN (SELECT r.person_id FROM rolle r WHERE r.id IN (SELECT id FROM _target_rolle) AND r.person_id IS NOT NULL) OR p.id IN (SELECT u.person_id FROM underholdskostnad u WHERE u.behandling_id IN (${BATCH_IDS}) AND u.person_id IS NOT NULL) OR p.id IN (SELECT pr.person_id FROM privat_avtale pr WHERE pr.behandling_id IN (${BATCH_IDS}) AND pr.person_id IS NOT NULL))"
+    local batch_dir="$TMPDIR/b_${batch_num}"
+    mkdir -p "$batch_dir"
+    local t
+    for t in person behandling rolle grunnlag inntekt inntektspost husstandsmedlem bostatusperiode samvaer samvaersperiode underholdskostnad tilleggsstonad barnetilsyn faktisk_tilsynsutgift forpleining privat_avtale privat_avtale_periode notat sivilstand utgift utgiftspost; do
+        mkfifo "$batch_dir/${t}.fifo"
+    done
 
-    cat > "$TMPDIR/export_source.sql" <<EOF
+    local beh_cte
+    if [[ "$filter_mode" == "range" ]]; then
+        beh_cte="_batch_beh AS (SELECT b.id FROM behandling b WHERE b.id BETWEEN ${filter_a} AND ${filter_b} AND TRIM(COALESCE(b.behandler_enhet, '')) NOT IN (${BLOCKED_ENHETER}) AND TRIM(COALESCE(b.vedtak_fattet_av_enhet, '')) NOT IN (${BLOCKED_ENHETER}))"
+    else
+        beh_cte="_batch_beh AS (SELECT b.id FROM behandling b WHERE b.id IN (${filter_a}))"
+    fi
+
+    local batch_rolle_cte="${beh_cte}, _target_rolle AS (SELECT DISTINCT r.id FROM rolle r WHERE r.behandling_id IN (SELECT id FROM _batch_beh) OR r.id IN (SELECT i.rolle_id FROM inntekt i WHERE i.behandling_id IN (SELECT id FROM _batch_beh) AND i.rolle_id IS NOT NULL))"
+    local batch_person_cte="${batch_rolle_cte}, _target_person AS (SELECT DISTINCT p.id FROM person p WHERE p.id IN (SELECT r.person_id FROM rolle r WHERE r.id IN (SELECT id FROM _target_rolle) AND r.person_id IS NOT NULL) OR p.id IN (SELECT u.person_id FROM underholdskostnad u WHERE u.behandling_id IN (SELECT id FROM _batch_beh) AND u.person_id IS NOT NULL) OR p.id IN (SELECT pr.person_id FROM privat_avtale pr WHERE pr.behandling_id IN (SELECT id FROM _batch_beh) AND pr.person_id IS NOT NULL))"
+
+    cat > "$batch_dir/export.sql" <<EOF
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL max_parallel_workers_per_gather = 0;
+SET LOCAL work_mem = '16MB';
 
-\copy (WITH ${BATCH_PERSON_CTE} SELECT p.* FROM person p JOIN _target_person tp ON tp.id = p.id) TO '$TMPDIR/batch_person.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT b.* FROM behandling b WHERE b.id IN (${BATCH_IDS})) TO '$TMPDIR/batch_behandling.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (WITH ${BATCH_ROLLE_CTE} SELECT r.* FROM rolle r JOIN _target_rolle tr ON tr.id = r.id) TO '$TMPDIR/batch_rolle.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT g.* FROM grunnlag g WHERE g.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_grunnlag.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT i.* FROM inntekt i WHERE i.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_inntekt.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT ip.* FROM inntektspost ip JOIN inntekt i ON i.id = ip.inntekt_id WHERE i.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_inntektspost.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT h.* FROM husstandsmedlem h WHERE h.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_husstandsmedlem.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT bp.* FROM bostatusperiode bp JOIN husstandsmedlem h ON h.id = bp.husstandsmedlem_id WHERE h.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_bostatusperiode.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT s.* FROM samvær s WHERE s.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_samvaer.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT sp.* FROM samværsperiode sp JOIN samvær s ON s.id = sp.samvær_id WHERE s.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_samvaersperiode.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT u.* FROM underholdskostnad u WHERE u.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_underholdskostnad.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT t.* FROM tilleggsstønad t JOIN underholdskostnad u ON u.id = t.underholdskostnad_id WHERE u.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_tilleggsstonad.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT bt.* FROM barnetilsyn bt JOIN underholdskostnad u ON u.id = bt.underholdskostnad_id WHERE u.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_barnetilsyn.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT ft.* FROM faktisk_tilsynsutgift ft JOIN underholdskostnad u ON u.id = ft.underholdskostnad_id WHERE u.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_faktisk_tilsynsutgift.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT f.* FROM forpleining f JOIN underholdskostnad u ON u.id = f.underholdskostnad_id WHERE u.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_forpleining.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT pa.* FROM privat_avtale pa WHERE pa.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_privat_avtale.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT pap.* FROM privat_avtale_periode pap JOIN privat_avtale pa ON pa.id = pap.privat_avtale_id WHERE pa.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_privat_avtale_periode.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT n.* FROM notat n WHERE n.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_notat.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT sv.* FROM sivilstand sv WHERE sv.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_sivilstand.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT ut.* FROM utgift ut WHERE ut.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_utgift.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT utp.* FROM utgiftspost utp JOIN utgift ut ON ut.id = utp.utgift_id WHERE ut.behandling_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_utgiftspost.csv' WITH (FORMAT csv, ${HEADER_OPT})
+\copy (WITH ${batch_person_cte} SELECT p.* FROM person p JOIN _target_person tp ON tp.id = p.id) TO '$batch_dir/person.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT b.* FROM behandling b JOIN _batch_beh bb ON bb.id = b.id) TO '$batch_dir/behandling.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${batch_rolle_cte} SELECT r.* FROM rolle r JOIN _target_rolle tr ON tr.id = r.id) TO '$batch_dir/rolle.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT g.* FROM grunnlag g JOIN _batch_beh bb ON bb.id = g.behandling_id) TO '$batch_dir/grunnlag.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT i.* FROM inntekt i JOIN _batch_beh bb ON bb.id = i.behandling_id) TO '$batch_dir/inntekt.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT ip.* FROM inntektspost ip JOIN inntekt i ON i.id = ip.inntekt_id JOIN _batch_beh bb ON bb.id = i.behandling_id) TO '$batch_dir/inntektspost.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT h.* FROM husstandsmedlem h JOIN _batch_beh bb ON bb.id = h.behandling_id) TO '$batch_dir/husstandsmedlem.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT bp.* FROM bostatusperiode bp JOIN husstandsmedlem h ON h.id = bp.husstandsmedlem_id JOIN _batch_beh bb ON bb.id = h.behandling_id) TO '$batch_dir/bostatusperiode.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT s.* FROM samvær s JOIN _batch_beh bb ON bb.id = s.behandling_id) TO '$batch_dir/samvaer.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT sp.* FROM samværsperiode sp JOIN samvær s ON s.id = sp.samvær_id JOIN _batch_beh bb ON bb.id = s.behandling_id) TO '$batch_dir/samvaersperiode.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT u.* FROM underholdskostnad u JOIN _batch_beh bb ON bb.id = u.behandling_id) TO '$batch_dir/underholdskostnad.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT t.* FROM tilleggsstønad t JOIN underholdskostnad u ON u.id = t.underholdskostnad_id JOIN _batch_beh bb ON bb.id = u.behandling_id) TO '$batch_dir/tilleggsstonad.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT bt.* FROM barnetilsyn bt JOIN underholdskostnad u ON u.id = bt.underholdskostnad_id JOIN _batch_beh bb ON bb.id = u.behandling_id) TO '$batch_dir/barnetilsyn.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT ft.* FROM faktisk_tilsynsutgift ft JOIN underholdskostnad u ON u.id = ft.underholdskostnad_id JOIN _batch_beh bb ON bb.id = u.behandling_id) TO '$batch_dir/faktisk_tilsynsutgift.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT f.* FROM forpleining f JOIN underholdskostnad u ON u.id = f.underholdskostnad_id JOIN _batch_beh bb ON bb.id = u.behandling_id) TO '$batch_dir/forpleining.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT pa.* FROM privat_avtale pa JOIN _batch_beh bb ON bb.id = pa.behandling_id) TO '$batch_dir/privat_avtale.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT pap.* FROM privat_avtale_periode pap JOIN privat_avtale pa ON pa.id = pap.privat_avtale_id JOIN _batch_beh bb ON bb.id = pa.behandling_id) TO '$batch_dir/privat_avtale_periode.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT n.* FROM notat n JOIN _batch_beh bb ON bb.id = n.behandling_id) TO '$batch_dir/notat.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT sv.* FROM sivilstand sv JOIN _batch_beh bb ON bb.id = sv.behandling_id) TO '$batch_dir/sivilstand.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT ut.* FROM utgift ut JOIN _batch_beh bb ON bb.id = ut.behandling_id) TO '$batch_dir/utgift.fifo' WITH (FORMAT csv, HEADER true)
+\copy (WITH ${beh_cte} SELECT utp.* FROM utgiftspost utp JOIN utgift ut ON ut.id = utp.utgift_id JOIN _batch_beh bb ON bb.id = ut.behandling_id) TO '$batch_dir/utgiftspost.fifo' WITH (FORMAT csv, HEADER true)
 
 ROLLBACK;
 EOF
 
-    psql_source -q -f "$TMPDIR/export_source.sql"
-
-    for tbl in "${BEHANDLING_TABLES[@]}"; do
-        append_batch_csv "$TMPDIR/batch_${tbl}.csv" "$TMPDIR/${tbl}.csv" "$IS_FIRST_BATCH"
-    done
-done
-
-# Step 2: Import into target inside a single transaction with masking + DB-level guards
-END_TX="COMMIT;"
-END_TX_MSG="  Committing transaction..."
-if [[ "$DRY_RUN" == "true" ]]; then
-    END_TX="ROLLBACK;"
-    END_TX_MSG="  Rolling back transaction (DRY RUN)..."
-    echo "DRY RUN enabled: target transaction will be rolled back."
-fi
-
-echo ""
-echo "[2/2] Importing into target '${TARGET_DB_NAME}'..."
-
-cat > "$TMPDIR/import_target.sql" <<EOF
+    cat > "$batch_dir/import.sql" <<EOF
 BEGIN;
+SET LOCAL synchronous_commit = off;
+SET LOCAL work_mem = '64MB';
 
 DO \$\$
 DECLARE
@@ -520,7 +510,6 @@ END \$\$;
 
 $(emit_common_masking_sql)
 
-\echo '  Creating staging tables...'
 CREATE TEMP TABLE _stg_person (LIKE person INCLUDING DEFAULTS) ON COMMIT DROP;
 CREATE TEMP TABLE _stg_behandling (LIKE behandling INCLUDING DEFAULTS) ON COMMIT DROP;
 CREATE TEMP TABLE _stg_rolle (LIKE rolle INCLUDING DEFAULTS) ON COMMIT DROP;
@@ -543,62 +532,77 @@ CREATE TEMP TABLE _stg_sivilstand (LIKE sivilstand INCLUDING DEFAULTS) ON COMMIT
 CREATE TEMP TABLE _stg_utgift (LIKE utgift INCLUDING DEFAULTS) ON COMMIT DROP;
 CREATE TEMP TABLE _stg_utgiftspost (LIKE utgiftspost INCLUDING DEFAULTS) ON COMMIT DROP;
 
-\echo '  Loading exported CSV files into staging tables...'
-\copy _stg_person FROM '$TMPDIR/person.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_behandling FROM '$TMPDIR/behandling.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_rolle FROM '$TMPDIR/rolle.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_grunnlag FROM '$TMPDIR/grunnlag.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_inntekt FROM '$TMPDIR/inntekt.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_inntektspost FROM '$TMPDIR/inntektspost.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_husstandsmedlem FROM '$TMPDIR/husstandsmedlem.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_bostatusperiode FROM '$TMPDIR/bostatusperiode.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_samvaer FROM '$TMPDIR/samvaer.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_samvaersperiode FROM '$TMPDIR/samvaersperiode.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_underholdskostnad FROM '$TMPDIR/underholdskostnad.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_tilleggsstonad FROM '$TMPDIR/tilleggsstonad.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_barnetilsyn FROM '$TMPDIR/barnetilsyn.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_faktisk_tilsynsutgift FROM '$TMPDIR/faktisk_tilsynsutgift.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_forpleining FROM '$TMPDIR/forpleining.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_privat_avtale FROM '$TMPDIR/privat_avtale.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_privat_avtale_periode FROM '$TMPDIR/privat_avtale_periode.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_notat FROM '$TMPDIR/notat.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_sivilstand FROM '$TMPDIR/sivilstand.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_utgift FROM '$TMPDIR/utgift.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_utgiftspost FROM '$TMPDIR/utgiftspost.csv' WITH (FORMAT csv, HEADER true)
+\copy _stg_person FROM '$batch_dir/person.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_behandling FROM '$batch_dir/behandling.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_rolle FROM '$batch_dir/rolle.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_grunnlag FROM '$batch_dir/grunnlag.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_inntekt FROM '$batch_dir/inntekt.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_inntektspost FROM '$batch_dir/inntektspost.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_husstandsmedlem FROM '$batch_dir/husstandsmedlem.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_bostatusperiode FROM '$batch_dir/bostatusperiode.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_samvaer FROM '$batch_dir/samvaer.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_samvaersperiode FROM '$batch_dir/samvaersperiode.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_underholdskostnad FROM '$batch_dir/underholdskostnad.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_tilleggsstonad FROM '$batch_dir/tilleggsstonad.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_barnetilsyn FROM '$batch_dir/barnetilsyn.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_faktisk_tilsynsutgift FROM '$batch_dir/faktisk_tilsynsutgift.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_forpleining FROM '$batch_dir/forpleining.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_privat_avtale FROM '$batch_dir/privat_avtale.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_privat_avtale_periode FROM '$batch_dir/privat_avtale_periode.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_notat FROM '$batch_dir/notat.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_sivilstand FROM '$batch_dir/sivilstand.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_utgift FROM '$batch_dir/utgift.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_utgiftspost FROM '$batch_dir/utgiftspost.fifo' WITH (FORMAT csv, HEADER true)
 
--- Mask PII (names + free-text begrunnelse/kommentar/notat) in staging tables before insert
-\echo '  Masking PII (names, notat, begrunnelse/kommentar, jsonb)...'
 UPDATE _stg_person
-SET navn = pg_temp._mask_name(navn);
+SET navn = pg_temp._mask_name(navn)
+WHERE navn IS NOT NULL AND BTRIM(navn) <> '';
 
 UPDATE _stg_husstandsmedlem
-SET navn = pg_temp._mask_name(navn);
+SET navn = pg_temp._mask_name(navn)
+WHERE navn IS NOT NULL AND BTRIM(navn) <> '';
 
 UPDATE _stg_behandling
-SET opprettet_av_navn = pg_temp._mask_name(opprettet_av_navn),
-    kategori_beskrivelse = pg_temp._mask_text(kategori_beskrivelse),
-    vedtak_detaljer = pg_temp._mask_jsonb(vedtak_detaljer),
-    klagedetaljer = pg_temp._mask_jsonb(klagedetaljer),
-    forholdsmessig_fordeling = pg_temp._mask_jsonb(forholdsmessig_fordeling);
+SET opprettet_av_navn = CASE
+        WHEN opprettet_av_navn IS NOT NULL AND BTRIM(opprettet_av_navn) <> '' THEN pg_temp._mask_name(opprettet_av_navn)
+        ELSE opprettet_av_navn
+    END,
+    kategori_beskrivelse = CASE
+        WHEN kategori_beskrivelse IS NOT NULL AND BTRIM(kategori_beskrivelse) <> '' THEN pg_temp._mask_text(kategori_beskrivelse)
+        ELSE kategori_beskrivelse
+    END,
+    vedtak_detaljer = CASE
+        WHEN vedtak_detaljer IS NOT NULL AND vedtak_detaljer::text ~* '(navn|begrunnelse|kommentar|innhold|beskrivelse|notat)' THEN pg_temp._mask_jsonb(vedtak_detaljer)
+        ELSE vedtak_detaljer
+    END,
+    klagedetaljer = CASE
+        WHEN klagedetaljer IS NOT NULL AND klagedetaljer::text ~* '(navn|begrunnelse|kommentar|innhold|beskrivelse|notat)' THEN pg_temp._mask_jsonb(klagedetaljer)
+        ELSE klagedetaljer
+    END,
+    forholdsmessig_fordeling = CASE
+        WHEN forholdsmessig_fordeling IS NOT NULL AND forholdsmessig_fordeling::text ~* '(navn|begrunnelse|kommentar|innhold|beskrivelse|notat)' THEN pg_temp._mask_jsonb(forholdsmessig_fordeling)
+        ELSE forholdsmessig_fordeling
+    END;
 
 UPDATE _stg_grunnlag
-SET data = pg_temp._mask_jsonb(data);
+SET data = pg_temp._mask_jsonb(data)
+WHERE data IS NOT NULL AND data::text ~* '(navn|begrunnelse|kommentar|innhold|beskrivelse|notat)';
 
 UPDATE _stg_notat
-SET innhold = COALESCE(pg_temp._mask_text(innhold), innhold);
+SET innhold = COALESCE(pg_temp._mask_text(innhold), innhold)
+WHERE innhold IS NOT NULL AND BTRIM(innhold) <> '';
 
 UPDATE _stg_utgiftspost
-SET kommentar = pg_temp._mask_text(kommentar);
+SET kommentar = pg_temp._mask_text(kommentar)
+WHERE kommentar IS NOT NULL AND BTRIM(kommentar) <> '';
 
 UPDATE _stg_faktisk_tilsynsutgift
-SET kommentar = pg_temp._mask_text(kommentar);
+SET kommentar = pg_temp._mask_text(kommentar)
+WHERE kommentar IS NOT NULL AND BTRIM(kommentar) <> '';
 EOF
 
-if [[ "$DELETE_EXISTING" == "true" ]]; then
-    cat >> "$TMPDIR/import_target.sql" <<'EOF'
-
--- Optional --delete: remove existing rows for the staged behandling IDs before re-inserting
-\echo '  Deleting existing rows for staged behandlinger (--delete)...'
+    if [[ "$DELETE_EXISTING" == "true" ]]; then
+        cat >> "$batch_dir/import.sql" <<'EOF'
 DELETE FROM bostatusperiode WHERE husstandsmedlem_id IN (SELECT id FROM husstandsmedlem WHERE behandling_id IN (SELECT id FROM _stg_behandling));
 DELETE FROM inntektspost WHERE inntekt_id IN (SELECT id FROM inntekt WHERE behandling_id IN (SELECT id FROM _stg_behandling));
 DELETE FROM utgiftspost WHERE utgift_id IN (SELECT id FROM utgift WHERE behandling_id IN (SELECT id FROM _stg_behandling));
@@ -621,15 +625,12 @@ DELETE FROM notat WHERE behandling_id IN (SELECT id FROM _stg_behandling);
 DELETE FROM rolle WHERE behandling_id IN (SELECT id FROM _stg_behandling);
 DELETE FROM behandling WHERE id IN (SELECT id FROM _stg_behandling);
 EOF
-fi
+    fi
 
-cat >> "$TMPDIR/import_target.sql" <<'EOF'
-
--- Determine which behandlinger will actually be inserted (skip conflicts)
-\echo '  Inserting person, behandling, rolle, and child tables...'
+    cat >> "$batch_dir/import.sql" <<'EOF'
 CREATE TEMP TABLE _inserted_behandling (id bigint PRIMARY KEY) ON COMMIT DROP;
 
-INSERT INTO person SELECT * FROM _stg_person ON CONFLICT (id) DO NOTHING;
+INSERT INTO person SELECT * FROM _stg_person ORDER BY id ON CONFLICT (id) DO NOTHING;
 
 WITH ins AS (
     INSERT INTO behandling
@@ -639,7 +640,6 @@ WITH ins AS (
 )
 INSERT INTO _inserted_behandling SELECT id FROM ins;
 
--- Only insert child rows for behandlinger that were inserted (plus any referenced rolle)
 INSERT INTO rolle
 SELECT r.*
 FROM _stg_rolle r
@@ -649,6 +649,7 @@ WHERE r.behandling_id IN (SELECT id FROM _inserted_behandling)
        WHERE i.rolle_id = r.id
          AND i.behandling_id IN (SELECT id FROM _inserted_behandling)
    )
+ORDER BY r.id
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO grunnlag SELECT g.* FROM _stg_grunnlag g WHERE g.behandling_id IN (SELECT id FROM _inserted_behandling) ON CONFLICT (id) DO NOTHING;
@@ -671,11 +672,8 @@ INSERT INTO utgift SELECT ut.* FROM _stg_utgift ut WHERE ut.behandling_id IN (SE
 INSERT INTO utgiftspost SELECT utp.* FROM _stg_utgiftspost utp JOIN _stg_utgift ut ON ut.id = utp.utgift_id WHERE ut.behandling_id IN (SELECT id FROM _inserted_behandling) ON CONFLICT (id) DO NOTHING;
 EOF
 
-if [[ "$RESET_FOR_LOCAL" == "true" ]]; then
-    cat >> "$TMPDIR/import_target.sql" <<'EOF'
-
--- Optional --reset-for-local: reset grunnlag/vedtak state for local debugging
-\echo '  Resetting grunnlag/vedtak state (--reset-for-local)...'
+    if [[ "$RESET_FOR_LOCAL" == "true" ]]; then
+        cat >> "$batch_dir/import.sql" <<'EOF'
 UPDATE behandling
 SET grunnlagsinnhenting_feilet = NULL,
     grunnlag_sist_innhentet = now() + interval '30 days',
@@ -688,48 +686,116 @@ SET grunnlagsinnhenting_feilet = NULL,
     vedtakstidspunkt = NULL
 WHERE id IN (SELECT id FROM _inserted_behandling);
 EOF
-fi
+    fi
 
-cat >> "$TMPDIR/import_target.sql" <<EOF
+    cat >> "$batch_dir/import.sql" <<EOF
 
--- Sync sequences so subsequent inserts by bidrag-behandling do not hit PK conflicts
-\echo '  Syncing ID sequences...'
-DO \$\$
-DECLARE
-    tbl text;
-    seq text;
-    max_id bigint;
-BEGIN
-    FOREACH tbl IN ARRAY ARRAY[
-        'person','behandling','rolle','grunnlag','inntekt','inntektspost',
-        'husstandsmedlem','bostatusperiode','samvær','samværsperiode',
-        'underholdskostnad','tilleggsstønad','barnetilsyn','faktisk_tilsynsutgift',
-        'forpleining','privat_avtale','privat_avtale_periode','notat',
-        'sivilstand','utgift','utgiftspost'
-    ] LOOP
-        seq := pg_get_serial_sequence(format('%I', tbl), 'id');
-        IF seq IS NOT NULL THEN
-            EXECUTE format('SELECT COALESCE(MAX(id), 1) FROM %I', tbl) INTO max_id;
-            PERFORM setval(seq, max_id, true);
-        END IF;
-    END LOOP;
-END \$\$;
+\copy (SELECT (SELECT COUNT(*) FROM _stg_behandling), (SELECT COUNT(*) FROM _inserted_behandling), (SELECT COUNT(*) FROM _stg_behandling) - (SELECT COUNT(*) FROM _inserted_behandling)) TO '$TMPDIR/stats_${batch_num}.tsv' WITH (FORMAT text)
 
-\echo '  Summary:'
-SELECT
-    (SELECT COUNT(*) FROM _stg_behandling) AS staged_behandling,
-    (SELECT COUNT(*) FROM _inserted_behandling) AS inserted_behandling,
-    (SELECT COUNT(*) FROM _stg_behandling) - (SELECT COUNT(*) FROM _inserted_behandling) AS skipped_behandling;
-
-\copy (SELECT (SELECT COUNT(*) FROM _stg_behandling) - (SELECT COUNT(*) FROM _inserted_behandling)) TO '$TMPDIR/skipped_count.txt'
-
-\echo '${END_TX_MSG}'
 ${END_TX}
 EOF
 
-psql_target -q -f "$TMPDIR/import_target.sql"
+    run_fifo_stream_pair "$SOURCE_URL" "$batch_dir/export.sql" "$TARGET_URL" "$batch_dir/import.sql"
+    rm -rf "$batch_dir"
+    echo "  Batch ${batch_num}/${total_batches} done in $((SECONDS - t_start))s [stream] (${batch_count} behandlinger)."
+}
 
-SKIPPED_COUNT="$(tr -d '[:space:]' < "$TMPDIR/skipped_count.txt" 2>/dev/null || echo 0)"
+# Step 1: Plan batches from source
+echo ""
+echo "[1/2] Planning batches from source '${SOURCE_DB_NAME}' (batch size ${BATCH_SIZE}, jobs ${JOBS})..."
+
+if [[ "$COPY_ALL" == "true" ]]; then
+    IFS=$'\t' read -r SRC_HAS_BEH SRC_MIN_BEH SRC_MAX_BEH <<< "$(psql_source -Atq -F $'\t' -c "
+        SELECT
+            CASE WHEN EXISTS (SELECT 1 FROM behandling LIMIT 1) THEN 1 ELSE 0 END,
+            COALESCE(MIN(id), 0),
+            COALESCE(MAX(id), 0)
+        FROM behandling;
+    ")"
+    generate_id_range_batches "$SRC_HAS_BEH" "$SRC_MIN_BEH" "$SRC_MAX_BEH" "$BATCH_SIZE" "$TMPDIR/batch_ranges.tsv"
+
+    TOTAL_BATCHES="$(wc -l < "$TMPDIR/batch_ranges.tsv" | tr -d ' ')"
+    ALLOWED_COUNT="$((TOTAL_BATCHES > 0 ? (SRC_MAX_BEH - SRC_MIN_BEH + 1) : 0))"
+else
+    psql_source -Atq -c "
+        SELECT b.id
+        FROM behandling b
+        WHERE ${SCOPE_WHERE}
+          AND TRIM(COALESCE(b.behandler_enhet, '')) NOT IN (${BLOCKED_ENHETER})
+          AND TRIM(COALESCE(b.vedtak_fattet_av_enhet, '')) NOT IN (${BLOCKED_ENHETER})
+        ORDER BY b.id;
+    " > "$TMPDIR/eligible_behandling_ids.txt"
+
+    ALLOWED_COUNT="$(wc -l < "$TMPDIR/eligible_behandling_ids.txt" | tr -d ' ')"
+fi
+
+if [[ "$ALLOWED_COUNT" -eq 0 ]]; then
+    echo "No eligible behandlinger found matching scope (${MODE_DISPLAY}). Nothing written to ${TARGET_DB_NAME}."
+    exit 0
+fi
+
+# Step 2: Export -> import in parallel per batch
+if [[ "$COPY_ALL" == "true" ]]; then
+    echo ""
+    echo "[2/2] Copying ${ALLOWED_COUNT} eligible behandlinger into '${TARGET_DB_NAME}' (${TOTAL_BATCHES} batch(es), ${JOBS} parallel worker(s))..."
+    worker_pool_init "$JOBS"
+    while IFS=$'\t' read -r batch_num first_id last_id batch_count; do
+        worker_pool_wait_for_slot
+        process_behandling_batch "$batch_num" "$TOTAL_BATCHES" "$batch_count" "range" "$first_id" "$last_id" &
+        worker_pool_register "$!"
+    done < "$TMPDIR/batch_ranges.tsv"
+    worker_pool_wait_all
+else
+    split_ids_into_batches "$TMPDIR/eligible_behandling_ids.txt" "$BATCH_SIZE" "$TMPDIR/beh_batch"
+    BATCH_FILES=("$TMPDIR"/beh_batch_*.ids)
+    TOTAL_BATCHES="${#BATCH_FILES[@]}"
+    echo ""
+    echo "[2/2] Copying ${ALLOWED_COUNT} eligible behandlinger into '${TARGET_DB_NAME}' (${TOTAL_BATCHES} batch(es), ${JOBS} parallel worker(s))..."
+    worker_pool_init "$JOBS"
+    BATCH_NUM=0
+    for batch_file in "${BATCH_FILES[@]}"; do
+        BATCH_NUM=$((BATCH_NUM + 1))
+        BATCH_COUNT="$(wc -l < "$batch_file" | tr -d ' ')"
+        BATCH_IDS="$(join_ids_csv "$batch_file")"
+        worker_pool_wait_for_slot
+        process_behandling_batch "$BATCH_NUM" "$TOTAL_BATCHES" "$BATCH_COUNT" "ids" "$BATCH_IDS" "" &
+        worker_pool_register "$!"
+    done
+    worker_pool_wait_all
+fi
+
+if [[ "$DRY_RUN" != "true" ]]; then
+    echo "  Syncing ID sequences..."
+    psql_target -q -c "
+        DO \$\$
+        DECLARE
+            tbl text;
+            seq text;
+            max_id bigint;
+        BEGIN
+            FOREACH tbl IN ARRAY ARRAY[
+                'person','behandling','rolle','grunnlag','inntekt','inntektspost',
+                'husstandsmedlem','bostatusperiode','samvær','samværsperiode',
+                'underholdskostnad','tilleggsstønad','barnetilsyn','faktisk_tilsynsutgift',
+                'forpleining','privat_avtale','privat_avtale_periode','notat',
+                'sivilstand','utgift','utgiftspost'
+            ] LOOP
+                seq := pg_get_serial_sequence(format('%I', tbl), 'id');
+                IF seq IS NOT NULL THEN
+                    EXECUTE format('SELECT COALESCE(MAX(id), 1) FROM %I', tbl) INTO max_id;
+                    PERFORM setval(seq, max_id, true);
+                END IF;
+            END LOOP;
+        END \$\$;
+    "
+fi
+
+SUMMARY_LINE="$(awk -F'\t' '{for(i=1;i<=3;i++) s[i]+=$i} END {printf "%d\t%d\t%d\n", s[1],s[2],s[3]}' "$TMPDIR"/stats_*.tsv)"
+IFS=$'\t' read -r TOT_STG_BEH TOT_INS_BEH SKIPPED_COUNT <<< "$SUMMARY_LINE"
+
+echo ""
+echo "  Summary:"
+echo "    behandling: staged=${TOT_STG_BEH}, inserted=${TOT_INS_BEH}, skipped=${SKIPPED_COUNT}"
 
 if [[ "${SKIPPED_COUNT:-0}" =~ ^[0-9]+$ && "${SKIPPED_COUNT:-0}" -gt 0 ]]; then
     echo ""

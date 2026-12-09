@@ -43,6 +43,58 @@ append_batch_csv() {
     fi
 }
 
+# Bash 3.2-compatible parallel worker pool (no wait -n required).
+_WORKER_PIDS=()
+_WORKER_FAILED=0
+_WORKER_MAX_JOBS=1
+
+worker_pool_init() {
+    _WORKER_PIDS=()
+    _WORKER_FAILED=0
+    _WORKER_MAX_JOBS="${1:-1}"
+}
+
+worker_pool_reap() {
+    local still_running=()
+    local pid
+    for pid in "${_WORKER_PIDS[@]+"${_WORKER_PIDS[@]}"}"; do
+        if kill -0 "$pid" 2>/dev/null; then
+            still_running+=("$pid")
+        else
+            if ! wait "$pid"; then
+                _WORKER_FAILED=1
+            fi
+        fi
+    done
+    _WORKER_PIDS=("${still_running[@]+"${still_running[@]}"}")
+}
+
+worker_pool_wait_for_slot() {
+    local max_jobs="${1:-$_WORKER_MAX_JOBS}"
+    while [[ "${#_WORKER_PIDS[@]}" -ge "$max_jobs" ]]; do
+        worker_pool_reap
+        if [[ "${#_WORKER_PIDS[@]}" -ge "$max_jobs" ]]; then
+            sleep 0.1
+        fi
+    done
+}
+
+worker_pool_register() {
+    local pid="$1"
+    _WORKER_PIDS+=("$pid")
+}
+
+worker_pool_wait_all() {
+    local pid
+    for pid in "${_WORKER_PIDS[@]+"${_WORKER_PIDS[@]}"}"; do
+        if ! wait "$pid"; then
+            _WORKER_FAILED=1
+        fi
+    done
+    _WORKER_PIDS=()
+    return "$_WORKER_FAILED"
+}
+
 # Read a top-level or 2-level dotted key (e.g. "dbname" or "database.dbname") from a YAML file.
 nais_yaml_get_value() {
     local file="$1"
@@ -762,13 +814,14 @@ LANGUAGE plpgsql IMMUTABLE AS $$
 DECLARE
     v_type text;
     v_res jsonb;
-    v_key text;
-    v_elem jsonb;
-    v_lower_key text;
-    v_txt text;
 BEGIN
     IF val IS NULL THEN
         RETURN NULL;
+    END IF;
+
+    -- Fast path: skip recursion if no sensitive key name appears anywhere in the JSONB text
+    IF val::text !~* '(navn|begrunnelse|kommentar|innhold|beskrivelse|notat)' THEN
+        RETURN val;
     END IF;
 
     v_type := jsonb_typeof(val);
@@ -779,24 +832,27 @@ BEGIN
         FROM jsonb_array_elements(val) AS e;
         RETURN v_res;
     ELSIF v_type = 'object' THEN
-        v_res := '{}'::jsonb;
-        FOR v_key, v_elem IN SELECT key, value FROM jsonb_each(val) LOOP
-            v_lower_key := lower(v_key);
-            IF jsonb_typeof(v_elem) = 'string' THEN
-                v_txt := v_elem #>> '{}';
-                IF v_lower_key IN ('navn', 'fornavn', 'etternavn', 'opprettetavnavn', 'saksbehandlernavn') THEN
-                    v_res := v_res || jsonb_build_object(v_key, to_jsonb(pg_temp._mask_name(v_txt)));
-                ELSIF v_lower_key LIKE '%begrunnelse%'
-                   OR v_lower_key LIKE '%kommentar%'
-                   OR v_lower_key IN ('innhold', 'beskrivelse', 'notat', 'kategoribeskrivelse', 'begrunnelsefrafattetvedtak') THEN
-                    v_res := v_res || jsonb_build_object(v_key, to_jsonb(pg_temp._mask_text(v_txt)));
-                ELSE
-                    v_res := v_res || jsonb_build_object(v_key, v_elem);
-                END IF;
-            ELSE
-                v_res := v_res || jsonb_build_object(v_key, pg_temp._mask_jsonb(v_elem));
-            END IF;
-        END LOOP;
+        SELECT COALESCE(
+            jsonb_object_agg(
+                k,
+                CASE
+                    WHEN jsonb_typeof(v) = 'string' THEN
+                        CASE
+                            WHEN lower(k) IN ('navn', 'fornavn', 'etternavn', 'opprettetavnavn', 'saksbehandlernavn')
+                                THEN to_jsonb(pg_temp._mask_name(v #>> '{}'))
+                            WHEN lower(k) LIKE '%begrunnelse%'
+                              OR lower(k) LIKE '%kommentar%'
+                              OR lower(k) IN ('innhold', 'beskrivelse', 'notat', 'kategoribeskrivelse', 'begrunnelsefrafattetvedtak')
+                                THEN to_jsonb(pg_temp._mask_text(v #>> '{}'))
+                            ELSE v
+                        END
+                    ELSE pg_temp._mask_jsonb(v)
+                END
+            ),
+            '{}'::jsonb
+        )
+        INTO v_res
+        FROM jsonb_each(val) AS t(k, v);
         RETURN v_res;
     ELSE
         RETURN val;
@@ -805,3 +861,79 @@ END;
 $$;
 EOSQL
 }
+
+# Pure-SQL deterministic name masking expression (safe inside READ ONLY source queries, no DDL).
+sql_mask_common_name_expr() {
+    local col="$1"
+    printf '%s' "(CASE WHEN ${col} IS NULL OR btrim(${col}) = '' THEN ${col} ELSE (ARRAY['Aksel','Astrid','Bendik','Birgit','Dag','Einar','Emilie','Erik','Frida','Gunnar','Hanna','Henrik','Ida','Ingrid','Jakob','Jonas','Karin','Kasper','Kristian','Lars','Linn','Mads','Maja','Maren','Marius','Marte','Mikkel','Nora','Oda','Olav','Oskar','Peder','Pernille','Ragnhild','Sander','Sara','Sigrid','Silje','Sindre','Sofie','Sondre','Stian','Sunniva','Synne','Tarjei','Thea','Tobias','Tor','Tuva','Vilde'])[1 + (abs((('x' || substr(md5(btrim(${col})), 1, 8))::bit(32)::int)::bigint) % 50)::int] || ' ' || (ARRAY['Aas','Amundsen','Andersen','Bakke','Bakken','Berg','Berge','Bjerke','Dahl','Eide','Eriksen','Evensen','Foss','Fredriksen','Gundersen','Hagen','Halvorsen','Hansen','Haugen','Holm','Iversen','Jacobsen','Jensen','Johannessen','Johansen','Johnsen','Jørgensen','Karlsen','Knudsen','Kristiansen','Larsen','Lien','Lunde','Martinsen','Moen','Nilsen','Nygård','Olsen','Paulsen','Pedersen','Pettersen','Rasmussen','Sandvik','Solberg','Strand','Sæther','Sørensen','Tangen','Vik','Ødegård'])[1 + (abs((('x' || substr(md5(btrim(${col})), 9, 8))::bit(32)::int)::bigint) % 50)::int] END)"
+}
+
+# Pure-SQL deterministic name masking expression for bidrag-vedtak (matches pg_temp._mask_name).
+sql_mask_vedtak_name_expr() {
+    local col="$1"
+    printf '%s' "(CASE WHEN ${col} IS NULL OR btrim(${col}) = '' THEN ${col} ELSE (ARRAY['Nord','Sør','Øst','Vest','Sol','Måne','Vind','Snø','Fjord','Skog','Elv','Dal','Strand','Holm','Lund','Vik','Berg','Lyng','Bjørk','Furu','Gran','Eik','Kløver','Mose','Stein','Tind','Foss','Myr','Eng','Ås','Bølge','Stjerne'])[1 + (abs((('x' || substr(md5(btrim(${col})), 1, 8))::bit(32)::int)::bigint) % 32)::int] || ' ' || (ARRAY['Bakken','Holmen','Lunden','Viken','Berget','Dalen','Skogen','Elven','Stranden','Fjorden','Fossen','Tinden','Engen','Åsen','Myren','Steinen','Solberg','Nordli','Sørby','Østmo','Vestby','Lyngmo','Bjørkli','Furumo','Granli','Eikemo','Kløverud','Moseby','Bølgevik','Stjernli','Vindal','Snøheim'])[1 + (abs((('x' || substr(md5(btrim(${col})), 9, 8))::bit(32)::int)::bigint) % 32)::int] END)"
+}
+
+# Generate deterministic (batch_num, first_id, last_id, span) ranges locally without scanning/sorting source.
+generate_id_range_batches() {
+    local has_rows="$1"
+    local min_id="$2"
+    local max_id="$3"
+    local batch_size="$4"
+    local out_file="$5"
+    : > "$out_file"
+    if [[ "$has_rows" != "1" ]]; then
+        return 0
+    fi
+    awk -v min_id="$min_id" -v max_id="$max_id" -v step="$batch_size" '
+        BEGIN {
+            if (max_id < min_id) exit 0
+            b = 0
+            for (lo = min_id; lo <= max_id; lo += step) {
+                b++
+                hi = lo + step - 1
+                if (hi > max_id) hi = max_id
+                printf "%d\t%d\t%d\t%d\n", b, lo, hi, (hi - lo + 1)
+            }
+        }
+    ' > "$out_file"
+}
+
+# Run a paired source-export and target-import psql session over named pipes (FIFOs).
+# If either side exits non-zero, kills the other side immediately so no FIFO can ever deadlock.
+run_fifo_stream_pair() {
+    local src_url="$1"
+    local export_sql="$2"
+    local tgt_url="$3"
+    local import_sql="$4"
+
+    local src_pid tgt_pid src_rc=0 tgt_rc=0
+    psql_readonly_exec "$src_url" -q -f "$export_sql" &
+    src_pid=$!
+    psql_target_exec "$tgt_url" -q -f "$import_sql" &
+    tgt_pid=$!
+
+    while kill -0 "$src_pid" 2>/dev/null && kill -0 "$tgt_pid" 2>/dev/null; do
+        sleep 0.1
+    done
+
+    if ! kill -0 "$src_pid" 2>/dev/null; then
+        wait "$src_pid" || src_rc=$?
+        if [[ "$src_rc" -ne 0 ]] && kill -0 "$tgt_pid" 2>/dev/null; then
+            kill "$tgt_pid" 2>/dev/null || true
+        fi
+        wait "$tgt_pid" || tgt_rc=$?
+    else
+        wait "$tgt_pid" || tgt_rc=$?
+        if [[ "$tgt_rc" -ne 0 ]] && kill -0 "$src_pid" 2>/dev/null; then
+            kill "$src_pid" 2>/dev/null || true
+        fi
+        wait "$src_pid" || src_rc=$?
+    fi
+
+    if [[ "$src_rc" -ne 0 || "$tgt_rc" -ne 0 ]]; then
+        return 1
+    fi
+    return 0
+}
+

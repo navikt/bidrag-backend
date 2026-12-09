@@ -55,7 +55,8 @@ Connections (full URLs, decomposed flags, env vars, or interactive prompts):
 Options:
   --cutoff <date|timestamp> Only include vedtak with opprettet_tidspunkt <= cutoff (default: now).
                             Accepts YYYY-MM-DD (inclusive end of day) or YYYY-MM-DD[T| ]HH:MM[:SS].
-  --batch-size <n>          Number of vedtak per export batch (default: 5000; avoids PostgreSQL temp disk exhaustion)
+  --batch-size <n>          Number of vedtak per batch (default: 5000; avoids PostgreSQL memory/temp exhaustion)
+  --jobs, -j <n>            Number of parallel export/import workers (default: 4)
   --dry-run                 Run full import in target inside a transaction and ROLLBACK
   --yes                     Skip interactive target-database confirmation prompt
   --allow-target-db <name>  Override allowed target DB regex (never allows *prod*)
@@ -99,6 +100,7 @@ SAK=""
 COPY_ALL=false
 CUTOFF=""
 BATCH_SIZE=5000
+JOBS=4
 DRY_RUN=false
 AUTO_YES=false
 ALLOWED_TARGET_DBS="bidrag-vedtak-q1|bidrag-vedtak-q2|bidrag-vedtak-local|bidrag-vedtak-debug|bidrag-vedtak|postgres"
@@ -139,6 +141,8 @@ while [[ $# -gt 0 ]]; do
         --cutoff=*) CUTOFF="${1#*=}"; shift ;;
         --batch-size) BATCH_SIZE="${2:-}"; shift 2 ;;
         --batch-size=*) BATCH_SIZE="${1#*=}"; shift ;;
+        --jobs|-j) JOBS="${2:-}"; shift 2 ;;
+        --jobs=*) JOBS="${1#*=}"; shift ;;
         --dry-run) DRY_RUN=true; shift ;;
         --yes) AUTO_YES=true; shift ;;
         --allow-target-db) ALLOWED_TARGET_DBS="${2:-}"; shift 2 ;;
@@ -155,6 +159,11 @@ fi
 
 if [[ ! "$BATCH_SIZE" =~ ^[1-9][0-9]*$ ]]; then
     echo "ERROR: --batch-size must be a positive integer. Got: $BATCH_SIZE" >&2
+    exit 1
+fi
+
+if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "ERROR: --jobs must be a positive integer. Got: $JOBS" >&2
     exit 1
 fi
 
@@ -394,89 +403,292 @@ if [[ "$BLOCKED_COUNT" -gt 0 ]]; then
     fi
 fi
 
-psql_source -Atq -c "
-    WITH ${CANDIDATE_CTE}
-    SELECT vedtaksid
-    FROM candidate_vedtak
-    WHERE enhet NOT IN (${BLOCKED_ENHETER})
-    ORDER BY vedtaksid;
-" > "$TMPDIR/eligible_vedtaksids.txt"
+# Inspect target state and resolve child sequence names once (avoids per-row catalog lookups)
+IFS=$'\t' read -r TGT_MAX_VEDTAK TGT_MAX_STONADSENDRING TGT_MAX_PERIODE TGT_MAX_GRUNNLAG TGT_MAX_ENGANGSBELOP TGT_MAX_BEHANDLINGSREFERANSE SEQ_STONADSENDRING SEQ_PERIODE SEQ_GRUNNLAG SEQ_ENGANGSBELOP SEQ_BEHANDLINGSREFERANSE <<< "$(psql_target -Atq -F $'\t' -c "
+    SELECT
+        COALESCE((SELECT MAX(vedtaksid) FROM vedtak), 0),
+        COALESCE((SELECT MAX(stønadsendringsid) FROM stønadsendring), 0),
+        COALESCE((SELECT MAX(periodeid) FROM periode), 0),
+        COALESCE((SELECT MAX(grunnlagsid) FROM grunnlag), 0),
+        COALESCE((SELECT MAX(engangsbeløpsid) FROM engangsbeløp), 0),
+        COALESCE((SELECT MAX(behandlingsreferanseid) FROM behandlingsreferanse), 0),
+        pg_get_serial_sequence('stønadsendring', 'stønadsendringsid'),
+        pg_get_serial_sequence('periode', 'periodeid'),
+        pg_get_serial_sequence('grunnlag', 'grunnlagsid'),
+        pg_get_serial_sequence('engangsbeløp', 'engangsbeløpsid'),
+        pg_get_serial_sequence('behandlingsreferanse', 'behandlingsreferanseid');
+")"
 
-ALLOWED_COUNT="$(wc -l < "$TMPDIR/eligible_vedtaksids.txt" | tr -d ' ')"
+TARGET_IS_EMPTY="false"
+if [[ "$TGT_MAX_VEDTAK" -eq 0 && "$TGT_MAX_STONADSENDRING" -eq 0 && "$TGT_MAX_PERIODE" -eq 0 && "$TGT_MAX_GRUNNLAG" -eq 0 && "$TGT_MAX_ENGANGSBELOP" -eq 0 && "$TGT_MAX_BEHANDLINGSREFERANSE" -eq 0 ]]; then
+    TARGET_IS_EMPTY="true"
+fi
 
-if [[ "$ALLOWED_COUNT" -eq 0 ]]; then
+# Build batch plan:
+# - For --all: read only MIN/MAX(vedtaksid) (O(1) PK index endpoints, zero temp space on source)
+#   and generate deterministic ID ranges locally.
+# - For --vedtaksid / --sak: use exact ID lists (typically 1 small batch).
+BATCH_PLAN="$TMPDIR/batch_plan.tsv"
+if [[ "$COPY_ALL" == "true" ]]; then
+    IFS=$'\t' read -r SRC_HAS_VEDTAK SRC_MIN_VEDTAK SRC_MAX_VEDTAK <<< "$(psql_source -Atq -F $'\t' -c "
+        SELECT
+            CASE WHEN EXISTS (SELECT 1 FROM vedtak LIMIT 1) THEN 1 ELSE 0 END,
+            COALESCE(MIN(vedtaksid), 0),
+            COALESCE(MAX(vedtaksid), 0)
+        FROM vedtak;
+    ")"
+    generate_id_range_batches "$SRC_HAS_VEDTAK" "$SRC_MIN_VEDTAK" "$SRC_MAX_VEDTAK" "$BATCH_SIZE" "$BATCH_PLAN"
+    TOTAL_BATCHES="$(wc -l < "$BATCH_PLAN" | tr -d ' ')"
+    ALLOWED_COUNT="$((TOTAL_BATCHES > 0 ? (SRC_MAX_VEDTAK - SRC_MIN_VEDTAK + 1) : 0))"
+else
+    psql_source -Atq -c "
+        WITH ${CANDIDATE_CTE}
+        SELECT vedtaksid
+        FROM candidate_vedtak
+        WHERE enhet NOT IN (${BLOCKED_ENHETER})
+        ORDER BY vedtaksid;
+    " > "$TMPDIR/eligible_vedtaksids.txt"
+    ALLOWED_COUNT="$(wc -l < "$TMPDIR/eligible_vedtaksids.txt" | tr -d ' ')"
+    if [[ "$ALLOWED_COUNT" -gt 0 ]]; then
+        split_ids_into_batches "$TMPDIR/eligible_vedtaksids.txt" "$BATCH_SIZE" "$TMPDIR/vedtak_batch"
+        BATCH_FILES=("$TMPDIR"/vedtak_batch_*.ids)
+        TOTAL_BATCHES="${#BATCH_FILES[@]}"
+        : > "$BATCH_PLAN"
+        idx=0
+        for bf in "${BATCH_FILES[@]}"; do
+            idx=$((idx + 1))
+            b_cnt="$(wc -l < "$bf" | tr -d ' ')"
+            b_first="$(head -n 1 "$bf")"
+            b_last="$(tail -n 1 "$bf")"
+            printf '%s\t%s\t%s\t%s\t%s\n' "$idx" "$b_first" "$b_last" "$b_cnt" "$bf" >> "$BATCH_PLAN"
+        done
+    else
+        TOTAL_BATCHES=0
+    fi
+fi
+
+if [[ "$ALLOWED_COUNT" -eq 0 || "$TOTAL_BATCHES" -eq 0 ]]; then
     echo "No eligible vedtak found to copy (after excluding enhet 2103/4883). Nothing written to $TARGET_DB_NAME."
     exit 0
 fi
 
-split_ids_into_batches "$TMPDIR/eligible_vedtaksids.txt" "$BATCH_SIZE" "$TMPDIR/vedtak_batch"
-BATCH_FILES=("$TMPDIR"/vedtak_batch_*.ids)
-TOTAL_BATCHES="${#BATCH_FILES[@]}"
+EFFECTIVE_JOBS="$JOBS"
+if [[ "$EFFECTIVE_JOBS" -gt "$TOTAL_BATCHES" ]]; then
+    EFFECTIVE_JOBS="$TOTAL_BATCHES"
+fi
+
+END_TX="COMMIT;"
+if [[ "$DRY_RUN" == "true" ]]; then
+    END_TX="ROLLBACK;"
+    echo "DRY RUN enabled: every target batch transaction will be rolled back."
+fi
+
+# When target is non-empty, advance child sequences above GREATEST(source_max, target_max)
+# so remapped overlapping batches never collide with directly streamed non-overlapping batches.
+if [[ "$TARGET_IS_EMPTY" == "false" && "$DRY_RUN" == "false" ]]; then
+    IFS=$'\t' read -r SRC_MAX_STONADSENDRING SRC_MAX_PERIODE SRC_MAX_GRUNNLAG SRC_MAX_ENGANGSBELOP SRC_MAX_BEHANDLINGSREFERANSE <<< "$(psql_source -Atq -F $'\t' -c "
+        SELECT
+            COALESCE((SELECT MAX(stønadsendringsid) FROM stønadsendring), 0),
+            COALESCE((SELECT MAX(periodeid) FROM periode), 0),
+            COALESCE((SELECT MAX(grunnlagsid) FROM grunnlag), 0),
+            COALESCE((SELECT MAX(engangsbeløpsid) FROM engangsbeløp), 0),
+            COALESCE((SELECT MAX(behandlingsreferanseid) FROM behandlingsreferanse), 0);
+    ")"
+    psql_target -q -c "
+        SELECT setval('${SEQ_STONADSENDRING}'::regclass, GREATEST(${SRC_MAX_STONADSENDRING}, ${TGT_MAX_STONADSENDRING}, 1), true);
+        SELECT setval('${SEQ_PERIODE}'::regclass, GREATEST(${SRC_MAX_PERIODE}, ${TGT_MAX_PERIODE}, 1), true);
+        SELECT setval('${SEQ_GRUNNLAG}'::regclass, GREATEST(${SRC_MAX_GRUNNLAG}, ${TGT_MAX_GRUNNLAG}, 1), true);
+        SELECT setval('${SEQ_ENGANGSBELOP}'::regclass, GREATEST(${SRC_MAX_ENGANGSBELOP}, ${TGT_MAX_ENGANGSBELOP}, 1), true);
+        SELECT setval('${SEQ_BEHANDLINGSREFERANSE}'::regclass, GREATEST(${SRC_MAX_BEHANDLINGSREFERANSE}, ${TGT_MAX_BEHANDLINGSREFERANSE}, 1), true);
+    " >/dev/null
+fi
+
+IMPORT_MODE_LABEL="hybrid direct FIFO streaming + resume-skip (target has existing rows)"
+if [[ "$TARGET_IS_EMPTY" == "true" ]]; then
+    IMPORT_MODE_LABEL="direct FIFO streaming preserving source IDs (target is empty)"
+fi
 
 echo ""
-echo "[1/2] Exporting ${ALLOWED_COUNT} eligible vedtak from source '${SOURCE_DB_NAME}' (read-only, ${TOTAL_BATCHES} batch(es) of up to ${BATCH_SIZE})..."
+echo "Copying ${ALLOWED_COUNT} eligible vedtak in ${TOTAL_BATCHES} batch(es) (batch-size=${BATCH_SIZE}, jobs=${EFFECTIVE_JOBS}, mode=${IMPORT_MODE_LABEL})..."
 
-VEDTAK_TABLES=(
-    vedtak
-    stonadsendring
-    periode
-    grunnlag
-    engangsbelop
-    behandlingsreferanse
-    periodegrunnlag
-    stonadsendringgrunnlag
-    engangsbelopgrunnlag
-)
+emit_vedtak_masking_sql() {
+    cat <<'EOSQL'
+-- Session-scoped masking helpers (live in pg_temp only; never touch source or target public schema)
+CREATE OR REPLACE FUNCTION pg_temp._mask_name(input text) RETURNS text
+LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE
+    first_words text[] := ARRAY[
+        'Nord', 'Sør', 'Øst', 'Vest', 'Sol', 'Måne', 'Vind', 'Snø',
+        'Fjord', 'Skog', 'Elv', 'Dal', 'Strand', 'Holm', 'Lund', 'Vik',
+        'Berg', 'Lyng', 'Bjørk', 'Furu', 'Gran', 'Eik', 'Kløver', 'Mose',
+        'Stein', 'Tind', 'Foss', 'Myr', 'Eng', 'Ås', 'Bølge', 'Stjerne'
+    ];
+    last_words text[] := ARRAY[
+        'Bakken', 'Holmen', 'Lunden', 'Viken', 'Berget', 'Dalen', 'Skogen', 'Elven',
+        'Stranden', 'Fjorden', 'Fossen', 'Tinden', 'Engen', 'Åsen', 'Myren', 'Steinen',
+        'Solberg', 'Nordli', 'Sørby', 'Østmo', 'Vestby', 'Lyngmo', 'Bjørkli', 'Furumo',
+        'Granli', 'Eikemo', 'Kløverud', 'Moseby', 'Bølgevik', 'Stjernli', 'Vindal', 'Snøheim'
+    ];
+    h text;
+    i1 integer;
+    i2 integer;
+BEGIN
+    IF input IS NULL OR BTRIM(input) = '' THEN
+        RETURN input;
+    END IF;
+    h := md5(BTRIM(input));
+    i1 := (abs((('x' || substr(h, 1, 8))::bit(32)::int)::bigint) % array_length(first_words, 1))::int + 1;
+    i2 := (abs((('x' || substr(h, 9, 8))::bit(32)::int)::bigint) % array_length(last_words, 1))::int + 1;
+    RETURN first_words[i1] || ' ' || last_words[i2];
+END $$;
 
-BATCH_NUM=0
-for batch_file in "${BATCH_FILES[@]}"; do
-    BATCH_NUM=$((BATCH_NUM + 1))
-    BATCH_COUNT="$(wc -l < "$batch_file" | tr -d ' ')"
-    BATCH_FIRST="$(head -n 1 "$batch_file")"
-    BATCH_LAST="$(tail -n 1 "$batch_file")"
-    BATCH_IDS="$(join_ids_csv "$batch_file")"
-    IS_FIRST_BATCH="false"
-    [[ "$BATCH_NUM" -eq 1 ]] && IS_FIRST_BATCH="true"
+CREATE OR REPLACE FUNCTION pg_temp._mask_utgiftspost(item jsonb) RETURNS jsonb
+LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+    IF item IS NULL OR jsonb_typeof(item) <> 'object' THEN
+        RETURN item;
+    END IF;
+    IF jsonb_typeof(item->'kommentar') = 'string' AND BTRIM(item->>'kommentar') <> '' THEN
+        item := jsonb_set(item, '{kommentar}', '"maskert"'::jsonb, false);
+    END IF;
+    IF jsonb_typeof(item->'begrunnelse') = 'string' AND BTRIM(item->>'begrunnelse') <> '' THEN
+        item := jsonb_set(item, '{begrunnelse}', '"maskert"'::jsonb, false);
+    END IF;
+    RETURN item;
+END $$;
 
-    echo "  Batch ${BATCH_NUM}/${TOTAL_BATCHES} (${BATCH_COUNT} vedtak: vedtaksid ${BATCH_FIRST}..${BATCH_LAST})..."
+CREATE OR REPLACE FUNCTION pg_temp._mask_grunnlag_innhold(g_type text, data jsonb) RETURNS jsonb
+LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+    IF data IS NULL THEN
+        RETURN NULL;
+    END IF;
 
-    cat > "$TMPDIR/export_source.sql" <<EOF
+    IF jsonb_typeof(data) = 'object' THEN
+        IF jsonb_typeof(data->'navn') = 'string' AND BTRIM(data->>'navn') <> '' THEN
+            data := jsonb_set(data, '{navn}', to_jsonb(pg_temp._mask_name(data->>'navn')), false);
+        END IF;
+
+        IF g_type = 'INNHENTET_HUSSTANDSMEDLEM'
+           AND jsonb_typeof(data->'grunnlag') = 'object'
+           AND jsonb_typeof(data #> '{grunnlag,navn}') = 'string'
+           AND BTRIM(data #>> '{grunnlag,navn}') <> '' THEN
+            data := jsonb_set(data, '{grunnlag,navn}', to_jsonb(pg_temp._mask_name(data #>> '{grunnlag,navn}')), false);
+        END IF;
+
+        IF g_type = 'INNHENTET_ANDRE_BARN_TIL_BIDRAGSMOTTAKER'
+           AND jsonb_typeof(data->'grunnlag') = 'array' THEN
+            data := jsonb_set(
+                data,
+                '{grunnlag}',
+                COALESCE(
+                    (
+                        SELECT jsonb_agg(
+                            CASE
+                                WHEN jsonb_typeof(elem) = 'object'
+                                     AND jsonb_typeof(elem->'navn') = 'string'
+                                     AND BTRIM(elem->>'navn') <> ''
+                                THEN jsonb_set(elem, '{navn}', to_jsonb(pg_temp._mask_name(elem->>'navn')), false)
+                                ELSE elem
+                            END
+                        )
+                        FROM jsonb_array_elements(data->'grunnlag') AS elem
+                    ),
+                    '[]'::jsonb
+                ),
+                false
+            );
+        END IF;
+
+        IF g_type = 'NOTAT'
+           AND jsonb_typeof(data->'innhold') = 'string'
+           AND BTRIM(data->>'innhold') <> '' THEN
+            data := jsonb_set(data, '{innhold}', '"maskert"'::jsonb, false);
+        END IF;
+
+        IF g_type = 'BEHANDLING_DETALJER'
+           AND jsonb_typeof(data->'fatteVedtakRevurderingsbarn') = 'object'
+           AND jsonb_typeof(data #> '{fatteVedtakRevurderingsbarn,manueltOverstyrtForslagBegrunnelse}') = 'string'
+           AND BTRIM(data #>> '{fatteVedtakRevurderingsbarn,manueltOverstyrtForslagBegrunnelse}') <> '' THEN
+            data := jsonb_set(
+                data,
+                '{fatteVedtakRevurderingsbarn,manueltOverstyrtForslagBegrunnelse}',
+                '"maskert"'::jsonb,
+                false
+            );
+        END IF;
+
+        IF g_type IN ('MANUELT_OVERSTYRT_GEBYR', 'UTGIFT_MAKS_GODKJENT_BELØP')
+           AND jsonb_typeof(data->'begrunnelse') = 'string'
+           AND BTRIM(data->>'begrunnelse') <> '' THEN
+            data := jsonb_set(data, '{begrunnelse}', '"maskert"'::jsonb, false);
+        END IF;
+
+        IF g_type = 'SÆRBIDRAG_KATEGORI'
+           AND jsonb_typeof(data->'beskrivelse') = 'string'
+           AND BTRIM(data->>'beskrivelse') <> '' THEN
+            data := jsonb_set(data, '{beskrivelse}', '"maskert"'::jsonb, false);
+        END IF;
+
+        IF g_type = 'UTGIFTSPOSTER' THEN
+            data := pg_temp._mask_utgiftspost(data);
+        END IF;
+    ELSIF g_type = 'UTGIFTSPOSTER' AND jsonb_typeof(data) = 'array' THEN
+        data := COALESCE(
+            (
+                SELECT jsonb_agg(pg_temp._mask_utgiftspost(elem))
+                FROM jsonb_array_elements(data) AS elem
+            ),
+            '[]'::jsonb
+        );
+    END IF;
+
+    RETURN data;
+END $$;
+EOSQL
+}
+
+VEDTAK_MASK_OPPRETTET_AV_SQL="$(sql_mask_vedtak_name_expr "v.opprettet_av_navn")"
+VEDTAK_MASK_G_NAVN_SQL="$(sql_mask_vedtak_name_expr "g.innhold->>'navn'")"
+VEDTAK_MASK_HUSSTAND_NAVN_SQL="$(sql_mask_vedtak_name_expr "m.d0 #>> '{grunnlag,navn}'")"
+VEDTAK_MASK_ELEM_NAVN_SQL="$(sql_mask_vedtak_name_expr "elem->>'navn'")"
+VEDTAK_MASK_GRUNNLAG_EXPR="CASE WHEN m.d0 IS NULL THEN NULL WHEN g.type = 'NOTAT' AND jsonb_typeof(m.d0) = 'object' AND jsonb_typeof(m.d0->'innhold') = 'string' AND btrim(m.d0->>'innhold') <> '' THEN jsonb_set(m.d0, '{innhold}', '\"maskert\"'::jsonb, false) WHEN g.type = 'INNHENTET_HUSSTANDSMEDLEM' AND jsonb_typeof(m.d0) = 'object' AND jsonb_typeof(m.d0->'grunnlag') = 'object' AND jsonb_typeof(m.d0 #> '{grunnlag,navn}') = 'string' AND btrim(m.d0 #>> '{grunnlag,navn}') <> '' THEN jsonb_set(m.d0, '{grunnlag,navn}', to_jsonb(${VEDTAK_MASK_HUSSTAND_NAVN_SQL}), false) WHEN g.type = 'INNHENTET_ANDRE_BARN_TIL_BIDRAGSMOTTAKER' AND jsonb_typeof(m.d0) = 'object' AND jsonb_typeof(m.d0->'grunnlag') = 'array' THEN jsonb_set(m.d0, '{grunnlag}', COALESCE((SELECT jsonb_agg(CASE WHEN jsonb_typeof(elem) = 'object' AND jsonb_typeof(elem->'navn') = 'string' AND btrim(elem->>'navn') <> '' THEN jsonb_set(elem, '{navn}', to_jsonb(${VEDTAK_MASK_ELEM_NAVN_SQL}), false) ELSE elem END) FROM jsonb_array_elements(m.d0->'grunnlag') AS elem), '[]'::jsonb), false) WHEN g.type = 'BEHANDLING_DETALJER' AND jsonb_typeof(m.d0) = 'object' AND jsonb_typeof(m.d0->'fatteVedtakRevurderingsbarn') = 'object' AND jsonb_typeof(m.d0 #> '{fatteVedtakRevurderingsbarn,manueltOverstyrtForslagBegrunnelse}') = 'string' AND btrim(m.d0 #>> '{fatteVedtakRevurderingsbarn,manueltOverstyrtForslagBegrunnelse}') <> '' THEN jsonb_set(m.d0, '{fatteVedtakRevurderingsbarn,manueltOverstyrtForslagBegrunnelse}', '\"maskert\"'::jsonb, false) WHEN g.type IN ('MANUELT_OVERSTYRT_GEBYR', 'UTGIFT_MAKS_GODKJENT_BELØP') AND jsonb_typeof(m.d0) = 'object' AND jsonb_typeof(m.d0->'begrunnelse') = 'string' AND btrim(m.d0->>'begrunnelse') <> '' THEN jsonb_set(m.d0, '{begrunnelse}', '\"maskert\"'::jsonb, false) WHEN g.type = 'SÆRBIDRAG_KATEGORI' AND jsonb_typeof(m.d0) = 'object' AND jsonb_typeof(m.d0->'beskrivelse') = 'string' AND btrim(m.d0->>'beskrivelse') <> '' THEN jsonb_set(m.d0, '{beskrivelse}', '\"maskert\"'::jsonb, false) WHEN g.type = 'UTGIFTSPOSTER' AND jsonb_typeof(m.d0) = 'object' THEN (CASE WHEN jsonb_typeof(m.d0->'begrunnelse') = 'string' AND btrim(m.d0->>'begrunnelse') <> '' THEN jsonb_set(CASE WHEN jsonb_typeof(m.d0->'kommentar') = 'string' AND btrim(m.d0->>'kommentar') <> '' THEN jsonb_set(m.d0, '{kommentar}', '\"maskert\"'::jsonb, false) ELSE m.d0 END, '{begrunnelse}', '\"maskert\"'::jsonb, false) WHEN jsonb_typeof(m.d0->'kommentar') = 'string' AND btrim(m.d0->>'kommentar') <> '' THEN jsonb_set(m.d0, '{kommentar}', '\"maskert\"'::jsonb, false) ELSE m.d0 END) WHEN g.type = 'UTGIFTSPOSTER' AND jsonb_typeof(m.d0) = 'array' THEN COALESCE((SELECT jsonb_agg(CASE WHEN jsonb_typeof(elem) = 'object' THEN (CASE WHEN jsonb_typeof(elem->'begrunnelse') = 'string' AND btrim(elem->>'begrunnelse') <> '' THEN jsonb_set(CASE WHEN jsonb_typeof(elem->'kommentar') = 'string' AND btrim(elem->>'kommentar') <> '' THEN jsonb_set(elem, '{kommentar}', '\"maskert\"'::jsonb, false) ELSE elem END, '{begrunnelse}', '\"maskert\"'::jsonb, false) WHEN jsonb_typeof(elem->'kommentar') = 'string' AND btrim(elem->>'kommentar') <> '' THEN jsonb_set(elem, '{kommentar}', '\"maskert\"'::jsonb, false) ELSE elem END) ELSE elem END) FROM jsonb_array_elements(m.d0) AS elem), '[]'::jsonb) ELSE m.d0 END"
+
+stream_vedtak_batch() {
+    local batch_num="$1"
+    local first_id="$2"
+    local last_id="$3"
+    local row_count="$4"
+    local batch_dir="$5"
+    local v_where="$6"
+
+    local tbl
+    for tbl in vedtak stonadsendring periode grunnlag engangsbelop behandlingsreferanse periodegrunnlag stonadsendringgrunnlag engangsbelopgrunnlag; do
+        mkfifo "$batch_dir/${tbl}.fifo"
+    done
+
+    cat > "$batch_dir/stream_export.sql" <<EOF
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL max_parallel_workers_per_gather = 0;
+SET LOCAL work_mem = '16MB';
 
-\copy (SELECT v.vedtaksid, v.kilde, v.type, v.opprettet_av, v.opprettet_av_navn, v.kildeapplikasjon, v.vedtakstidspunkt, v.unik_referanse, v.enhetsnummer, v.innkreving_utsatt_til_dato, v.fastsatt_i_land, v.opprettet_tidspunkt FROM vedtak v WHERE v.vedtaksid IN (${BATCH_IDS})) TO '$TMPDIR/batch_vedtak.csv' WITH (FORMAT csv)
-\copy (SELECT s.stønadsendringsid, s.vedtaksid, s.type, s.sak, s.skyldner, s.kravhaver, s.mottaker, s.første_indeksreguleringsår, s.innkreving, s.beslutning, s.omgjør_vedtak_id, s.ekstern_referanse, s.siste_vedtaksid FROM stønadsendring s WHERE s.vedtaksid IN (${BATCH_IDS})) TO '$TMPDIR/batch_stonadsendring.csv' WITH (FORMAT csv)
-\copy (SELECT p.periodeid, p.stønadsendringsid, p.fom, p.til, p.beløp, p.valutakode, p.resultatkode, p.delytelse_id FROM periode p JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid WHERE s.vedtaksid IN (${BATCH_IDS})) TO '$TMPDIR/batch_periode.csv' WITH (FORMAT csv)
-\copy (SELECT g.grunnlagsid, g.vedtaksid, g.referanse, g.type, g.innhold, g.gjelder_referanse, g.gjelder_barn_referanse, g.grunnlagsreferanse_liste FROM grunnlag g WHERE g.vedtaksid IN (${BATCH_IDS})) TO '$TMPDIR/batch_grunnlag.csv' WITH (FORMAT csv)
-\copy (SELECT eb.engangsbeløpsid, eb.vedtaksid, eb.type, eb.sak, eb.skyldner, eb.kravhaver, eb.mottaker, eb.beløp, eb.betalt_beløp, eb.valutakode, eb.resultatkode, eb.innkreving, eb.beslutning, eb.omgjør_vedtak_id, eb.referanse, eb.delytelse_id, eb.ekstern_referanse FROM engangsbeløp eb WHERE eb.vedtaksid IN (${BATCH_IDS})) TO '$TMPDIR/batch_engangsbelop.csv' WITH (FORMAT csv)
-\copy (SELECT b.behandlingsreferanseid, b.vedtaksid, b.kilde, b.referanse FROM behandlingsreferanse b WHERE b.vedtaksid IN (${BATCH_IDS})) TO '$TMPDIR/batch_behandlingsreferanse.csv' WITH (FORMAT csv)
-\copy (SELECT pg.periodeid, pg.grunnlagsid FROM periodegrunnlag pg JOIN periode p ON p.periodeid = pg.periodeid JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid WHERE s.vedtaksid IN (${BATCH_IDS})) TO '$TMPDIR/batch_periodegrunnlag.csv' WITH (FORMAT csv)
-\copy (SELECT sg.stønadsendringsid, sg.grunnlagsid FROM stønadsendringgrunnlag sg JOIN stønadsendring s ON s.stønadsendringsid = sg.stønadsendringsid WHERE s.vedtaksid IN (${BATCH_IDS})) TO '$TMPDIR/batch_stonadsendringgrunnlag.csv' WITH (FORMAT csv)
-\copy (SELECT eg.engangsbeløpsid, eg.grunnlagsid FROM engangsbeløpgrunnlag eg JOIN engangsbeløp eb ON eb.engangsbeløpsid = eg.engangsbeløpsid WHERE eb.vedtaksid IN (${BATCH_IDS})) TO '$TMPDIR/batch_engangsbelopgrunnlag.csv' WITH (FORMAT csv)
+\copy (SELECT v.vedtaksid, v.kilde, v.type, v.opprettet_av, ${VEDTAK_MASK_OPPRETTET_AV_SQL}, v.kildeapplikasjon, v.vedtakstidspunkt, v.unik_referanse, v.enhetsnummer, v.innkreving_utsatt_til_dato, v.fastsatt_i_land, v.opprettet_tidspunkt FROM vedtak v WHERE ${v_where}) TO '$batch_dir/vedtak.fifo' WITH (FORMAT csv)
+\copy (SELECT s.stønadsendringsid, s.vedtaksid, s.type, s.sak, s.skyldner, s.kravhaver, s.mottaker, s.første_indeksreguleringsår, s.innkreving, s.beslutning, s.omgjør_vedtak_id, s.ekstern_referanse, s.siste_vedtaksid FROM stønadsendring s JOIN vedtak v ON v.vedtaksid = s.vedtaksid WHERE s.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/stonadsendring.fifo' WITH (FORMAT csv)
+\copy (SELECT p.periodeid, p.stønadsendringsid, p.fom, p.til, p.beløp, p.valutakode, p.resultatkode, p.delytelse_id FROM periode p JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid JOIN vedtak v ON v.vedtaksid = s.vedtaksid WHERE s.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/periode.fifo' WITH (FORMAT csv)
+\copy (SELECT g.grunnlagsid, g.vedtaksid, g.referanse, g.type, ${VEDTAK_MASK_GRUNNLAG_EXPR}, g.gjelder_referanse, g.gjelder_barn_referanse, g.grunnlagsreferanse_liste FROM grunnlag g JOIN vedtak v ON v.vedtaksid = g.vedtaksid CROSS JOIN LATERAL (SELECT CASE WHEN g.innhold IS NOT NULL AND jsonb_typeof(g.innhold) = 'object' AND jsonb_typeof(g.innhold->'navn') = 'string' AND btrim(g.innhold->>'navn') <> '' THEN jsonb_set(g.innhold, '{navn}', to_jsonb(${VEDTAK_MASK_G_NAVN_SQL}), false) ELSE g.innhold END AS d0) m WHERE g.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/grunnlag.fifo' WITH (FORMAT csv)
+\copy (SELECT eb.engangsbeløpsid, eb.vedtaksid, eb.type, eb.sak, eb.skyldner, eb.kravhaver, eb.mottaker, eb.beløp, eb.betalt_beløp, eb.valutakode, eb.resultatkode, eb.innkreving, eb.beslutning, eb.omgjør_vedtak_id, eb.referanse, eb.delytelse_id, eb.ekstern_referanse FROM engangsbeløp eb JOIN vedtak v ON v.vedtaksid = eb.vedtaksid WHERE eb.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/engangsbelop.fifo' WITH (FORMAT csv)
+\copy (SELECT b.behandlingsreferanseid, b.vedtaksid, b.kilde, b.referanse FROM behandlingsreferanse b JOIN vedtak v ON v.vedtaksid = b.vedtaksid WHERE b.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/behandlingsreferanse.fifo' WITH (FORMAT csv)
+\copy (SELECT pg.periodeid, pg.grunnlagsid FROM periodegrunnlag pg JOIN periode p ON p.periodeid = pg.periodeid JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid JOIN vedtak v ON v.vedtaksid = s.vedtaksid WHERE s.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/periodegrunnlag.fifo' WITH (FORMAT csv)
+\copy (SELECT sg.stønadsendringsid, sg.grunnlagsid FROM stønadsendringgrunnlag sg JOIN stønadsendring s ON s.stønadsendringsid = sg.stønadsendringsid JOIN vedtak v ON v.vedtaksid = s.vedtaksid WHERE s.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/stonadsendringgrunnlag.fifo' WITH (FORMAT csv)
+\copy (SELECT eg.engangsbeløpsid, eg.grunnlagsid FROM engangsbeløpgrunnlag eg JOIN engangsbeløp eb ON eb.engangsbeløpsid = eg.engangsbeløpsid JOIN vedtak v ON v.vedtaksid = eb.vedtaksid WHERE eb.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/engangsbelopgrunnlag.fifo' WITH (FORMAT csv)
 
 ROLLBACK;
 EOF
 
-    psql_source -q -f "$TMPDIR/export_source.sql"
-
-    for tbl in "${VEDTAK_TABLES[@]}"; do
-        append_batch_csv "$TMPDIR/batch_${tbl}.csv" "$TMPDIR/${tbl}.csv" "$IS_FIRST_BATCH"
-    done
-done
-
-# Step 3: Import into target inside a single transaction with DB-level guard
-END_TX="COMMIT;"
-END_TX_MSG="  Committing transaction..."
-if [[ "$DRY_RUN" == "true" ]]; then
-    END_TX="ROLLBACK;"
-    END_TX_MSG="  Rolling back transaction (DRY RUN)..."
-    echo "DRY RUN enabled: target transaction will be rolled back."
-fi
-
-echo ""
-echo "[2/2] Importing into target '${TARGET_DB_NAME}'..."
-
-cat > "$TMPDIR/import_target.sql" <<EOF
+    cat > "$batch_dir/stream_import.sql" <<EOF
 BEGIN;
+SET LOCAL synchronous_commit = off;
+SET LOCAL work_mem = '64MB';
 
 -- Hard safety guard inside the target database transaction
 DO \$\$
@@ -491,8 +703,146 @@ BEGIN
     END IF;
 END \$\$;
 
--- Staging tables
-\echo '  Creating staging tables...'
+\copy vedtak (vedtaksid, kilde, type, opprettet_av, opprettet_av_navn, kildeapplikasjon, vedtakstidspunkt, unik_referanse, enhetsnummer, innkreving_utsatt_til_dato, fastsatt_i_land, opprettet_tidspunkt) FROM '$batch_dir/vedtak.fifo' WITH (FORMAT csv)
+\copy stønadsendring (stønadsendringsid, vedtaksid, type, sak, skyldner, kravhaver, mottaker, første_indeksreguleringsår, innkreving, beslutning, omgjør_vedtak_id, ekstern_referanse, siste_vedtaksid) FROM '$batch_dir/stonadsendring.fifo' WITH (FORMAT csv)
+\copy periode (periodeid, stønadsendringsid, fom, til, beløp, valutakode, resultatkode, delytelse_id) FROM '$batch_dir/periode.fifo' WITH (FORMAT csv)
+\copy grunnlag (grunnlagsid, vedtaksid, referanse, type, innhold, gjelder_referanse, gjelder_barn_referanse, grunnlagsreferanse_liste) FROM '$batch_dir/grunnlag.fifo' WITH (FORMAT csv)
+\copy engangsbeløp (engangsbeløpsid, vedtaksid, type, sak, skyldner, kravhaver, mottaker, beløp, betalt_beløp, valutakode, resultatkode, innkreving, beslutning, omgjør_vedtak_id, referanse, delytelse_id, ekstern_referanse) FROM '$batch_dir/engangsbelop.fifo' WITH (FORMAT csv)
+\copy behandlingsreferanse (behandlingsreferanseid, vedtaksid, kilde, referanse) FROM '$batch_dir/behandlingsreferanse.fifo' WITH (FORMAT csv)
+\copy periodegrunnlag (periodeid, grunnlagsid) FROM '$batch_dir/periodegrunnlag.fifo' WITH (FORMAT csv)
+\copy stønadsendringgrunnlag (stønadsendringsid, grunnlagsid) FROM '$batch_dir/stonadsendringgrunnlag.fifo' WITH (FORMAT csv)
+\copy engangsbeløpgrunnlag (engangsbeløpsid, grunnlagsid) FROM '$batch_dir/engangsbelopgrunnlag.fifo' WITH (FORMAT csv)
+
+\copy (SELECT ${row_count}, ${row_count}, 0, (SELECT COUNT(*) FROM stønadsendring WHERE vedtaksid BETWEEN ${first_id} AND ${last_id}), (SELECT COUNT(*) FROM periode p JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid WHERE s.vedtaksid BETWEEN ${first_id} AND ${last_id}), (SELECT COUNT(*) FROM grunnlag WHERE vedtaksid BETWEEN ${first_id} AND ${last_id}), (SELECT COUNT(*) FROM grunnlag WHERE vedtaksid BETWEEN ${first_id} AND ${last_id} AND type = 'NOTAT'), (SELECT COUNT(*) FROM engangsbeløp WHERE vedtaksid BETWEEN ${first_id} AND ${last_id})) TO '$TMPDIR/stats_${batch_num}.tsv'
+
+${END_TX}
+EOF
+
+    run_fifo_stream_pair "$SOURCE_URL" "$batch_dir/stream_export.sql" "$TARGET_URL" "$batch_dir/stream_import.sql"
+}
+
+process_vedtak_batch() {
+    local batch_num="$1"
+    local first_id="$2"
+    local last_id="$3"
+    local row_count="$4"
+    local batch_ids_file="${5:-}"
+    local t_start=$SECONDS
+    local batch_dir="$TMPDIR/b_${batch_num}"
+    mkdir -p "$batch_dir"
+
+    local v_where="v.vedtaksid BETWEEN ${first_id} AND ${last_id} AND v.opprettet_tidspunkt <= ${CUTOFF_SQL} AND TRIM(COALESCE(v.enhetsnummer, '')) NOT IN (${BLOCKED_ENHETER})"
+
+    # Determine whether this batch can be skipped (empty/resume) or streamed directly via FIFOs
+    local can_stream="false"
+    if [[ "$COPY_ALL" == "true" ]]; then
+        row_count="$(psql_source -Atq -c "SELECT COUNT(*) FROM vedtak v WHERE ${v_where};")"
+        if [[ "$row_count" -eq 0 ]]; then
+            printf '0\t0\t0\t0\t0\t0\t0\t0\n' > "$TMPDIR/stats_${batch_num}.tsv"
+            rm -rf "$batch_dir"
+            return 0
+        fi
+        if [[ "$TARGET_IS_EMPTY" == "true" ]]; then
+            can_stream="true"
+        else
+            local tgt_in_range=0
+            if [[ "$first_id" -le "$TGT_MAX_VEDTAK" ]]; then
+                tgt_in_range="$(psql_target -Atq -c "SELECT COUNT(*) FROM vedtak WHERE vedtaksid BETWEEN ${first_id} AND ${last_id};")"
+                if [[ "$tgt_in_range" -ge "$row_count" ]]; then
+                    printf '%s\t0\t%s\t0\t0\t0\t0\t0\n' "$row_count" "$row_count" > "$TMPDIR/stats_${batch_num}.tsv"
+                    rm -rf "$batch_dir"
+                    echo "  [Batch ${batch_num}/${TOTAL_BATCHES}] Skipped ${row_count} vedtak (${first_id}..${last_id}, already in target)."
+                    return 0
+                fi
+            fi
+
+            if [[ "$tgt_in_range" -eq 0 ]]; then
+                can_stream="true"
+            fi
+        fi
+    fi
+
+    if [[ "$can_stream" == "true" ]]; then
+        echo "  [Batch ${batch_num}/${TOTAL_BATCHES}] Streaming ${row_count} vedtak (${first_id}..${last_id})..."
+        if stream_vedtak_batch "$batch_num" "$first_id" "$last_id" "$row_count" "$batch_dir" "$v_where" 2>"$batch_dir/stream_err.log"; then
+            rm -rf "$batch_dir"
+            echo "  [Batch ${batch_num}/${TOTAL_BATCHES}] Done in $((SECONDS - t_start))s [stream]."
+            return 0
+        fi
+        if grep -q "duplicate key value violates unique constraint" "$batch_dir/stream_err.log"; then
+            echo "  [Batch ${batch_num}/${TOTAL_BATCHES}] Direct stream hit a key conflict; falling back to safe remap..." >&2
+            rm -rf "$batch_dir"
+            mkdir -p "$batch_dir"
+        else
+            cat "$batch_dir/stream_err.log" >&2
+            rm -rf "$batch_dir"
+            return 1
+        fi
+    fi
+
+    echo "  [Batch ${batch_num}/${TOTAL_BATCHES}] Exporting & remapping ${row_count} vedtak (vedtaksid ${first_id}..${last_id})..."
+
+    if [[ "$COPY_ALL" == "true" ]]; then
+        cat > "$batch_dir/export_source.sql" <<EOF
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL max_parallel_workers_per_gather = 0;
+SET LOCAL work_mem = '16MB';
+
+\copy (SELECT v.vedtaksid, v.kilde, v.type, v.opprettet_av, v.opprettet_av_navn, v.kildeapplikasjon, v.vedtakstidspunkt, v.unik_referanse, v.enhetsnummer, v.innkreving_utsatt_til_dato, v.fastsatt_i_land, v.opprettet_tidspunkt FROM vedtak v WHERE ${v_where}) TO '$batch_dir/vedtak.csv' WITH (FORMAT csv)
+\copy (SELECT s.stønadsendringsid, s.vedtaksid, s.type, s.sak, s.skyldner, s.kravhaver, s.mottaker, s.første_indeksreguleringsår, s.innkreving, s.beslutning, s.omgjør_vedtak_id, s.ekstern_referanse, s.siste_vedtaksid FROM stønadsendring s JOIN vedtak v ON v.vedtaksid = s.vedtaksid WHERE s.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/stonadsendring.csv' WITH (FORMAT csv)
+\copy (SELECT p.periodeid, p.stønadsendringsid, p.fom, p.til, p.beløp, p.valutakode, p.resultatkode, p.delytelse_id FROM periode p JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid JOIN vedtak v ON v.vedtaksid = s.vedtaksid WHERE s.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/periode.csv' WITH (FORMAT csv)
+\copy (SELECT g.grunnlagsid, g.vedtaksid, g.referanse, g.type, g.innhold, g.gjelder_referanse, g.gjelder_barn_referanse, g.grunnlagsreferanse_liste FROM grunnlag g JOIN vedtak v ON v.vedtaksid = g.vedtaksid WHERE g.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/grunnlag.csv' WITH (FORMAT csv)
+\copy (SELECT eb.engangsbeløpsid, eb.vedtaksid, eb.type, eb.sak, eb.skyldner, eb.kravhaver, eb.mottaker, eb.beløp, eb.betalt_beløp, eb.valutakode, eb.resultatkode, eb.innkreving, eb.beslutning, eb.omgjør_vedtak_id, eb.referanse, eb.delytelse_id, eb.ekstern_referanse FROM engangsbeløp eb JOIN vedtak v ON v.vedtaksid = eb.vedtaksid WHERE eb.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/engangsbelop.csv' WITH (FORMAT csv)
+\copy (SELECT b.behandlingsreferanseid, b.vedtaksid, b.kilde, b.referanse FROM behandlingsreferanse b JOIN vedtak v ON v.vedtaksid = b.vedtaksid WHERE b.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/behandlingsreferanse.csv' WITH (FORMAT csv)
+\copy (SELECT pg.periodeid, pg.grunnlagsid FROM periodegrunnlag pg JOIN periode p ON p.periodeid = pg.periodeid JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid JOIN vedtak v ON v.vedtaksid = s.vedtaksid WHERE s.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/periodegrunnlag.csv' WITH (FORMAT csv)
+\copy (SELECT sg.stønadsendringsid, sg.grunnlagsid FROM stønadsendringgrunnlag sg JOIN stønadsendring s ON s.stønadsendringsid = sg.stønadsendringsid JOIN vedtak v ON v.vedtaksid = s.vedtaksid WHERE s.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/stonadsendringgrunnlag.csv' WITH (FORMAT csv)
+\copy (SELECT eg.engangsbeløpsid, eg.grunnlagsid FROM engangsbeløpgrunnlag eg JOIN engangsbeløp eb ON eb.engangsbeløpsid = eg.engangsbeløpsid JOIN vedtak v ON v.vedtaksid = eb.vedtaksid WHERE eb.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/engangsbelopgrunnlag.csv' WITH (FORMAT csv)
+
+ROLLBACK;
+EOF
+    else
+        local batch_ids
+        batch_ids="$(join_ids_csv "$batch_ids_file")"
+        cat > "$batch_dir/export_source.sql" <<EOF
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+
+\copy (SELECT v.vedtaksid, v.kilde, v.type, v.opprettet_av, v.opprettet_av_navn, v.kildeapplikasjon, v.vedtakstidspunkt, v.unik_referanse, v.enhetsnummer, v.innkreving_utsatt_til_dato, v.fastsatt_i_land, v.opprettet_tidspunkt FROM vedtak v WHERE v.vedtaksid IN (${batch_ids})) TO '$batch_dir/vedtak.csv' WITH (FORMAT csv)
+\copy (SELECT s.stønadsendringsid, s.vedtaksid, s.type, s.sak, s.skyldner, s.kravhaver, s.mottaker, s.første_indeksreguleringsår, s.innkreving, s.beslutning, s.omgjør_vedtak_id, s.ekstern_referanse, s.siste_vedtaksid FROM stønadsendring s WHERE s.vedtaksid IN (${batch_ids})) TO '$batch_dir/stonadsendring.csv' WITH (FORMAT csv)
+\copy (SELECT p.periodeid, p.stønadsendringsid, p.fom, p.til, p.beløp, p.valutakode, p.resultatkode, p.delytelse_id FROM periode p JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid WHERE s.vedtaksid IN (${batch_ids})) TO '$batch_dir/periode.csv' WITH (FORMAT csv)
+\copy (SELECT g.grunnlagsid, g.vedtaksid, g.referanse, g.type, g.innhold, g.gjelder_referanse, g.gjelder_barn_referanse, g.grunnlagsreferanse_liste FROM grunnlag g WHERE g.vedtaksid IN (${batch_ids})) TO '$batch_dir/grunnlag.csv' WITH (FORMAT csv)
+\copy (SELECT eb.engangsbeløpsid, eb.vedtaksid, eb.type, eb.sak, eb.skyldner, eb.kravhaver, eb.mottaker, eb.beløp, eb.betalt_beløp, eb.valutakode, eb.resultatkode, eb.innkreving, eb.beslutning, eb.omgjør_vedtak_id, eb.referanse, eb.delytelse_id, eb.ekstern_referanse FROM engangsbeløp eb WHERE eb.vedtaksid IN (${batch_ids})) TO '$batch_dir/engangsbelop.csv' WITH (FORMAT csv)
+\copy (SELECT b.behandlingsreferanseid, b.vedtaksid, b.kilde, b.referanse FROM behandlingsreferanse b WHERE b.vedtaksid IN (${batch_ids})) TO '$batch_dir/behandlingsreferanse.csv' WITH (FORMAT csv)
+\copy (SELECT pg.periodeid, pg.grunnlagsid FROM periodegrunnlag pg JOIN periode p ON p.periodeid = pg.periodeid JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid WHERE s.vedtaksid IN (${batch_ids})) TO '$batch_dir/periodegrunnlag.csv' WITH (FORMAT csv)
+\copy (SELECT sg.stønadsendringsid, sg.grunnlagsid FROM stønadsendringgrunnlag sg JOIN stønadsendring s ON s.stønadsendringsid = sg.stønadsendringsid WHERE s.vedtaksid IN (${batch_ids})) TO '$batch_dir/stonadsendringgrunnlag.csv' WITH (FORMAT csv)
+\copy (SELECT eg.engangsbeløpsid, eg.grunnlagsid FROM engangsbeløpgrunnlag eg JOIN engangsbeløp eb ON eb.engangsbeløpsid = eg.engangsbeløpsid WHERE eb.vedtaksid IN (${batch_ids})) TO '$batch_dir/engangsbelopgrunnlag.csv' WITH (FORMAT csv)
+
+ROLLBACK;
+EOF
+    fi
+
+    local t_exp_start=$SECONDS
+    psql_source -q -f "$batch_dir/export_source.sql"
+    local t_exp=$((SECONDS - t_exp_start))
+    local t_imp_start=$SECONDS
+
+    cat > "$batch_dir/import_target.sql" <<EOF
+BEGIN;
+SET LOCAL synchronous_commit = off;
+SET LOCAL work_mem = '64MB';
+
+-- Hard safety guard inside the target database transaction
+DO \$\$
+DECLARE
+    db_name text := current_database();
+BEGIN
+    IF db_name ILIKE '%prod%' THEN
+        RAISE EXCEPTION 'SAFETY ABORT: Connected to production database (%).', db_name;
+    END IF;
+    IF db_name !~ '^(${ALLOWED_TARGET_DBS})\$' THEN
+        RAISE EXCEPTION 'SAFETY ABORT: Expected database matching %, got %.', '${ALLOWED_TARGET_DBS}', db_name;
+    END IF;
+END \$\$;
+
 CREATE TEMP TABLE _stg_vedtak (
     vedtaksid integer,
     kilde varchar(20),
@@ -588,168 +938,25 @@ CREATE TEMP TABLE _stg_engangsbelopgrunnlag (
     old_grunnlagsid integer
 ) ON COMMIT DROP;
 
-\echo '  Loading exported CSV files into staging tables...'
-\copy _stg_vedtak FROM '$TMPDIR/vedtak.csv' WITH (FORMAT csv)
-\copy _stg_stonadsendring FROM '$TMPDIR/stonadsendring.csv' WITH (FORMAT csv)
-\copy _stg_periode FROM '$TMPDIR/periode.csv' WITH (FORMAT csv)
-\copy _stg_grunnlag FROM '$TMPDIR/grunnlag.csv' WITH (FORMAT csv)
-\copy _stg_engangsbelop FROM '$TMPDIR/engangsbelop.csv' WITH (FORMAT csv)
-\copy _stg_behandlingsreferanse FROM '$TMPDIR/behandlingsreferanse.csv' WITH (FORMAT csv)
-\copy _stg_periodegrunnlag FROM '$TMPDIR/periodegrunnlag.csv' WITH (FORMAT csv)
-\copy _stg_stonadsendringgrunnlag FROM '$TMPDIR/stonadsendringgrunnlag.csv' WITH (FORMAT csv)
-\copy _stg_engangsbelopgrunnlag FROM '$TMPDIR/engangsbelopgrunnlag.csv' WITH (FORMAT csv)
+\copy _stg_vedtak FROM '$batch_dir/vedtak.csv' WITH (FORMAT csv)
+\copy _stg_stonadsendring FROM '$batch_dir/stonadsendring.csv' WITH (FORMAT csv)
+\copy _stg_periode FROM '$batch_dir/periode.csv' WITH (FORMAT csv)
+\copy _stg_grunnlag FROM '$batch_dir/grunnlag.csv' WITH (FORMAT csv)
+\copy _stg_engangsbelop FROM '$batch_dir/engangsbelop.csv' WITH (FORMAT csv)
+\copy _stg_behandlingsreferanse FROM '$batch_dir/behandlingsreferanse.csv' WITH (FORMAT csv)
+\copy _stg_periodegrunnlag FROM '$batch_dir/periodegrunnlag.csv' WITH (FORMAT csv)
+\copy _stg_stonadsendringgrunnlag FROM '$batch_dir/stonadsendringgrunnlag.csv' WITH (FORMAT csv)
+\copy _stg_engangsbelopgrunnlag FROM '$batch_dir/engangsbelopgrunnlag.csv' WITH (FORMAT csv)
 
 -- Defense-in-depth: double-check staging contains no restricted enhet
 DELETE FROM _stg_vedtak WHERE TRIM(COALESCE(enhetsnummer, '')) IN (${BLOCKED_ENHETER});
 
--- Session-scoped masking helpers (live in pg_temp only; never touch source or target public schema)
-CREATE OR REPLACE FUNCTION pg_temp._mask_name(input text) RETURNS text
-LANGUAGE plpgsql IMMUTABLE AS \$\$
-DECLARE
-    first_words text[] := ARRAY[
-        'Nord', 'Sør', 'Øst', 'Vest', 'Sol', 'Måne', 'Vind', 'Snø',
-        'Fjord', 'Skog', 'Elv', 'Dal', 'Strand', 'Holm', 'Lund', 'Vik',
-        'Berg', 'Lyng', 'Bjørk', 'Furu', 'Gran', 'Eik', 'Kløver', 'Mose',
-        'Stein', 'Tind', 'Foss', 'Myr', 'Eng', 'Ås', 'Bølge', 'Stjerne'
-    ];
-    last_words text[] := ARRAY[
-        'Bakken', 'Holmen', 'Lunden', 'Viken', 'Berget', 'Dalen', 'Skogen', 'Elven',
-        'Stranden', 'Fjorden', 'Fossen', 'Tinden', 'Engen', 'Åsen', 'Myren', 'Steinen',
-        'Solberg', 'Nordli', 'Sørby', 'Østmo', 'Vestby', 'Lyngmo', 'Bjørkli', 'Furumo',
-        'Granli', 'Eikemo', 'Kløverud', 'Moseby', 'Bølgevik', 'Stjernli', 'Vindal', 'Snøheim'
-    ];
-    h text;
-    i1 integer;
-    i2 integer;
-BEGIN
-    IF input IS NULL OR BTRIM(input) = '' THEN
-        RETURN input;
-    END IF;
-    h := md5(BTRIM(input));
-    i1 := (abs((('x' || substr(h, 1, 8))::bit(32)::int)::bigint) % array_length(first_words, 1))::int + 1;
-    i2 := (abs((('x' || substr(h, 9, 8))::bit(32)::int)::bigint) % array_length(last_words, 1))::int + 1;
-    RETURN first_words[i1] || ' ' || last_words[i2];
-END \$\$;
+$(emit_vedtak_masking_sql)
+EOF
 
-CREATE OR REPLACE FUNCTION pg_temp._mask_utgiftspost(item jsonb) RETURNS jsonb
-LANGUAGE plpgsql IMMUTABLE AS \$\$
-BEGIN
-    IF item IS NULL OR jsonb_typeof(item) <> 'object' THEN
-        RETURN item;
-    END IF;
-    IF jsonb_typeof(item->'kommentar') = 'string' AND BTRIM(item->>'kommentar') <> '' THEN
-        item := jsonb_set(item, '{kommentar}', '"maskert"'::jsonb, false);
-    END IF;
-    IF jsonb_typeof(item->'begrunnelse') = 'string' AND BTRIM(item->>'begrunnelse') <> '' THEN
-        item := jsonb_set(item, '{begrunnelse}', '"maskert"'::jsonb, false);
-    END IF;
-    RETURN item;
-END \$\$;
-
-CREATE OR REPLACE FUNCTION pg_temp._mask_grunnlag_innhold(g_type text, data jsonb) RETURNS jsonb
-LANGUAGE plpgsql IMMUTABLE AS \$\$
-BEGIN
-    IF data IS NULL THEN
-        RETURN NULL;
-    END IF;
-
-    -- 1. Mask names in person / husstandsmedlem / andre barn / barn-info grunnlag
-    IF jsonb_typeof(data) = 'object' THEN
-        IF jsonb_typeof(data->'navn') = 'string' AND BTRIM(data->>'navn') <> '' THEN
-            data := jsonb_set(data, '{navn}', to_jsonb(pg_temp._mask_name(data->>'navn')), false);
-        END IF;
-
-        IF g_type = 'INNHENTET_HUSSTANDSMEDLEM'
-           AND jsonb_typeof(data->'grunnlag') = 'object'
-           AND jsonb_typeof(data #> '{grunnlag,navn}') = 'string'
-           AND BTRIM(data #>> '{grunnlag,navn}') <> '' THEN
-            data := jsonb_set(data, '{grunnlag,navn}', to_jsonb(pg_temp._mask_name(data #>> '{grunnlag,navn}')), false);
-        END IF;
-
-        IF g_type = 'INNHENTET_ANDRE_BARN_TIL_BIDRAGSMOTTAKER'
-           AND jsonb_typeof(data->'grunnlag') = 'array' THEN
-            data := jsonb_set(
-                data,
-                '{grunnlag}',
-                COALESCE(
-                    (
-                        SELECT jsonb_agg(
-                            CASE
-                                WHEN jsonb_typeof(elem) = 'object'
-                                     AND jsonb_typeof(elem->'navn') = 'string'
-                                     AND BTRIM(elem->>'navn') <> ''
-                                THEN jsonb_set(elem, '{navn}', to_jsonb(pg_temp._mask_name(elem->>'navn')), false)
-                                ELSE elem
-                            END
-                        )
-                        FROM jsonb_array_elements(data->'grunnlag') AS elem
-                    ),
-                    '[]'::jsonb
-                ),
-                false
-            );
-        END IF;
-
-        -- 2. Mask NOTAT and free-text begrunnelse / kommentar / beskrivelse fields
-        IF g_type = 'NOTAT'
-           AND jsonb_typeof(data->'innhold') = 'string'
-           AND BTRIM(data->>'innhold') <> '' THEN
-            data := jsonb_set(data, '{innhold}', '"maskert"'::jsonb, false);
-        END IF;
-
-        IF g_type = 'BEHANDLING_DETALJER'
-           AND jsonb_typeof(data->'fatteVedtakRevurderingsbarn') = 'object'
-           AND jsonb_typeof(data #> '{fatteVedtakRevurderingsbarn,manueltOverstyrtForslagBegrunnelse}') = 'string'
-           AND BTRIM(data #>> '{fatteVedtakRevurderingsbarn,manueltOverstyrtForslagBegrunnelse}') <> '' THEN
-            data := jsonb_set(
-                data,
-                '{fatteVedtakRevurderingsbarn,manueltOverstyrtForslagBegrunnelse}',
-                '"maskert"'::jsonb,
-                false
-            );
-        END IF;
-
-        IF g_type IN ('MANUELT_OVERSTYRT_GEBYR', 'UTGIFT_MAKS_GODKJENT_BELØP')
-           AND jsonb_typeof(data->'begrunnelse') = 'string'
-           AND BTRIM(data->>'begrunnelse') <> '' THEN
-            data := jsonb_set(data, '{begrunnelse}', '"maskert"'::jsonb, false);
-        END IF;
-
-        IF g_type = 'SÆRBIDRAG_KATEGORI'
-           AND jsonb_typeof(data->'beskrivelse') = 'string'
-           AND BTRIM(data->>'beskrivelse') <> '' THEN
-            data := jsonb_set(data, '{beskrivelse}', '"maskert"'::jsonb, false);
-        END IF;
-
-        IF g_type = 'UTGIFTSPOSTER' THEN
-            data := pg_temp._mask_utgiftspost(data);
-        END IF;
-    ELSIF g_type = 'UTGIFTSPOSTER' AND jsonb_typeof(data) = 'array' THEN
-        data := COALESCE(
-            (
-                SELECT jsonb_agg(pg_temp._mask_utgiftspost(elem))
-                FROM jsonb_array_elements(data) AS elem
-            ),
-            '[]'::jsonb
-        );
-    END IF;
-
-    RETURN data;
-END \$\$;
-
--- Ensure target identity sequences are at or above current max IDs before allocating new IDs
-\echo '  Syncing target ID sequences...'
-DO \$\$
-BEGIN
-    PERFORM setval(pg_get_serial_sequence('stønadsendring', 'stønadsendringsid'), GREATEST(COALESCE((SELECT MAX(stønadsendringsid) FROM stønadsendring), 1), 1), true);
-    PERFORM setval(pg_get_serial_sequence('periode', 'periodeid'), GREATEST(COALESCE((SELECT MAX(periodeid) FROM periode), 1), 1), true);
-    PERFORM setval(pg_get_serial_sequence('grunnlag', 'grunnlagsid'), GREATEST(COALESCE((SELECT MAX(grunnlagsid) FROM grunnlag), 1), 1), true);
-    PERFORM setval(pg_get_serial_sequence('engangsbeløp', 'engangsbeløpsid'), GREATEST(COALESCE((SELECT MAX(engangsbeløpsid) FROM engangsbeløp), 1), 1), true);
-    PERFORM setval(pg_get_serial_sequence('behandlingsreferanse', 'behandlingsreferanseid'), GREATEST(COALESCE((SELECT MAX(behandlingsreferanseid) FROM behandlingsreferanse), 1), 1), true);
-END \$\$;
-
--- 1. Insert vedtak with exact vedtaksid and masked opprettet_av_navn; skip existing vedtaksid or unik_referanse
-\echo '  Inserting vedtak (with masked opprettet_av_navn)...'
+    if [[ "$TARGET_IS_EMPTY" == "true" ]]; then
+        cat >> "$batch_dir/import_target.sql" <<EOF
+-- Fast path (empty target): preserve all original source IDs, skip _alloc_*/_map_* remapping
 CREATE TEMP TABLE _inserted_vedtak (vedtaksid integer PRIMARY KEY) ON COMMIT DROP;
 
 WITH ins AS (
@@ -759,9 +966,10 @@ WITH ins AS (
         fastsatt_i_land, opprettet_tidspunkt
     )
     SELECT
-        vedtaksid, kilde, type, opprettet_av, pg_temp._mask_name(opprettet_av_navn), kildeapplikasjon,
-        vedtakstidspunkt, unik_referanse, enhetsnummer, innkreving_utsatt_til_dato,
-        fastsatt_i_land, opprettet_tidspunkt
+        vedtaksid, kilde, type, opprettet_av,
+        CASE WHEN opprettet_av_navn IS NOT NULL AND BTRIM(opprettet_av_navn) <> '' THEN pg_temp._mask_name(opprettet_av_navn) ELSE opprettet_av_navn END,
+        kildeapplikasjon, vedtakstidspunkt, unik_referanse, enhetsnummer,
+        innkreving_utsatt_til_dato, fastsatt_i_land, opprettet_tidspunkt
     FROM _stg_vedtak
     ON CONFLICT DO NOTHING
     RETURNING vedtaksid
@@ -769,25 +977,124 @@ WITH ins AS (
 INSERT INTO _inserted_vedtak (vedtaksid)
 SELECT vedtaksid FROM ins;
 
--- Keep vedtak sequence at or above max vedtaksid
-DO \$\$
-BEGIN
-    PERFORM setval(
-        pg_get_serial_sequence('vedtak', 'vedtaksid'),
-        GREATEST(COALESCE((SELECT MAX(vedtaksid) FROM vedtak), 1), 1),
-        true
-    );
-END \$\$;
+INSERT INTO stønadsendring (
+    stønadsendringsid, vedtaksid, type, sak, skyldner, kravhaver, mottaker,
+    første_indeksreguleringsår, innkreving, beslutning,
+    omgjør_vedtak_id, ekstern_referanse, siste_vedtaksid
+)
+SELECT
+    s.old_id, s.vedtaksid, s.type, s.sak, s.skyldner, s.kravhaver, s.mottaker,
+    s.første_indeksreguleringsår, s.innkreving, s.beslutning,
+    s.omgjør_vedtak_id, s.ekstern_referanse, s.siste_vedtaksid
+FROM _stg_stonadsendring s
+JOIN _inserted_vedtak iv ON iv.vedtaksid = s.vedtaksid
+ON CONFLICT DO NOTHING;
 
--- 2. Insert stønadsendring (set-based) only for newly inserted vedtak and map old_id -> new_id
-\echo '  Inserting stønadsendring...'
+INSERT INTO periode (
+    periodeid, stønadsendringsid, fom, til, beløp, valutakode, resultatkode, delytelse_id
+)
+SELECT
+    p.old_id, p.old_stonadsendringsid, p.fom, p.til, p.beløp, p.valutakode, p.resultatkode, p.delytelse_id
+FROM _stg_periode p
+JOIN _stg_stonadsendring s ON s.old_id = p.old_stonadsendringsid
+JOIN _inserted_vedtak iv ON iv.vedtaksid = s.vedtaksid
+ON CONFLICT DO NOTHING;
+
+INSERT INTO grunnlag (
+    grunnlagsid, vedtaksid, referanse, type, innhold,
+    gjelder_referanse, gjelder_barn_referanse, grunnlagsreferanse_liste
+)
+SELECT
+    g.old_id, g.vedtaksid, g.referanse, g.type,
+    CASE
+        WHEN g.innhold IS NOT NULL AND (
+            g.type IN (
+                'INNHENTET_HUSSTANDSMEDLEM',
+                'INNHENTET_ANDRE_BARN_TIL_BIDRAGSMOTTAKER',
+                'NOTAT',
+                'BEHANDLING_DETALJER',
+                'MANUELT_OVERSTYRT_GEBYR',
+                'UTGIFT_MAKS_GODKJENT_BELØP',
+                'SÆRBIDRAG_KATEGORI',
+                'UTGIFTSPOSTER'
+            )
+            OR (jsonb_typeof(g.innhold) = 'object' AND g.innhold ? 'navn')
+        )
+        THEN pg_temp._mask_grunnlag_innhold(g.type, g.innhold)
+        ELSE g.innhold
+    END,
+    g.gjelder_referanse, g.gjelder_barn_referanse, g.grunnlagsreferanse_liste
+FROM _stg_grunnlag g
+JOIN _inserted_vedtak iv ON iv.vedtaksid = g.vedtaksid
+ON CONFLICT DO NOTHING;
+
+INSERT INTO engangsbeløp (
+    engangsbeløpsid, vedtaksid, type, sak, skyldner, kravhaver, mottaker,
+    beløp, betalt_beløp, valutakode, resultatkode, innkreving,
+    beslutning, omgjør_vedtak_id, referanse, delytelse_id, ekstern_referanse
+)
+SELECT
+    eb.old_id, eb.vedtaksid, eb.type, eb.sak, eb.skyldner, eb.kravhaver, eb.mottaker,
+    eb.beløp, eb.betalt_beløp, eb.valutakode, eb.resultatkode, eb.innkreving,
+    eb.beslutning, eb.omgjør_vedtak_id, eb.referanse, eb.delytelse_id, eb.ekstern_referanse
+FROM _stg_engangsbelop eb
+JOIN _inserted_vedtak iv ON iv.vedtaksid = eb.vedtaksid
+ON CONFLICT DO NOTHING;
+
+INSERT INTO behandlingsreferanse (behandlingsreferanseid, vedtaksid, kilde, referanse)
+SELECT b.old_id, b.vedtaksid, b.kilde, b.referanse
+FROM _stg_behandlingsreferanse b
+JOIN _inserted_vedtak iv ON iv.vedtaksid = b.vedtaksid
+ON CONFLICT DO NOTHING;
+
+INSERT INTO periodegrunnlag (periodeid, grunnlagsid)
+SELECT pg.old_periodeid, pg.old_grunnlagsid
+FROM _stg_periodegrunnlag pg
+ON CONFLICT DO NOTHING;
+
+INSERT INTO stønadsendringgrunnlag (stønadsendringsid, grunnlagsid)
+SELECT sg.old_stonadsendringsid, sg.old_grunnlagsid
+FROM _stg_stonadsendringgrunnlag sg
+ON CONFLICT DO NOTHING;
+
+INSERT INTO engangsbeløpgrunnlag (engangsbeløpsid, grunnlagsid)
+SELECT eg.old_engangsbelopsid, eg.old_grunnlagsid
+FROM _stg_engangsbelopgrunnlag eg
+ON CONFLICT DO NOTHING;
+
+\copy (SELECT (SELECT COUNT(*) FROM _stg_vedtak), (SELECT COUNT(*) FROM _inserted_vedtak), (SELECT COUNT(*) FROM _stg_vedtak s WHERE NOT EXISTS (SELECT 1 FROM _inserted_vedtak i WHERE i.vedtaksid = s.vedtaksid)), (SELECT COUNT(*) FROM _stg_stonadsendring s JOIN _inserted_vedtak iv ON iv.vedtaksid = s.vedtaksid), (SELECT COUNT(*) FROM _stg_periode p JOIN _stg_stonadsendring s ON s.old_id = p.old_stonadsendringsid JOIN _inserted_vedtak iv ON iv.vedtaksid = s.vedtaksid), (SELECT COUNT(*) FROM _stg_grunnlag g JOIN _inserted_vedtak iv ON iv.vedtaksid = g.vedtaksid), (SELECT COUNT(*) FROM _stg_grunnlag g JOIN _inserted_vedtak iv ON iv.vedtaksid = g.vedtaksid WHERE g.type = 'NOTAT'), (SELECT COUNT(*) FROM _stg_engangsbelop eb JOIN _inserted_vedtak iv ON iv.vedtaksid = eb.vedtaksid)) TO '$TMPDIR/stats_${batch_num}.tsv'
+
+${END_TX}
+EOF
+    else
+        cat >> "$batch_dir/import_target.sql" <<EOF
+-- Non-empty target path: remap child sequence IDs safely to avoid PK collisions
+CREATE TEMP TABLE _inserted_vedtak (vedtaksid integer PRIMARY KEY) ON COMMIT DROP;
+
+WITH ins AS (
+    INSERT INTO vedtak (
+        vedtaksid, kilde, type, opprettet_av, opprettet_av_navn, kildeapplikasjon,
+        vedtakstidspunkt, unik_referanse, enhetsnummer, innkreving_utsatt_til_dato,
+        fastsatt_i_land, opprettet_tidspunkt
+    )
+    SELECT
+        vedtaksid, kilde, type, opprettet_av,
+        CASE WHEN opprettet_av_navn IS NOT NULL AND BTRIM(opprettet_av_navn) <> '' THEN pg_temp._mask_name(opprettet_av_navn) ELSE opprettet_av_navn END,
+        kildeapplikasjon, vedtakstidspunkt, unik_referanse, enhetsnummer,
+        innkreving_utsatt_til_dato, fastsatt_i_land, opprettet_tidspunkt
+    FROM _stg_vedtak
+    ON CONFLICT DO NOTHING
+    RETURNING vedtaksid
+)
+INSERT INTO _inserted_vedtak (vedtaksid)
+SELECT vedtaksid FROM ins;
+
 CREATE TEMP TABLE _alloc_stonadsendring ON COMMIT DROP AS
 SELECT
     s.old_id,
-    nextval(pg_get_serial_sequence('stønadsendring', 'stønadsendringsid'))::integer AS new_id
+    nextval('${SEQ_STONADSENDRING}'::regclass)::integer AS new_id
 FROM _stg_stonadsendring s
-JOIN _inserted_vedtak iv ON iv.vedtaksid = s.vedtaksid
-ORDER BY s.old_id;
+JOIN _inserted_vedtak iv ON iv.vedtaksid = s.vedtaksid;
 
 CREATE INDEX ON _alloc_stonadsendring (old_id);
 CREATE INDEX ON _alloc_stonadsendring (new_id);
@@ -814,16 +1121,13 @@ SELECT a.old_id, a.new_id
 FROM _alloc_stonadsendring a
 JOIN ins ON ins.stønadsendringsid = a.new_id;
 
--- 3. Insert periode (set-based) with remapped stønadsendringsid and map old_id -> new_id
-\echo '  Inserting periode...'
 CREATE TEMP TABLE _alloc_periode ON COMMIT DROP AS
 SELECT
     p.old_id,
     m.new_id AS new_stonadsendringsid,
-    nextval(pg_get_serial_sequence('periode', 'periodeid'))::integer AS new_id
+    nextval('${SEQ_PERIODE}'::regclass)::integer AS new_id
 FROM _stg_periode p
-JOIN _map_stonadsendring m ON m.old_id = p.old_stonadsendringsid
-ORDER BY p.old_id;
+JOIN _map_stonadsendring m ON m.old_id = p.old_stonadsendringsid;
 
 CREATE INDEX ON _alloc_periode (old_id);
 CREATE INDEX ON _alloc_periode (new_id);
@@ -846,15 +1150,12 @@ SELECT a.old_id, a.new_id
 FROM _alloc_periode a
 JOIN ins ON ins.periodeid = a.new_id;
 
--- 4. Insert grunnlag (set-based, including masked NOTAT & masked names/begrunnelse) and map old_id -> new_id
-\echo '  Inserting grunnlag (masking NOTAT, names, and begrunnelse)...'
 CREATE TEMP TABLE _alloc_grunnlag ON COMMIT DROP AS
 SELECT
     g.old_id,
-    nextval(pg_get_serial_sequence('grunnlag', 'grunnlagsid'))::integer AS new_id
+    nextval('${SEQ_GRUNNLAG}'::regclass)::integer AS new_id
 FROM _stg_grunnlag g
-JOIN _inserted_vedtak iv ON iv.vedtaksid = g.vedtaksid
-ORDER BY g.old_id;
+JOIN _inserted_vedtak iv ON iv.vedtaksid = g.vedtaksid;
 
 CREATE INDEX ON _alloc_grunnlag (old_id);
 CREATE INDEX ON _alloc_grunnlag (new_id);
@@ -868,7 +1169,23 @@ WITH ins AS (
     )
     SELECT
         a.new_id, g.vedtaksid, g.referanse, g.type,
-        pg_temp._mask_grunnlag_innhold(g.type, g.innhold),
+        CASE
+            WHEN g.innhold IS NOT NULL AND (
+                g.type IN (
+                    'INNHENTET_HUSSTANDSMEDLEM',
+                    'INNHENTET_ANDRE_BARN_TIL_BIDRAGSMOTTAKER',
+                    'NOTAT',
+                    'BEHANDLING_DETALJER',
+                    'MANUELT_OVERSTYRT_GEBYR',
+                    'UTGIFT_MAKS_GODKJENT_BELØP',
+                    'SÆRBIDRAG_KATEGORI',
+                    'UTGIFTSPOSTER'
+                )
+                OR (jsonb_typeof(g.innhold) = 'object' AND g.innhold ? 'navn')
+            )
+            THEN pg_temp._mask_grunnlag_innhold(g.type, g.innhold)
+            ELSE g.innhold
+        END,
         g.gjelder_referanse, g.gjelder_barn_referanse, g.grunnlagsreferanse_liste
     FROM _stg_grunnlag g
     JOIN _alloc_grunnlag a ON a.old_id = g.old_id
@@ -880,15 +1197,12 @@ SELECT a.old_id, a.new_id
 FROM _alloc_grunnlag a
 JOIN ins ON ins.grunnlagsid = a.new_id;
 
--- 5. Insert engangsbeløp (set-based) for newly inserted vedtak and map old_id -> new_id
-\echo '  Inserting engangsbeløp...'
 CREATE TEMP TABLE _alloc_engangsbelop ON COMMIT DROP AS
 SELECT
     eb.old_id,
-    nextval(pg_get_serial_sequence('engangsbeløp', 'engangsbeløpsid'))::integer AS new_id
+    nextval('${SEQ_ENGANGSBELOP}'::regclass)::integer AS new_id
 FROM _stg_engangsbelop eb
-JOIN _inserted_vedtak iv ON iv.vedtaksid = eb.vedtaksid
-ORDER BY eb.old_id;
+JOIN _inserted_vedtak iv ON iv.vedtaksid = eb.vedtaksid;
 
 CREATE INDEX ON _alloc_engangsbelop (old_id);
 CREATE INDEX ON _alloc_engangsbelop (new_id);
@@ -915,15 +1229,11 @@ SELECT a.old_id, a.new_id
 FROM _alloc_engangsbelop a
 JOIN ins ON ins.engangsbeløpsid = a.new_id;
 
--- 6. Insert behandlingsreferanse for newly inserted vedtak
-\echo '  Inserting behandlingsreferanse and join tables...'
 INSERT INTO behandlingsreferanse (vedtaksid, kilde, referanse)
 SELECT b.vedtaksid, b.kilde, b.referanse
 FROM _stg_behandlingsreferanse b
-JOIN _inserted_vedtak iv ON iv.vedtaksid = b.vedtaksid
-ORDER BY b.old_id;
+JOIN _inserted_vedtak iv ON iv.vedtaksid = b.vedtaksid;
 
--- 7. Insert join tables using remapped IDs (including masked NOTAT links)
 INSERT INTO periodegrunnlag (periodeid, grunnlagsid)
 SELECT mp.new_id, mg.new_id
 FROM _stg_periodegrunnlag pg
@@ -945,38 +1255,71 @@ JOIN _map_engangsbelop me ON me.old_id = eg.old_engangsbelopsid
 JOIN _map_grunnlag mg ON mg.old_id = eg.old_grunnlagsid
 ON CONFLICT DO NOTHING;
 
--- Summary report
-\echo '  Summary:'
-SELECT
-    current_database() AS target_database,
-    (SELECT COUNT(*) FROM _stg_vedtak) AS staged_vedtak,
-    (SELECT COUNT(*) FROM _inserted_vedtak) AS inserted_vedtak,
-    (SELECT COUNT(*) FROM _stg_vedtak s WHERE NOT EXISTS (SELECT 1 FROM _inserted_vedtak i WHERE i.vedtaksid = s.vedtaksid)) AS skipped_existing_vedtak,
-    (SELECT COUNT(*) FROM _map_stonadsendring) AS inserted_stonadsendring,
-    (SELECT COUNT(*) FROM _map_periode) AS inserted_periode,
-    (SELECT COUNT(*) FROM _map_grunnlag) AS inserted_grunnlag,
-    (SELECT COUNT(*) FROM _stg_grunnlag g JOIN _inserted_vedtak iv ON iv.vedtaksid = g.vedtaksid WHERE g.type = 'NOTAT') AS masked_notat_grunnlag,
-    (SELECT COUNT(*) FROM _map_engangsbelop) AS inserted_engangsbelop;
+\copy (SELECT (SELECT COUNT(*) FROM _stg_vedtak), (SELECT COUNT(*) FROM _inserted_vedtak), (SELECT COUNT(*) FROM _stg_vedtak s WHERE NOT EXISTS (SELECT 1 FROM _inserted_vedtak i WHERE i.vedtaksid = s.vedtaksid)), (SELECT COUNT(*) FROM _map_stonadsendring), (SELECT COUNT(*) FROM _map_periode), (SELECT COUNT(*) FROM _map_grunnlag), (SELECT COUNT(*) FROM _stg_grunnlag g JOIN _inserted_vedtak iv ON iv.vedtaksid = g.vedtaksid WHERE g.type = 'NOTAT'), (SELECT COUNT(*) FROM _map_engangsbelop)) TO '$TMPDIR/stats_${batch_num}.tsv'
 
--- Save skipped count for post-run hint and show up to 20 skipped vedtaksid(s)
-\copy (SELECT COUNT(*) FROM _stg_vedtak s WHERE NOT EXISTS (SELECT 1 FROM _inserted_vedtak i WHERE i.vedtaksid = s.vedtaksid)) TO '$TMPDIR/skipped_count.txt'
-
-SELECT s.vedtaksid AS skipped_vedtaksid_sample
-FROM _stg_vedtak s
-WHERE NOT EXISTS (SELECT 1 FROM _inserted_vedtak i WHERE i.vedtaksid = s.vedtaksid)
-ORDER BY s.vedtaksid
-LIMIT 20;
-
-\echo '${END_TX_MSG}'
 ${END_TX}
 EOF
+    fi
 
-psql_target -q -f "$TMPDIR/import_target.sql"
+    psql_target -q -f "$batch_dir/import_target.sql"
+    local t_imp=$((SECONDS - t_imp_start))
+    rm -rf "$batch_dir"
+    echo "  [Batch ${batch_num}/${TOTAL_BATCHES}] Done in $((SECONDS - t_start))s (export ${t_exp}s, import ${t_imp}s) [remap]."
+}
 
-SKIPPED_COUNT="$(tr -d '[:space:]' < "$TMPDIR/skipped_count.txt" 2>/dev/null || echo 0)"
-if [[ "${SKIPPED_COUNT:-0}" -gt 0 ]]; then
+worker_pool_init
+while IFS=$'\t' read -r b_num b_first b_last b_cnt b_file; do
+    [[ -z "$b_num" ]] && continue
+    if [[ "$EFFECTIVE_JOBS" -eq 1 ]]; then
+        process_vedtak_batch "$b_num" "$b_first" "$b_last" "$b_cnt" "${b_file:-}"
+    else
+        worker_pool_wait_for_slot "$EFFECTIVE_JOBS"
+        if [[ "$_WORKER_FAILED" -ne 0 ]]; then
+            echo "ERROR: A batch worker failed; aborting remaining batches." >&2
+            break
+        fi
+        process_vedtak_batch "$b_num" "$b_first" "$b_last" "$b_cnt" "${b_file:-}" &
+        worker_pool_register "$!"
+    fi
+done < "$BATCH_PLAN"
+
+if [[ "$EFFECTIVE_JOBS" -gt 1 ]]; then
+    if ! worker_pool_wait_all; then
+        echo "ERROR: One or more batch workers failed." >&2
+        exit 1
+    fi
+fi
+
+# Sync all sequences once after all batches complete
+if [[ "$DRY_RUN" == "false" ]]; then
+    echo "Syncing target ID sequences..."
+    psql_target -q -c "
+        SELECT setval(pg_get_serial_sequence('vedtak', 'vedtaksid'), GREATEST(COALESCE((SELECT MAX(vedtaksid) FROM vedtak), 1), 1), true);
+        SELECT setval(pg_get_serial_sequence('stønadsendring', 'stønadsendringsid'), GREATEST(COALESCE((SELECT MAX(stønadsendringsid) FROM stønadsendring), 1), 1), true);
+        SELECT setval(pg_get_serial_sequence('periode', 'periodeid'), GREATEST(COALESCE((SELECT MAX(periodeid) FROM periode), 1), 1), true);
+        SELECT setval(pg_get_serial_sequence('grunnlag', 'grunnlagsid'), GREATEST(COALESCE((SELECT MAX(grunnlagsid) FROM grunnlag), 1), 1), true);
+        SELECT setval(pg_get_serial_sequence('engangsbeløp', 'engangsbeløpsid'), GREATEST(COALESCE((SELECT MAX(engangsbeløpsid) FROM engangsbeløp), 1), 1), true);
+        SELECT setval(pg_get_serial_sequence('behandlingsreferanse', 'behandlingsreferanseid'), GREATEST(COALESCE((SELECT MAX(behandlingsreferanseid) FROM behandlingsreferanse), 1), 1), true);
+    " >/dev/null
+fi
+
+# Aggregate summary across all batches
+IFS=$'\t' read -r TOT_STAGED TOT_INS_V TOT_SKIP_V TOT_INS_S TOT_INS_P TOT_INS_G TOT_MASK_NOTAT TOT_INS_EB <<< "$(
+    awk -F'\t' '{
+        c1+=$1; c2+=$2; c3+=$3; c4+=$4; c5+=$5; c6+=$6; c7+=$7; c8+=$8
+    } END {
+        printf "%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", c1, c2, c3, c4, c5, c6, c7, c8
+    }' "$TMPDIR"/stats_*.tsv
+)"
+
+echo ""
+echo "Summary (${TARGET_DB_NAME}):"
+echo "  staged_vedtak=${TOT_STAGED}  inserted_vedtak=${TOT_INS_V}  skipped_existing_vedtak=${TOT_SKIP_V}"
+echo "  inserted_stonadsendring=${TOT_INS_S}  inserted_periode=${TOT_INS_P}  inserted_grunnlag=${TOT_INS_G}  masked_notat_grunnlag=${TOT_MASK_NOTAT}  inserted_engangsbelop=${TOT_INS_EB}"
+
+if [[ "${TOT_SKIP_V:-0}" -gt 0 ]]; then
     echo ""
-    echo "NOTE: Skipped ${SKIPPED_COUNT} conflicting vedtaksid(s) that already exist in ${TARGET_DB_NAME}."
+    echo "NOTE: Skipped ${TOT_SKIP_V} conflicting vedtaksid(s) that already exist in ${TARGET_DB_NAME}."
     echo "If you want to wipe ${TARGET_DB_NAME} first and copy all eligible vedtak, run on ${TARGET_DB_NAME}:"
     echo "  ${TRUNCATE_HINT}"
 fi

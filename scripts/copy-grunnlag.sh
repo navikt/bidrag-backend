@@ -26,6 +26,7 @@ PERSON_IDS=""
 COPY_ALL=false
 CUTOFF=""
 BATCH_SIZE=5000
+JOBS=4
 DELETE_EXISTING=false
 DRY_RUN=false
 AUTO_YES=false
@@ -77,7 +78,8 @@ Connection options (or env vars GRUNNLAG_SOURCE_DB_URL / GRUNNLAG_TARGET_DB_URL)
 Options:
   --delete                   Delete existing target rows for selected grunnlagspakke_id(s) before inserting
                              (cannot be combined with --all)
-  --batch-size <n>           Number of grunnlagspakker per export batch (default: 5000)
+  --batch-size <n>           Number of grunnlagspakker per batch (default: 5000)
+  --jobs, -j <n>             Number of parallel export/import workers (default: 4)
   --dry-run                  Run export + full target staging/masking/insert, then ROLLBACK
   --yes                      Skip interactive confirmation prompt
   --allow-target-db <regex>  Override allowed target DB names (never allows *prod*)
@@ -101,6 +103,8 @@ while [[ $# -gt 0 ]]; do
         --cutoff=*) CUTOFF="${1#*=}"; shift ;;
         --batch-size) BATCH_SIZE="${2:-}"; shift 2 ;;
         --batch-size=*) BATCH_SIZE="${1#*=}"; shift ;;
+        --jobs|-j) JOBS="${2:-}"; shift 2 ;;
+        --jobs=*) JOBS="${1#*=}"; shift ;;
         --delete) DELETE_EXISTING=true; shift ;;
         --dry-run) DRY_RUN=true; shift ;;
         --yes) AUTO_YES=true; shift ;;
@@ -152,6 +156,11 @@ fi
 
 if [[ ! "$BATCH_SIZE" =~ ^[1-9][0-9]*$ ]]; then
     echo "ERROR: --batch-size must be a positive integer. Got: $BATCH_SIZE" >&2
+    exit 1
+fi
+
+if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "ERROR: --jobs must be a positive integer. Got: $JOBS" >&2
     exit 1
 fi
 
@@ -386,97 +395,151 @@ else
     SCOPE_WHERE="gp.opprettet_timestamp <= ${CUTOFF_SQL}"
 fi
 
-# Resolve eligible grunnlagspakke_id(s) once into a file for batched export
-psql_source -Atq -c "
-    SELECT gp.grunnlagspakke_id
-    FROM grunnlagspakke gp
-    WHERE ${SCOPE_WHERE}
-    ORDER BY gp.grunnlagspakke_id;
-" > "$TMPDIR/eligible_gp_ids.txt"
-
-ALLOWED_COUNT="$(wc -l < "$TMPDIR/eligible_gp_ids.txt" | tr -d ' ')"
-if [[ "$ALLOWED_COUNT" -eq 0 ]]; then
-    echo "No grunnlagspakker found matching scope (${MODE_DISPLAY}). Nothing written to ${TARGET_DB_NAME}."
-    exit 0
+# Inspect target state once at startup for fast-path & resume-skip decisions
+TARGET_IS_EMPTY=false
+TGT_MAX_GP=0
+if [[ "$DELETE_EXISTING" != "true" ]]; then
+    TGT_MAX_GP="$(psql_target -Atq -c "SELECT COALESCE(MAX(grunnlagspakke_id), 0) FROM grunnlagspakke;")"
+    if [[ "$TGT_MAX_GP" -eq 0 ]]; then
+        TARGET_IS_EMPTY=true
+        echo "Target tables are empty: using fast direct-insert streaming path."
+    else
+        echo "Target has existing data (max grunnlagspakke_id=${TGT_MAX_GP}): using streaming + resume-skip (fresh child IDs to avoid PK collisions)."
+    fi
 fi
 
-split_ids_into_batches "$TMPDIR/eligible_gp_ids.txt" "$BATCH_SIZE" "$TMPDIR/gp_batch"
-BATCH_FILES=("$TMPDIR"/gp_batch_*.ids)
-TOTAL_BATCHES="${#BATCH_FILES[@]}"
+# Ensure child identity sequences are >= MAX(pk) before parallel workers allocate fresh child IDs
+if [[ "$TARGET_IS_EMPTY" != "true" && "$DRY_RUN" != "true" ]]; then
+    psql_target -q -c "
+        DO \$\$
+        DECLARE
+            rec RECORD;
+            seq_name text;
+            max_id bigint;
+        BEGIN
+            FOR rec IN
+                SELECT * FROM (VALUES
+                    ('ainntekt', 'inntekt_id'),
+                    ('ainntektspost', 'inntektspost_id'),
+                    ('skattegrunnlag', 'skattegrunnlag_id'),
+                    ('skattegrunnlagspost', 'skattegrunnlagspost_id'),
+                    ('utvidet_barnetrygd_og_smaabarnstillegg', 'ubst_id'),
+                    ('barnetillegg', 'barnetillegg_id'),
+                    ('kontantstotte', 'kontantstotte_id'),
+                    ('sivilstand', 'sivilstand_id'),
+                    ('barnetilsyn', 'barnetilsyn_id'),
+                    ('relatert_person', 'relatert_person_id')
+                ) AS t(tbl, col)
+            LOOP
+                seq_name := pg_get_serial_sequence(rec.tbl, rec.col);
+                IF seq_name IS NOT NULL THEN
+                    EXECUTE format('SELECT COALESCE(MAX(%I), 0) FROM %I', rec.col, rec.tbl) INTO max_id;
+                    IF max_id > 0 THEN
+                        PERFORM setval(seq_name, max_id, true);
+                    END IF;
+                END IF;
+            END LOOP;
+        END \$\$;
+    "
+fi
 
-# Step 1: Export from source in batched REPEATABLE READ + READ ONLY transactions (no DDL/temp tables)
-echo ""
-echo "[1/2] Exporting ${ALLOWED_COUNT} grunnlagspakker from source '${SOURCE_DB_NAME}' (read-only, ${TOTAL_BATCHES} batch(es) of up to ${BATCH_SIZE})..."
+END_TX="COMMIT;"
+if [[ "$DRY_RUN" == "true" ]]; then
+    END_TX="ROLLBACK;"
+    echo "DRY RUN enabled: every batch transaction will be rolled back."
+fi
 
-GRUNNLAG_TABLES=(
-    grunnlagspakke
-    ainntekt
-    ainntektspost
-    skattegrunnlag
-    skattegrunnlagspost
-    ubst
-    barnetillegg
-    kontantstotte
-    sivilstand
-    barnetilsyn
-    relatert_person
-)
+process_grunnlag_batch() {
+    local batch_num="$1"
+    local total_batches="$2"
+    local batch_count="$3"
+    local filter_mode="$4"
+    local filter_a="$5"
+    local filter_b="$6"
+    local t_start=$SECONDS
 
-BATCH_NUM=0
-for batch_file in "${BATCH_FILES[@]}"; do
-    BATCH_NUM=$((BATCH_NUM + 1))
-    BATCH_COUNT="$(wc -l < "$batch_file" | tr -d ' ')"
-    BATCH_FIRST="$(head -n 1 "$batch_file")"
-    BATCH_LAST="$(tail -n 1 "$batch_file")"
-    BATCH_IDS="$(join_ids_csv "$batch_file")"
-    IS_FIRST_BATCH="false"
-    HEADER_OPT="HEADER false"
-    if [[ "$BATCH_NUM" -eq 1 ]]; then
-        IS_FIRST_BATCH="true"
-        HEADER_OPT="HEADER true"
+    # Check source slice count (1ms PK range scan) & resume-skip
+    if [[ "$filter_mode" == "range" ]]; then
+        batch_count="$(psql_source -Atq -c "SELECT COUNT(*) FROM grunnlagspakke gp WHERE gp.grunnlagspakke_id BETWEEN ${filter_a} AND ${filter_b} AND gp.opprettet_timestamp <= ${CUTOFF_SQL};")"
+        if [[ "$batch_count" -eq 0 ]]; then
+            printf '0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\n' > "$TMPDIR/stats_${batch_num}.tsv"
+            return 0
+        fi
     fi
 
-    echo "  Batch ${BATCH_NUM}/${TOTAL_BATCHES} (${BATCH_COUNT} grunnlagspakker: id ${BATCH_FIRST}..${BATCH_LAST})..."
+    if [[ "$DELETE_EXISTING" != "true" && "$TARGET_IS_EMPTY" != "true" && "$filter_mode" == "range" && "$filter_a" -le "$TGT_MAX_GP" ]]; then
+        local existing_cnt
+        existing_cnt="$(psql_target -Atq -c "SELECT COUNT(*) FROM grunnlagspakke WHERE grunnlagspakke_id BETWEEN ${filter_a} AND ${filter_b};")"
+        if [[ "$existing_cnt" -ge "$batch_count" ]]; then
+            printf '0\t0\t%s\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\n' "$batch_count" > "$TMPDIR/stats_${batch_num}.tsv"
+            echo "  Batch ${batch_num}/${total_batches} skipped (all ${batch_count} grunnlagspakker already in target)."
+            return 0
+        fi
+    fi
 
-    cat > "$TMPDIR/export_source.sql" <<EOF
+    local use_direct=false
+    if [[ "$TARGET_IS_EMPTY" == "true" ]]; then
+        use_direct=true
+    fi
+
+    local batch_dir="$TMPDIR/b_${batch_num}"
+    mkdir -p "$batch_dir"
+    local t
+    for t in grunnlagspakke ainntekt ainntektspost skattegrunnlag skattegrunnlagspost ubst barnetillegg kontantstotte sivilstand barnetilsyn relatert_person; do
+        mkfifo "$batch_dir/${t}.fifo"
+    done
+
+    local gp_where child_join_a child_join_ap child_join_s child_join_sp child_join_u child_join_b child_join_k child_join_sv child_join_bt child_join_rp
+    if [[ "$filter_mode" == "range" ]]; then
+        gp_where="gp.grunnlagspakke_id BETWEEN ${filter_a} AND ${filter_b} AND gp.opprettet_timestamp <= ${CUTOFF_SQL}"
+        child_join_a="JOIN grunnlagspakke gp ON gp.grunnlagspakke_id = a.grunnlagspakke_id WHERE a.grunnlagspakke_id BETWEEN ${filter_a} AND ${filter_b} AND ${gp_where}"
+        child_join_ap="JOIN ainntekt a ON a.inntekt_id = ap.inntekt_id JOIN grunnlagspakke gp ON gp.grunnlagspakke_id = a.grunnlagspakke_id WHERE a.grunnlagspakke_id BETWEEN ${filter_a} AND ${filter_b} AND ${gp_where}"
+        child_join_s="JOIN grunnlagspakke gp ON gp.grunnlagspakke_id = s.grunnlagspakke_id WHERE s.grunnlagspakke_id BETWEEN ${filter_a} AND ${filter_b} AND ${gp_where}"
+        child_join_sp="JOIN skattegrunnlag s ON s.skattegrunnlag_id = sp.skattegrunnlag_id JOIN grunnlagspakke gp ON gp.grunnlagspakke_id = s.grunnlagspakke_id WHERE s.grunnlagspakke_id BETWEEN ${filter_a} AND ${filter_b} AND ${gp_where}"
+        child_join_u="JOIN grunnlagspakke gp ON gp.grunnlagspakke_id = u.grunnlagspakke_id WHERE u.grunnlagspakke_id BETWEEN ${filter_a} AND ${filter_b} AND ${gp_where}"
+        child_join_b="JOIN grunnlagspakke gp ON gp.grunnlagspakke_id = b.grunnlagspakke_id WHERE b.grunnlagspakke_id BETWEEN ${filter_a} AND ${filter_b} AND ${gp_where}"
+        child_join_k="JOIN grunnlagspakke gp ON gp.grunnlagspakke_id = k.grunnlagspakke_id WHERE k.grunnlagspakke_id BETWEEN ${filter_a} AND ${filter_b} AND ${gp_where}"
+        child_join_sv="JOIN grunnlagspakke gp ON gp.grunnlagspakke_id = sv.grunnlagspakke_id WHERE sv.grunnlagspakke_id BETWEEN ${filter_a} AND ${filter_b} AND ${gp_where}"
+        child_join_bt="JOIN grunnlagspakke gp ON gp.grunnlagspakke_id = bt.grunnlagspakke_id WHERE bt.grunnlagspakke_id BETWEEN ${filter_a} AND ${filter_b} AND ${gp_where}"
+        child_join_rp="JOIN grunnlagspakke gp ON gp.grunnlagspakke_id = rp.grunnlagspakke_id WHERE rp.grunnlagspakke_id BETWEEN ${filter_a} AND ${filter_b} AND ${gp_where}"
+    else
+        gp_where="gp.grunnlagspakke_id IN (${filter_a})"
+        child_join_a="WHERE a.grunnlagspakke_id IN (${filter_a})"
+        child_join_ap="JOIN ainntekt a ON a.inntekt_id = ap.inntekt_id WHERE a.grunnlagspakke_id IN (${filter_a})"
+        child_join_s="WHERE s.grunnlagspakke_id IN (${filter_a})"
+        child_join_sp="JOIN skattegrunnlag s ON s.skattegrunnlag_id = sp.skattegrunnlag_id WHERE s.grunnlagspakke_id IN (${filter_a})"
+        child_join_u="WHERE u.grunnlagspakke_id IN (${filter_a})"
+        child_join_b="WHERE b.grunnlagspakke_id IN (${filter_a})"
+        child_join_k="WHERE k.grunnlagspakke_id IN (${filter_a})"
+        child_join_sv="WHERE sv.grunnlagspakke_id IN (${filter_a})"
+        child_join_bt="WHERE bt.grunnlagspakke_id IN (${filter_a})"
+        child_join_rp="WHERE rp.grunnlagspakke_id IN (${filter_a})"
+    fi
+
+    cat > "$batch_dir/export.sql" <<EOF
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL max_parallel_workers_per_gather = 0;
+SET LOCAL work_mem = '16MB';
 
-\copy (SELECT gp.* FROM grunnlagspakke gp WHERE gp.grunnlagspakke_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_grunnlagspakke.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT a.* FROM ainntekt a WHERE a.grunnlagspakke_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_ainntekt.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT ap.* FROM ainntektspost ap JOIN ainntekt a ON a.inntekt_id = ap.inntekt_id WHERE a.grunnlagspakke_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_ainntektspost.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT s.* FROM skattegrunnlag s WHERE s.grunnlagspakke_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_skattegrunnlag.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT sp.* FROM skattegrunnlagspost sp JOIN skattegrunnlag s ON s.skattegrunnlag_id = sp.skattegrunnlag_id WHERE s.grunnlagspakke_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_skattegrunnlagspost.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT u.* FROM utvidet_barnetrygd_og_smaabarnstillegg u WHERE u.grunnlagspakke_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_ubst.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT b.* FROM barnetillegg b WHERE b.grunnlagspakke_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_barnetillegg.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT k.* FROM kontantstotte k WHERE k.grunnlagspakke_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_kontantstotte.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT sv.* FROM sivilstand sv WHERE sv.grunnlagspakke_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_sivilstand.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT bt.* FROM barnetilsyn bt WHERE bt.grunnlagspakke_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_barnetilsyn.csv' WITH (FORMAT csv, ${HEADER_OPT})
-\copy (SELECT rp.* FROM relatert_person rp WHERE rp.grunnlagspakke_id IN (${BATCH_IDS})) TO '$TMPDIR/batch_relatert_person.csv' WITH (FORMAT csv, ${HEADER_OPT})
+\copy (SELECT gp.* FROM grunnlagspakke gp WHERE ${gp_where}) TO '$batch_dir/grunnlagspakke.fifo' WITH (FORMAT csv, HEADER true)
+\copy (SELECT a.* FROM ainntekt a ${child_join_a}) TO '$batch_dir/ainntekt.fifo' WITH (FORMAT csv, HEADER true)
+\copy (SELECT ap.* FROM ainntektspost ap ${child_join_ap}) TO '$batch_dir/ainntektspost.fifo' WITH (FORMAT csv, HEADER true)
+\copy (SELECT s.* FROM skattegrunnlag s ${child_join_s}) TO '$batch_dir/skattegrunnlag.fifo' WITH (FORMAT csv, HEADER true)
+\copy (SELECT sp.* FROM skattegrunnlagspost sp ${child_join_sp}) TO '$batch_dir/skattegrunnlagspost.fifo' WITH (FORMAT csv, HEADER true)
+\copy (SELECT u.* FROM utvidet_barnetrygd_og_smaabarnstillegg u ${child_join_u}) TO '$batch_dir/ubst.fifo' WITH (FORMAT csv, HEADER true)
+\copy (SELECT b.* FROM barnetillegg b ${child_join_b}) TO '$batch_dir/barnetillegg.fifo' WITH (FORMAT csv, HEADER true)
+\copy (SELECT k.* FROM kontantstotte k ${child_join_k}) TO '$batch_dir/kontantstotte.fifo' WITH (FORMAT csv, HEADER true)
+\copy (SELECT sv.* FROM sivilstand sv ${child_join_sv}) TO '$batch_dir/sivilstand.fifo' WITH (FORMAT csv, HEADER true)
+\copy (SELECT bt.* FROM barnetilsyn bt ${child_join_bt}) TO '$batch_dir/barnetilsyn.fifo' WITH (FORMAT csv, HEADER true)
+\copy (SELECT rp.* FROM relatert_person rp ${child_join_rp}) TO '$batch_dir/relatert_person.fifo' WITH (FORMAT csv, HEADER true)
 
 ROLLBACK;
 EOF
 
-    psql_source -q -f "$TMPDIR/export_source.sql"
-
-    for tbl in "${GRUNNLAG_TABLES[@]}"; do
-        append_batch_csv "$TMPDIR/batch_${tbl}.csv" "$TMPDIR/${tbl}.csv" "$IS_FIRST_BATCH"
-    done
-done
-
-# Step 2: Import into target inside a single transaction with masking + DB-level guards
-END_TX="COMMIT;"
-END_TX_MSG="  Committing transaction..."
-if [[ "$DRY_RUN" == "true" ]]; then
-    END_TX="ROLLBACK;"
-    END_TX_MSG="  Rolling back transaction (DRY RUN)..."
-    echo "DRY RUN enabled: target transaction will be rolled back."
-fi
-
-echo ""
-echo "[2/2] Importing into target '${TARGET_DB_NAME}'..."
-
-cat > "$TMPDIR/import_target.sql" <<EOF
+    cat > "$batch_dir/import.sql" <<EOF
 BEGIN;
+SET LOCAL synchronous_commit = off;
+SET LOCAL work_mem = '64MB';
 
 DO \$\$
 DECLARE
@@ -492,7 +555,6 @@ END \$\$;
 
 $(emit_common_masking_sql)
 
-\echo '  Creating staging tables...'
 CREATE TEMP TABLE _stg_grunnlagspakke (LIKE grunnlagspakke INCLUDING DEFAULTS) ON COMMIT DROP;
 CREATE TEMP TABLE _stg_ainntekt (LIKE ainntekt INCLUDING DEFAULTS) ON COMMIT DROP;
 CREATE TEMP TABLE _stg_ainntektspost (LIKE ainntektspost INCLUDING DEFAULTS) ON COMMIT DROP;
@@ -505,31 +567,29 @@ CREATE TEMP TABLE _stg_sivilstand (LIKE sivilstand INCLUDING DEFAULTS) ON COMMIT
 CREATE TEMP TABLE _stg_barnetilsyn (LIKE barnetilsyn INCLUDING DEFAULTS) ON COMMIT DROP;
 CREATE TEMP TABLE _stg_relatert_person (LIKE relatert_person INCLUDING DEFAULTS) ON COMMIT DROP;
 
-\echo '  Loading exported CSV files into staging tables...'
-\copy _stg_grunnlagspakke FROM '$TMPDIR/grunnlagspakke.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_ainntekt FROM '$TMPDIR/ainntekt.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_ainntektspost FROM '$TMPDIR/ainntektspost.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_skattegrunnlag FROM '$TMPDIR/skattegrunnlag.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_skattegrunnlagspost FROM '$TMPDIR/skattegrunnlagspost.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_ubst FROM '$TMPDIR/ubst.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_barnetillegg FROM '$TMPDIR/barnetillegg.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_kontantstotte FROM '$TMPDIR/kontantstotte.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_sivilstand FROM '$TMPDIR/sivilstand.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_barnetilsyn FROM '$TMPDIR/barnetilsyn.csv' WITH (FORMAT csv, HEADER true)
-\copy _stg_relatert_person FROM '$TMPDIR/relatert_person.csv' WITH (FORMAT csv, HEADER true)
+\copy _stg_grunnlagspakke FROM '$batch_dir/grunnlagspakke.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_ainntekt FROM '$batch_dir/ainntekt.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_ainntektspost FROM '$batch_dir/ainntektspost.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_skattegrunnlag FROM '$batch_dir/skattegrunnlag.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_skattegrunnlagspost FROM '$batch_dir/skattegrunnlagspost.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_ubst FROM '$batch_dir/ubst.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_barnetillegg FROM '$batch_dir/barnetillegg.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_kontantstotte FROM '$batch_dir/kontantstotte.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_sivilstand FROM '$batch_dir/sivilstand.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_barnetilsyn FROM '$batch_dir/barnetilsyn.fifo' WITH (FORMAT csv, HEADER true)
+\copy _stg_relatert_person FROM '$batch_dir/relatert_person.fifo' WITH (FORMAT csv, HEADER true)
 
--- Mask PII names in staging tables before insert
-\echo '  Masking PII (opprettet_av_navn, relatert_person.navn)...'
 UPDATE _stg_grunnlagspakke
-SET opprettet_av_navn = pg_temp._mask_name(opprettet_av_navn);
+SET opprettet_av_navn = pg_temp._mask_name(opprettet_av_navn)
+WHERE opprettet_av_navn IS NOT NULL AND BTRIM(opprettet_av_navn) <> '';
 
 UPDATE _stg_relatert_person
-SET navn = pg_temp._mask_name(navn);
+SET navn = pg_temp._mask_name(navn)
+WHERE navn IS NOT NULL AND BTRIM(navn) <> '';
 EOF
 
-if [[ "$DELETE_EXISTING" == "true" ]]; then
-    cat >> "$TMPDIR/import_target.sql" <<'EOF'
-\echo '  Deleting existing target rows for selected grunnlagspakke IDs...'
+    if [[ "$DELETE_EXISTING" == "true" ]]; then
+        cat >> "$batch_dir/import.sql" <<'EOF'
 DELETE FROM ainntektspost WHERE inntekt_id IN (SELECT inntekt_id FROM ainntekt WHERE grunnlagspakke_id IN (SELECT grunnlagspakke_id FROM _stg_grunnlagspakke));
 DELETE FROM ainntekt WHERE grunnlagspakke_id IN (SELECT grunnlagspakke_id FROM _stg_grunnlagspakke);
 DELETE FROM skattegrunnlagspost WHERE skattegrunnlag_id IN (SELECT skattegrunnlag_id FROM skattegrunnlag WHERE grunnlagspakke_id IN (SELECT grunnlagspakke_id FROM _stg_grunnlagspakke));
@@ -542,10 +602,28 @@ DELETE FROM barnetilsyn WHERE grunnlagspakke_id IN (SELECT grunnlagspakke_id FRO
 DELETE FROM relatert_person WHERE grunnlagspakke_id IN (SELECT grunnlagspakke_id FROM _stg_grunnlagspakke);
 DELETE FROM grunnlagspakke WHERE grunnlagspakke_id IN (SELECT grunnlagspakke_id FROM _stg_grunnlagspakke);
 EOF
-fi
+    fi
 
-cat >> "$TMPDIR/import_target.sql" <<EOF
--- Determine which grunnlagspakker are new (skip already-existing ones when --delete is not set)
+    if [[ "$use_direct" == "true" ]]; then
+        cat >> "$batch_dir/import.sql" <<EOF
+INSERT INTO grunnlagspakke SELECT * FROM _stg_grunnlagspakke ON CONFLICT (grunnlagspakke_id) DO NOTHING;
+INSERT INTO ainntekt SELECT * FROM _stg_ainntekt ON CONFLICT (inntekt_id) DO NOTHING;
+INSERT INTO ainntektspost SELECT * FROM _stg_ainntektspost ON CONFLICT (inntektspost_id) DO NOTHING;
+INSERT INTO skattegrunnlag SELECT * FROM _stg_skattegrunnlag ON CONFLICT (skattegrunnlag_id) DO NOTHING;
+INSERT INTO skattegrunnlagspost SELECT * FROM _stg_skattegrunnlagspost ON CONFLICT (skattegrunnlagspost_id) DO NOTHING;
+INSERT INTO utvidet_barnetrygd_og_smaabarnstillegg SELECT * FROM _stg_ubst ON CONFLICT (ubst_id) DO NOTHING;
+INSERT INTO barnetillegg SELECT * FROM _stg_barnetillegg ON CONFLICT (barnetillegg_id) DO NOTHING;
+INSERT INTO kontantstotte SELECT * FROM _stg_kontantstotte ON CONFLICT (kontantstotte_id) DO NOTHING;
+INSERT INTO sivilstand SELECT * FROM _stg_sivilstand ON CONFLICT (sivilstand_id) DO NOTHING;
+INSERT INTO barnetilsyn SELECT * FROM _stg_barnetilsyn ON CONFLICT (barnetilsyn_id) DO NOTHING;
+INSERT INTO relatert_person SELECT * FROM _stg_relatert_person ON CONFLICT (relatert_person_id) DO NOTHING;
+
+\copy (SELECT (SELECT COUNT(*) FROM _stg_grunnlagspakke), (SELECT COUNT(*) FROM _stg_grunnlagspakke), 0, (SELECT COUNT(*) FROM _stg_ainntekt), (SELECT COUNT(*) FROM _stg_ainntektspost), (SELECT COUNT(*) FROM _stg_skattegrunnlag), (SELECT COUNT(*) FROM _stg_skattegrunnlagspost), (SELECT COUNT(*) FROM _stg_ubst), (SELECT COUNT(*) FROM _stg_barnetillegg), (SELECT COUNT(*) FROM _stg_kontantstotte), (SELECT COUNT(*) FROM _stg_sivilstand), (SELECT COUNT(*) FROM _stg_barnetilsyn), (SELECT COUNT(*) FROM _stg_relatert_person)) TO '$TMPDIR/stats_${batch_num}.tsv' WITH (FORMAT text)
+
+${END_TX}
+EOF
+    else
+        cat >> "$batch_dir/import.sql" <<EOF
 CREATE TEMP TABLE _new_gp ON COMMIT DROP AS
 SELECT s.grunnlagspakke_id
 FROM _stg_grunnlagspakke s
@@ -557,122 +635,309 @@ SELECT s.grunnlagspakke_id
 FROM _stg_grunnlagspakke s
 JOIN grunnlagspakke existing ON existing.grunnlagspakke_id = s.grunnlagspakke_id;
 
-\echo '  Inserting rows into target tables...'
 INSERT INTO grunnlagspakke
 SELECT s.* FROM _stg_grunnlagspakke s
 JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id
 ON CONFLICT (grunnlagspakke_id) DO NOTHING;
 
-INSERT INTO ainntekt
-SELECT s.* FROM _stg_ainntekt s
-JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id
-ON CONFLICT (inntekt_id) DO NOTHING;
-
-INSERT INTO ainntektspost
-SELECT s.* FROM _stg_ainntektspost s
-JOIN _stg_ainntekt a ON a.inntekt_id = s.inntekt_id
-JOIN _new_gp n ON n.grunnlagspakke_id = a.grunnlagspakke_id
-ON CONFLICT (inntektspost_id) DO NOTHING;
-
-INSERT INTO skattegrunnlag
-SELECT s.* FROM _stg_skattegrunnlag s
-JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id
-ON CONFLICT (skattegrunnlag_id) DO NOTHING;
-
-INSERT INTO skattegrunnlagspost
-SELECT s.* FROM _stg_skattegrunnlagspost s
-JOIN _stg_skattegrunnlag sk ON sk.skattegrunnlag_id = s.skattegrunnlag_id
-JOIN _new_gp n ON n.grunnlagspakke_id = sk.grunnlagspakke_id
-ON CONFLICT (skattegrunnlagspost_id) DO NOTHING;
-
-INSERT INTO utvidet_barnetrygd_og_smaabarnstillegg
-SELECT s.* FROM _stg_ubst s
-JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id
-ON CONFLICT (ubst_id) DO NOTHING;
-
-INSERT INTO barnetillegg
-SELECT s.* FROM _stg_barnetillegg s
-JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id
-ON CONFLICT (barnetillegg_id) DO NOTHING;
-
-INSERT INTO kontantstotte
-SELECT s.* FROM _stg_kontantstotte s
-JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id
-ON CONFLICT (kontantstotte_id) DO NOTHING;
-
-INSERT INTO sivilstand
-SELECT s.* FROM _stg_sivilstand s
-JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id
-ON CONFLICT (sivilstand_id) DO NOTHING;
-
-INSERT INTO barnetilsyn
-SELECT s.* FROM _stg_barnetilsyn s
-JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id
-ON CONFLICT (barnetilsyn_id) DO NOTHING;
-
-INSERT INTO relatert_person
-SELECT s.* FROM _stg_relatert_person s
-JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id
-ON CONFLICT (relatert_person_id) DO NOTHING;
-
--- Sync identity sequences so future inserts never collide with copied IDs
-\echo '  Syncing identity sequences...'
-DO \$\$
-DECLARE
-    rec RECORD;
-    seq_name text;
-    max_id bigint;
-BEGIN
-    FOR rec IN
-        SELECT * FROM (VALUES
-            ('grunnlagspakke', 'grunnlagspakke_id'),
-            ('ainntekt', 'inntekt_id'),
-            ('ainntektspost', 'inntektspost_id'),
-            ('skattegrunnlag', 'skattegrunnlag_id'),
-            ('skattegrunnlagspost', 'skattegrunnlagspost_id'),
-            ('utvidet_barnetrygd_og_smaabarnstillegg', 'ubst_id'),
-            ('barnetillegg', 'barnetillegg_id'),
-            ('kontantstotte', 'kontantstotte_id'),
-            ('sivilstand', 'sivilstand_id'),
-            ('barnetilsyn', 'barnetilsyn_id'),
-            ('relatert_person', 'relatert_person_id')
-        ) AS t(tbl, col)
-    LOOP
-        seq_name := pg_get_serial_sequence(rec.tbl, rec.col);
-        IF seq_name IS NOT NULL THEN
-            EXECUTE format('SELECT COALESCE(MAX(%I), 0) FROM %I', rec.col, rec.tbl) INTO max_id;
-            IF max_id > 0 THEN
-                PERFORM setval(seq_name, max_id, true);
-            END IF;
-        END IF;
-    END LOOP;
-END \$\$;
-
-\copy (SELECT COUNT(*) FROM _skipped_gp) TO '$TMPDIR/skipped_count.txt'
-
-\echo '  Summary:'
+-- Allocate fresh child IDs from target identity sequences so existing rows in target
+-- belonging to other grunnlagspakker never collide with source child PKs.
+CREATE TEMP TABLE _map_ainntekt ON COMMIT DROP AS
 SELECT
-    (SELECT COUNT(*) FROM _stg_grunnlagspakke) AS staged_grunnlagspakker,
-    (SELECT COUNT(*) FROM _new_gp) AS inserted_grunnlagspakker,
-    (SELECT COUNT(*) FROM _skipped_gp) AS skipped_existing_grunnlagspakker,
-    (SELECT COUNT(*) FROM _stg_ainntekt s JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id) AS inserted_ainntekt,
-    (SELECT COUNT(*) FROM _stg_skattegrunnlag s JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id) AS inserted_skattegrunnlag,
-    (SELECT COUNT(*) FROM _stg_ubst s JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id) AS inserted_ubst,
-    (SELECT COUNT(*) FROM _stg_barnetillegg s JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id) AS inserted_barnetillegg,
-    (SELECT COUNT(*) FROM _stg_kontantstotte s JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id) AS inserted_kontantstotte,
-    (SELECT COUNT(*) FROM _stg_sivilstand s JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id) AS inserted_sivilstand,
-    (SELECT COUNT(*) FROM _stg_barnetilsyn s JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id) AS inserted_barnetilsyn,
-    (SELECT COUNT(*) FROM _stg_relatert_person s JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id) AS inserted_relatert_person;
+    s.inntekt_id AS old_id,
+    nextval(pg_get_serial_sequence('ainntekt', 'inntekt_id'))::integer AS new_id
+FROM _stg_ainntekt s
+JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id;
 
-\echo '${END_TX_MSG}'
+CREATE TEMP TABLE _ins_ainntekt (id integer) ON COMMIT DROP;
+WITH ins AS (
+    INSERT INTO ainntekt (
+        inntekt_id, grunnlagspakke_id, person_id, periode_fra, periode_til,
+        aktiv, bruk_fra, bruk_til, hentet_tidspunkt
+    )
+    SELECT
+        m.new_id, s.grunnlagspakke_id, s.person_id, s.periode_fra, s.periode_til,
+        s.aktiv, s.bruk_fra, s.bruk_til, s.hentet_tidspunkt
+    FROM _stg_ainntekt s
+    JOIN _map_ainntekt m ON m.old_id = s.inntekt_id
+    RETURNING inntekt_id
+)
+INSERT INTO _ins_ainntekt SELECT inntekt_id FROM ins;
+
+CREATE TEMP TABLE _ins_ainntektspost (id integer) ON COMMIT DROP;
+WITH ins AS (
+    INSERT INTO ainntektspost (
+        inntekt_id, utbetalingsperiode, opptjeningsperiode_fra, opptjeningsperiode_til,
+        opplysningspliktig_id, virksomhet_id, inntekt_type, fordel_type, beskrivelse,
+        belop, etterbetalingsperiode_fra, etterbetalingsperiode_til
+    )
+    SELECT
+        m.new_id, s.utbetalingsperiode, s.opptjeningsperiode_fra, s.opptjeningsperiode_til,
+        s.opplysningspliktig_id, s.virksomhet_id, s.inntekt_type, s.fordel_type, s.beskrivelse,
+        s.belop, s.etterbetalingsperiode_fra, s.etterbetalingsperiode_til
+    FROM _stg_ainntektspost s
+    JOIN _map_ainntekt m ON m.old_id = s.inntekt_id
+    RETURNING inntektspost_id
+)
+INSERT INTO _ins_ainntektspost SELECT inntektspost_id FROM ins;
+
+CREATE TEMP TABLE _map_skattegrunnlag ON COMMIT DROP AS
+SELECT
+    s.skattegrunnlag_id AS old_id,
+    nextval(pg_get_serial_sequence('skattegrunnlag', 'skattegrunnlag_id'))::integer AS new_id
+FROM _stg_skattegrunnlag s
+JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id;
+
+CREATE TEMP TABLE _ins_skattegrunnlag (id integer) ON COMMIT DROP;
+WITH ins AS (
+    INSERT INTO skattegrunnlag (
+        skattegrunnlag_id, grunnlagspakke_id, person_id, periode_fra, periode_til,
+        aktiv, bruk_fra, bruk_til, hentet_tidspunkt
+    )
+    SELECT
+        m.new_id, s.grunnlagspakke_id, s.person_id, s.periode_fra, s.periode_til,
+        s.aktiv, s.bruk_fra, s.bruk_til, s.hentet_tidspunkt
+    FROM _stg_skattegrunnlag s
+    JOIN _map_skattegrunnlag m ON m.old_id = s.skattegrunnlag_id
+    RETURNING skattegrunnlag_id
+)
+INSERT INTO _ins_skattegrunnlag SELECT skattegrunnlag_id FROM ins;
+
+CREATE TEMP TABLE _ins_skattegrunnlagspost (id integer) ON COMMIT DROP;
+WITH ins AS (
+    INSERT INTO skattegrunnlagspost (
+        skattegrunnlag_id, skattegrunnlag_type, inntekt_type, belop
+    )
+    SELECT
+        m.new_id, s.skattegrunnlag_type, s.inntekt_type, s.belop
+    FROM _stg_skattegrunnlagspost s
+    JOIN _map_skattegrunnlag m ON m.old_id = s.skattegrunnlag_id
+    RETURNING skattegrunnlagspost_id
+)
+INSERT INTO _ins_skattegrunnlagspost SELECT skattegrunnlagspost_id FROM ins;
+
+CREATE TEMP TABLE _ins_ubst (id integer) ON COMMIT DROP;
+WITH ins AS (
+    INSERT INTO utvidet_barnetrygd_og_smaabarnstillegg (
+        grunnlagspakke_id, person_id, type, periode_fra, periode_til,
+        aktiv, bruk_fra, bruk_til, belop, manuelt_beregnet, delt_bosted, hentet_tidspunkt
+    )
+    SELECT
+        s.grunnlagspakke_id, s.person_id, s.type, s.periode_fra, s.periode_til,
+        s.aktiv, s.bruk_fra, s.bruk_til, s.belop, s.manuelt_beregnet, s.delt_bosted, s.hentet_tidspunkt
+    FROM _stg_ubst s
+    JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id
+    RETURNING ubst_id
+)
+INSERT INTO _ins_ubst SELECT ubst_id FROM ins;
+
+CREATE TEMP TABLE _ins_barnetillegg (id integer) ON COMMIT DROP;
+WITH ins AS (
+    INSERT INTO barnetillegg (
+        grunnlagspakke_id, part_person_id, barn_person_id, barnetillegg_type,
+        periode_fra, periode_til, aktiv, bruk_fra, bruk_til,
+        belop_brutto, barn_type, hentet_tidspunkt
+    )
+    SELECT
+        s.grunnlagspakke_id, s.part_person_id, s.barn_person_id, s.barnetillegg_type,
+        s.periode_fra, s.periode_til, s.aktiv, s.bruk_fra, s.bruk_til,
+        s.belop_brutto, s.barn_type, s.hentet_tidspunkt
+    FROM _stg_barnetillegg s
+    JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id
+    RETURNING barnetillegg_id
+)
+INSERT INTO _ins_barnetillegg SELECT barnetillegg_id FROM ins;
+
+CREATE TEMP TABLE _ins_kontantstotte (id integer) ON COMMIT DROP;
+WITH ins AS (
+    INSERT INTO kontantstotte (
+        grunnlagspakke_id, part_person_id, barn_person_id, periode_fra, periode_til,
+        aktiv, bruk_fra, bruk_til, belop, hentet_tidspunkt
+    )
+    SELECT
+        s.grunnlagspakke_id, s.part_person_id, s.barn_person_id, s.periode_fra, s.periode_til,
+        s.aktiv, s.bruk_fra, s.bruk_til, s.belop, s.hentet_tidspunkt
+    FROM _stg_kontantstotte s
+    JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id
+    RETURNING kontantstotte_id
+)
+INSERT INTO _ins_kontantstotte SELECT kontantstotte_id FROM ins;
+
+CREATE TEMP TABLE _ins_sivilstand (id integer) ON COMMIT DROP;
+WITH ins AS (
+    INSERT INTO sivilstand (
+        grunnlagspakke_id, person_id, periode_fra, periode_til, sivilstand,
+        aktiv, bruk_fra, bruk_til, opprettet_av, hentet_tidspunkt
+    )
+    SELECT
+        s.grunnlagspakke_id, s.person_id, s.periode_fra, s.periode_til, s.sivilstand,
+        s.aktiv, s.bruk_fra, s.bruk_til, s.opprettet_av, s.hentet_tidspunkt
+    FROM _stg_sivilstand s
+    JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id
+    RETURNING sivilstand_id
+)
+INSERT INTO _ins_sivilstand SELECT sivilstand_id FROM ins;
+
+CREATE TEMP TABLE _ins_barnetilsyn (id integer) ON COMMIT DROP;
+WITH ins AS (
+    INSERT INTO barnetilsyn (
+        grunnlagspakke_id, part_person_id, barn_person_id, periode_fra, periode_til,
+        aktiv, bruk_fra, bruk_til, belop, tilsyntype, skolealder, hentet_tidspunkt
+    )
+    SELECT
+        s.grunnlagspakke_id, s.part_person_id, s.barn_person_id, s.periode_fra, s.periode_til,
+        s.aktiv, s.bruk_fra, s.bruk_til, s.belop, s.tilsyntype, s.skolealder, s.hentet_tidspunkt
+    FROM _stg_barnetilsyn s
+    JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id
+    RETURNING barnetilsyn_id
+)
+INSERT INTO _ins_barnetilsyn SELECT barnetilsyn_id FROM ins;
+
+CREATE TEMP TABLE _ins_relatert_person (id integer) ON COMMIT DROP;
+WITH ins AS (
+    INSERT INTO relatert_person (
+        grunnlagspakke_id, part_person_id, relatert_person_person_id, navn, fodselsdato,
+        er_barn_av_bm_bp, husstandsmedlem_periode_fra, husstandsmedlem_periode_til,
+        aktiv, bruk_fra, bruk_til, hentet_tidspunkt
+    )
+    SELECT
+        s.grunnlagspakke_id, s.part_person_id, s.relatert_person_person_id, s.navn, s.fodselsdato,
+        s.er_barn_av_bm_bp, s.husstandsmedlem_periode_fra, s.husstandsmedlem_periode_til,
+        s.aktiv, s.bruk_fra, s.bruk_til, s.hentet_tidspunkt
+    FROM _stg_relatert_person s
+    JOIN _new_gp n ON n.grunnlagspakke_id = s.grunnlagspakke_id
+    RETURNING relatert_person_id
+)
+INSERT INTO _ins_relatert_person SELECT relatert_person_id FROM ins;
+
+\copy (SELECT (SELECT COUNT(*) FROM _stg_grunnlagspakke), (SELECT COUNT(*) FROM _new_gp), (SELECT COUNT(*) FROM _skipped_gp), (SELECT COUNT(*) FROM _ins_ainntekt), (SELECT COUNT(*) FROM _ins_ainntektspost), (SELECT COUNT(*) FROM _ins_skattegrunnlag), (SELECT COUNT(*) FROM _ins_skattegrunnlagspost), (SELECT COUNT(*) FROM _ins_ubst), (SELECT COUNT(*) FROM _ins_barnetillegg), (SELECT COUNT(*) FROM _ins_kontantstotte), (SELECT COUNT(*) FROM _ins_sivilstand), (SELECT COUNT(*) FROM _ins_barnetilsyn), (SELECT COUNT(*) FROM _ins_relatert_person)) TO '$TMPDIR/stats_${batch_num}.tsv' WITH (FORMAT text)
+
 ${END_TX}
 EOF
+    fi
 
-psql_target -q -f "$TMPDIR/import_target.sql"
+    run_fifo_stream_pair "$SOURCE_URL" "$batch_dir/export.sql" "$TARGET_URL" "$batch_dir/import.sql"
+    rm -rf "$batch_dir"
+    local mode_tag="stream-merge"
+    [[ "$use_direct" == "true" ]] && mode_tag="stream-direct"
+    echo "  Batch ${batch_num}/${total_batches} done in $((SECONDS - t_start))s [${mode_tag}] (${batch_count} grunnlagspakker)."
+}
 
-SKIPPED_COUNT="$(tr -d '[:space:]' < "$TMPDIR/skipped_count.txt" 2>/dev/null || echo 0)"
-if [[ "$SKIPPED_COUNT" =~ ^[0-9]+$ && "$SKIPPED_COUNT" -gt 0 ]]; then
-    echo "NOTE: ${SKIPPED_COUNT} grunnlagspakke(r) already existed in target and were skipped. Pass --delete to replace them." >&2
+# Step 1: Plan batches from source
+echo ""
+echo "[1/2] Planning batches from source '${SOURCE_DB_NAME}' (batch size ${BATCH_SIZE}, jobs ${JOBS})..."
+
+if [[ "$COPY_ALL" == "true" ]]; then
+    IFS=$'\t' read -r SRC_HAS_GP SRC_MIN_GP SRC_MAX_GP <<< "$(psql_source -Atq -F $'\t' -c "
+        SELECT
+            CASE WHEN EXISTS (SELECT 1 FROM grunnlagspakke LIMIT 1) THEN 1 ELSE 0 END,
+            COALESCE(MIN(grunnlagspakke_id), 0),
+            COALESCE(MAX(grunnlagspakke_id), 0)
+        FROM grunnlagspakke;
+    ")"
+    generate_id_range_batches "$SRC_HAS_GP" "$SRC_MIN_GP" "$SRC_MAX_GP" "$BATCH_SIZE" "$TMPDIR/batch_ranges.tsv"
+
+    TOTAL_BATCHES="$(wc -l < "$TMPDIR/batch_ranges.tsv" | tr -d ' ')"
+    ALLOWED_COUNT="$((TOTAL_BATCHES > 0 ? (SRC_MAX_GP - SRC_MIN_GP + 1) : 0))"
+else
+    psql_source -Atq -c "
+        SELECT gp.grunnlagspakke_id
+        FROM grunnlagspakke gp
+        WHERE ${SCOPE_WHERE}
+        ORDER BY gp.grunnlagspakke_id;
+    " > "$TMPDIR/eligible_gp_ids.txt"
+
+    ALLOWED_COUNT="$(wc -l < "$TMPDIR/eligible_gp_ids.txt" | tr -d ' ')"
+fi
+
+if [[ "$ALLOWED_COUNT" -eq 0 ]]; then
+    echo "No grunnlagspakker found matching scope (${MODE_DISPLAY}). Nothing written to ${TARGET_DB_NAME}."
+    exit 0
+fi
+
+# Step 2: Export -> import in parallel per batch
+if [[ "$COPY_ALL" == "true" ]]; then
+    echo ""
+    echo "[2/2] Copying ${ALLOWED_COUNT} grunnlagspakker into '${TARGET_DB_NAME}' (${TOTAL_BATCHES} batch(es), ${JOBS} parallel worker(s))..."
+    worker_pool_init "$JOBS"
+    while IFS=$'\t' read -r batch_num first_id last_id batch_count; do
+        worker_pool_wait_for_slot
+        process_grunnlag_batch "$batch_num" "$TOTAL_BATCHES" "$batch_count" "range" "$first_id" "$last_id" &
+        worker_pool_register "$!"
+    done < "$TMPDIR/batch_ranges.tsv"
+    worker_pool_wait_all
+else
+    split_ids_into_batches "$TMPDIR/eligible_gp_ids.txt" "$BATCH_SIZE" "$TMPDIR/gp_batch"
+    BATCH_FILES=("$TMPDIR"/gp_batch_*.ids)
+    TOTAL_BATCHES="${#BATCH_FILES[@]}"
+    echo ""
+    echo "[2/2] Copying ${ALLOWED_COUNT} grunnlagspakker into '${TARGET_DB_NAME}' (${TOTAL_BATCHES} batch(es), ${JOBS} parallel worker(s))..."
+    worker_pool_init "$JOBS"
+    BATCH_NUM=0
+    for batch_file in "${BATCH_FILES[@]}"; do
+        BATCH_NUM=$((BATCH_NUM + 1))
+        BATCH_COUNT="$(wc -l < "$batch_file" | tr -d ' ')"
+        BATCH_IDS="$(join_ids_csv "$batch_file")"
+        worker_pool_wait_for_slot
+        process_grunnlag_batch "$BATCH_NUM" "$TOTAL_BATCHES" "$BATCH_COUNT" "ids" "$BATCH_IDS" "" &
+        worker_pool_register "$!"
+    done
+    worker_pool_wait_all
+fi
+
+if [[ "$DRY_RUN" != "true" ]]; then
+    echo "  Syncing identity sequences..."
+    psql_target -q -c "
+        DO \$\$
+        DECLARE
+            rec RECORD;
+            seq_name text;
+            max_id bigint;
+        BEGIN
+            FOR rec IN
+                SELECT * FROM (VALUES
+                    ('grunnlagspakke', 'grunnlagspakke_id'),
+                    ('ainntekt', 'inntekt_id'),
+                    ('ainntektspost', 'inntektspost_id'),
+                    ('skattegrunnlag', 'skattegrunnlag_id'),
+                    ('skattegrunnlagspost', 'skattegrunnlagspost_id'),
+                    ('utvidet_barnetrygd_og_smaabarnstillegg', 'ubst_id'),
+                    ('barnetillegg', 'barnetillegg_id'),
+                    ('kontantstotte', 'kontantstotte_id'),
+                    ('sivilstand', 'sivilstand_id'),
+                    ('barnetilsyn', 'barnetilsyn_id'),
+                    ('relatert_person', 'relatert_person_id')
+                ) AS t(tbl, col)
+            LOOP
+                seq_name := pg_get_serial_sequence(rec.tbl, rec.col);
+                IF seq_name IS NOT NULL THEN
+                    EXECUTE format('SELECT COALESCE(MAX(%I), 0) FROM %I', rec.col, rec.tbl) INTO max_id;
+                    IF max_id > 0 THEN
+                        PERFORM setval(seq_name, max_id, true);
+                    END IF;
+                END IF;
+            END LOOP;
+        END \$\$;
+    "
+fi
+
+SUMMARY_LINE="$(awk -F'\t' '{for(i=1;i<=13;i++) s[i]+=$i} END {printf "%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", s[1],s[2],s[3],s[4],s[5],s[6],s[7],s[8],s[9],s[10],s[11],s[12],s[13]}' "$TMPDIR"/stats_*.tsv)"
+IFS=$'\t' read -r TOT_STG_GP TOT_INS_GP TOT_SKIP_GP TOT_AINN TOT_AINNP TOT_SKATT TOT_SKATTP TOT_UBST TOT_BTIL TOT_KONT TOT_SIV TOT_BTSYN TOT_REL <<< "$SUMMARY_LINE"
+
+echo ""
+echo "  Summary:"
+echo "    grunnlagspakke:     staged=${TOT_STG_GP}, inserted=${TOT_INS_GP}, skipped_existing=${TOT_SKIP_GP}"
+echo "    ainntekt:           inserted=${TOT_AINN} (ainntektspost=${TOT_AINNP})"
+echo "    skattegrunnlag:     inserted=${TOT_SKATT} (skattegrunnlagspost=${TOT_SKATTP})"
+echo "    ubst:               inserted=${TOT_UBST}"
+echo "    barnetillegg:       inserted=${TOT_BTIL}"
+echo "    kontantstotte:      inserted=${TOT_KONT}"
+echo "    sivilstand:         inserted=${TOT_SIV}"
+echo "    barnetilsyn:        inserted=${TOT_BTSYN}"
+echo "    relatert_person:    inserted=${TOT_REL}"
+
+if [[ "$TOT_SKIP_GP" -gt 0 ]]; then
+    echo "NOTE: ${TOT_SKIP_GP} grunnlagspakke(r) already existed in target and were skipped. Pass --delete to replace them." >&2
 fi
 
 if [[ "$DRY_RUN" == "true" ]]; then
