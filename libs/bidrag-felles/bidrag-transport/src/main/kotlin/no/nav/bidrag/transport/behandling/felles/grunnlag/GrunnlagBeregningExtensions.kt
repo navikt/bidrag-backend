@@ -208,6 +208,10 @@ fun List<GrunnlagDto>.byggSluttberegningBarnebidragDetaljer(
         bruttoBidragJustertForEvneOg25Prosent = andelAvBidragsevne?.innhold?.bruttoBidragJustertForEvneOg25Prosent ?: BigDecimal.ZERO,
         barnetErSelvforsørget = sluttberegningInnhold.barnetErSelvforsørget,
         ikkeOmsorgForBarnet = sluttberegningInnhold.ikkeOmsorgForBarnet,
+        // Bidraget reduseres bare til forskuddssats i en begrenset revurdering
+        bidragJustertTilForskuddssats = sluttberegningInnhold.bidragJustertTilForskuddssats,
+        begrensetRevurderingUtført = sluttberegningInnhold.bidragJustertTilForskuddssats,
+        løpendeForskudd = sluttberegningInnhold.løpendeForskudd,
         beregnetBeløp = beregnetBeløp,
         resultatBeløp = resultatBeløp,
         nettoBidragEtterBarnetilleggBM = nettoBidragEtterBarnetilleggBM,

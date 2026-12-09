@@ -188,7 +188,12 @@ class AldersjusteringOrchestrator(
         val vedtaketErOpphør =
             sisteManuelleVedtak.vedtak.type == Vedtakstype.OPPHØR ||
                 Resultatkode.fraKode(førstePeriode.resultatkode)?.erOpphør() == true || førstePeriode.beløp == null
-        return if (vedtaketErOpphør && førstePeriode.periode.fom > aldersjusteringPeriodeFom) {
+        // En periode med uendret bidrag (begrenset revurdering uten hjemmel til å endre bidraget) har ingen beregning. Bidraget i perioden
+        // kommer fra vedtaket før, og det er det vedtaket aldersjusteringen skal bygge på.
+        val løpendePeriodeErUendretBidrag =
+            stønadsendring.periodeListe.hentSisteLøpendePeriode(aldersjusteringPeriodeFom)
+                ?.let { Resultatkode.fraKode(it.resultatkode) } == Resultatkode.UENDRET_BIDRAG
+        return if ((vedtaketErOpphør && førstePeriode.periode.fom > aldersjusteringPeriodeFom) || løpendePeriodeErUendretBidrag) {
             // Hvis det fattet vedtak med fremtidig opphør så skal vi ignorere det og finne siste manuelle vedtak før opphørsvedtaket
             // Bidraget skal aldersjusteres helt til opphørsdatoen. Aldersjusteringen legger på opphørsdato basert på det som ligger i beløpshistorikken slik at opphøret beholdes
             finnSisteManuelleVedtakIgnorerFremtidigOpphør(
