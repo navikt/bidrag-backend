@@ -136,7 +136,7 @@ internal class BeregnBarnebidragBegrensetRevurderingTest : FellesTest() {
         .also { it.isNotEmpty() shouldBe true }
         .any { it.endringErOverGrense }
 
-    private inline fun <reified T : GrunnlagInnhold>BeregnetBarnebidragResultatV2.grunnlag(type: Grunnlagstype): List<T> = beregnetBarnebidragResultat.grunnlagListe
+    private inline fun <reified T : GrunnlagInnhold> BeregnetBarnebidragResultatV2.grunnlag(type: Grunnlagstype): List<T> = beregnetBarnebidragResultat.grunnlagListe
         .filtrerOgKonverterBasertPåEgenReferanse<T>(type)
         .map { it.innhold }
 
