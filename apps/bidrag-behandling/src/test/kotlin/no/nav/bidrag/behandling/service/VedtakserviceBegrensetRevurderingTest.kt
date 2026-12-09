@@ -3,6 +3,7 @@ package no.nav.bidrag.behandling.service
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.comparables.shouldBeGreaterThan
+import io.kotest.matchers.comparables.shouldBeLessThanOrEqualTo
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.slot
@@ -54,6 +55,7 @@ import java.time.YearMonth
 @ExtendWith(SpringExtension::class)
 class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
     private val forskudd = BigDecimal("2000")
+    private val lavtForskudd = BigDecimal("1000")
 
     @Test
     fun `skal begrense bidraget til forskuddet og videreføre løpende bidrag i perioder uten forskudd`() {
@@ -181,6 +183,44 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
         }
     }
 
+    // BP har evne til ca. 8 050 kr. Barna har ulikt forskudd: 1 000 kr og 5 000 kr. Med samværsfradraget er summen av de begrensede
+    // bidragene høyere enn evnen, så det er evnesprekk på vedtakstidspunktet.
+    private fun opprettBegrensetRevurderingMedEvnesprekk(): Behandling {
+        val behandling = opprettBegrensetRevurdering(inntektBp = BigDecimal(500000), andreBarn = listOf(testdataBarn2))
+        val virkning = YearMonth.from(behandling.virkningstidspunkt)
+        val (barn1, barn2) = behandling.søknadsbarn.sortedBy { it.ident != testdataBarn1.ident }
+        behandling.leggTilForskudd(barn1, ÅrMånedsperiode(virkning.minusYears(1), null), beløp = lavtForskudd)
+        behandling.leggTilForskudd(barn2, ÅrMånedsperiode(virkning.minusYears(1), null), beløp = BigDecimal("5000"))
+        return behandling
+    }
+
+    @Test
+    fun `skal sette bidraget over forskuddet når BP mangler evne til forskuddene og forholdsmessig fordeling er varslet`() {
+        val behandling = opprettBegrensetRevurderingMedEvnesprekk()
+        val virkning = YearMonth.from(behandling.virkningstidspunkt)
+        behandling.søknadsbarn.forEach {
+            it.varsletHjemmelListe = listOf(VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_75_ANDRE_LEDD, virkning))
+        }
+
+        val vedtak = behandling.fattVedtak()
+
+        // Evnen fordeles etter de beregnede bidragene, og barnet med lavt forskudd får mer enn forskuddet
+        assertSoftly(vedtak.periodeFor(YearMonth.now(), testdataBarn1)) {
+            resultatkode shouldBe Resultatkode.BEREGNET_BIDRAG.name
+            beløp!! shouldBeGreaterThan lavtForskudd
+            sluttberegning(vedtak).bidragJustertTilForskuddssats shouldBe false
+        }
+    }
+
+    @Test
+    fun `skal ikke sette bidraget over forskuddet når BP mangler evne til forskuddene og forholdsmessig fordeling ikke er varslet`() {
+        val behandling = opprettBegrensetRevurderingMedEvnesprekk()
+
+        val vedtak = behandling.fattVedtak()
+
+        vedtak.periodeFor(YearMonth.now(), testdataBarn1).beløp!! shouldBeLessThanOrEqualTo lavtForskudd
+    }
+
     @Test
     fun `skal ilegge gebyr når det ikke løper bidrag fra før`() {
         val behandling = opprettBegrensetRevurdering()
@@ -262,10 +302,10 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
 
     private fun Behandling.leggTilForskudd(vararg perioder: ÅrMånedsperiode) = leggTilForskudd(søknadsbarn.first(), *perioder)
 
-    private fun Behandling.leggTilForskudd(barn: Rolle, vararg perioder: ÅrMånedsperiode) = leggTilGrunnlagBeløpshistorikk(
+    private fun Behandling.leggTilForskudd(barn: Rolle, vararg perioder: ÅrMånedsperiode, beløp: BigDecimal = forskudd) = leggTilGrunnlagBeløpshistorikk(
         Grunnlagsdatatype.BELØPSHISTORIKK_FORSKUDD,
         barn,
-        perioder.map { opprettStønadPeriodeDto(it, beløp = forskudd) },
+        perioder.map { opprettStønadPeriodeDto(it, beløp = beløp) },
     )
 
     private fun Behandling.leggTilLøpendeBidrag(beløp: BigDecimal, fra: YearMonth) = leggTilGrunnlagBeløpshistorikk(
