@@ -11,6 +11,7 @@ import io.mockk.junit5.MockKExtension
 import no.nav.bidrag.behandling.consumer.BidragPersonConsumer
 import no.nav.bidrag.behandling.database.datamodell.Behandling
 import no.nav.bidrag.behandling.database.datamodell.GebyrRolle
+import no.nav.bidrag.behandling.database.datamodell.Grunnlag
 import no.nav.bidrag.behandling.database.datamodell.GrunnlagFraVedtak
 import no.nav.bidrag.behandling.database.datamodell.Inntekt
 import no.nav.bidrag.behandling.database.datamodell.Rolle
@@ -30,6 +31,7 @@ import no.nav.bidrag.behandling.utils.testdata.opprettGyldigBehandlingForBeregni
 import no.nav.bidrag.behandling.utils.testdata.opprettPrivatAvtale
 import no.nav.bidrag.behandling.utils.testdata.opprettRolle
 import no.nav.bidrag.behandling.utils.testdata.opprettSakForBehandling
+import no.nav.bidrag.behandling.utils.testdata.opprettStønadDto
 import no.nav.bidrag.behandling.utils.testdata.opprettStønadPeriodeDto
 import no.nav.bidrag.behandling.utils.testdata.testdataBM
 import no.nav.bidrag.behandling.utils.testdata.testdataBarn1
@@ -50,8 +52,10 @@ import no.nav.bidrag.domene.enums.privatavtale.PrivatAvtaleType
 import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.sjablon.SjablonTallNavn
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
+import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.vedtak.response.VedtakPeriodeDto
+import no.nav.bidrag.transport.felles.commonObjectmapper
 import no.nav.bidrag.transport.felles.toYearMonth
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
@@ -61,6 +65,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.web.client.HttpClientErrorException
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 
 @ExtendWith(MockKExtension::class)
@@ -215,6 +220,34 @@ class VedtakGrunnlagMapperTest {
             ilagtGebyr shouldBe false
             resultatkode shouldBe Resultatkode.GEBYR_FRITATT
         }
+    }
+
+    @Test
+    fun `skal ilegge gebyr i klage på begrenset revurdering når det ikke løp bidrag før vedtaket som omgjøres`() {
+        val behandling = opprettBegrensetRevurderingMedInntektOverGebyrgrensen()
+        behandling.søknadstype = Behandlingstype.KLAGE_BEGRENSET_SATS
+        behandling.vedtakstype = Vedtakstype.KLAGE
+        val søknadsbarn = behandling.søknadsbarn.first()
+        // Før vedtaket som omgjøres løp det ikke bidrag. Bidraget som løper nå kommer fra vedtaket som omgjøres.
+        mapOf(true to emptyList(), false to listOf(opprettStønadPeriodeDto(ÅrMånedsperiode(behandling.virkningstidspunkt!!, null), beløp = BigDecimal("2000"))))
+            .forEach { (fraVedtakSomSkalOmgjøres, perioder) ->
+                behandling.grunnlag.add(
+                    Grunnlag(
+                        type = Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG,
+                        rolle = søknadsbarn,
+                        behandling = behandling,
+                        innhentet = LocalDateTime.now(),
+                        aktiv = LocalDateTime.now(),
+                        gjelder = søknadsbarn.ident,
+                        grunnlagFraVedtakSomSkalOmgjøres = fraVedtakSomSkalOmgjøres,
+                        data = commonObjectmapper.writeValueAsString(opprettStønadDto(stønadstype = Stønadstype.BIDRAG, periodeListe = perioder)),
+                    ),
+                )
+            }
+
+        val resultat = vedtakGrunnlagMapper.beregnGebyr(behandling, behandling.bidragsmottaker!!)
+
+        resultat.ilagtGebyr shouldBe true
     }
 
     @Test

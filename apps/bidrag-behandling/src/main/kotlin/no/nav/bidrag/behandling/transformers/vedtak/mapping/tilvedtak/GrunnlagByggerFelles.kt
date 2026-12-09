@@ -1003,10 +1003,15 @@ fun Behandling.byggGrunnlagBeløpshistorikkAlleForRolle(søknadsbarn: Rolle): Li
     }
 }
 
-fun Behandling.byggGrunnlagBeløpshistorikkBidrag(søknadsbarn: Rolle): GrunnlagDto {
+/**
+ * @param grunnlagFraVedtakSomSkalOmgjøres velger mellom beløpshistorikken fra før vedtaket som omgjøres (true) og gjeldende
+ * beløpshistorikk (false) i en klage eller omgjøring. Finnes ikke den valgte, brukes siste innhentede beløpshistorikk.
+ */
+fun Behandling.byggGrunnlagBeløpshistorikkBidrag(søknadsbarn: Rolle, grunnlagFraVedtakSomSkalOmgjøres: Boolean? = null): GrunnlagDto {
     val grunnlagBh =
-        grunnlag
-            .hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG)
+        grunnlagFraVedtakSomSkalOmgjøres
+            ?.let { grunnlag.hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG, it) }
+            ?: grunnlag.hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG)
     return grunnlagBh
         .konverterTilStønadDto()
         .tilGrunnlagBeløpshistorikk(
@@ -1035,10 +1040,14 @@ fun Behandling.byggGrunnlagBeløpshistorikkBidrag18År(søknadsbarn: Rolle): Gru
         )
 }
 
-fun Behandling.byggGrunnlagBeløpshistorikkForskudd(søknadsbarn: Rolle): GrunnlagDto {
+/**
+ * @param grunnlagFraVedtakSomSkalOmgjøres se [byggGrunnlagBeløpshistorikkBidrag]
+ */
+fun Behandling.byggGrunnlagBeløpshistorikkForskudd(søknadsbarn: Rolle, grunnlagFraVedtakSomSkalOmgjøres: Boolean? = null): GrunnlagDto {
     val grunnlagBh =
-        grunnlag
-            .hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_FORSKUDD)
+        grunnlagFraVedtakSomSkalOmgjøres
+            ?.let { grunnlag.hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_FORSKUDD, it) }
+            ?: grunnlag.hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_FORSKUDD)
     return grunnlagBh
         .konverterTilStønadDto()
         .tilGrunnlagBeløpshistorikk(

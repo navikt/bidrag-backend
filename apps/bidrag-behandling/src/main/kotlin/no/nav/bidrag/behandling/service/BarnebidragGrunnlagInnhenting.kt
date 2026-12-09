@@ -47,8 +47,16 @@ class BarnebidragGrunnlagInnhenting(
         if (behandling.stonadstype == null || !stønadstyperSomKreverBeløpshistorikkBidrag.contains(behandling.stonadstype)) {
             return emptySet()
         }
+        // Klage eller omgjøring av et bidrag som er tatt opp etter forskotteringsloven § 3: hjemmelen vurderes mot forskuddet slik det er
+        // nå, og bidraget som løp før vedtaket som omgjøres er det løpende bidraget.
+        val erOmgjøringEtterForskotteringsloven =
+            behandling.erKlageEllerOmgjøring && søknadstyperSomKreverBeløpshistorikkForskudd.contains(behandling.søknadstype)
         if (søknadstyperSomKreverBeløpshistorikkForskudd.contains(behandling.søknadstype)) {
-            val grunnlag = behandling.byggGrunnlagBeløpshistorikkForskudd(søknadsbarn)
+            val grunnlag =
+                behandling.byggGrunnlagBeløpshistorikkForskudd(
+                    søknadsbarn,
+                    grunnlagFraVedtakSomSkalOmgjøres = false.takeIf { erOmgjøringEtterForskotteringsloven },
+                )
             grunnlagsliste.add(grunnlag)
         }
 
@@ -57,7 +65,11 @@ class BarnebidragGrunnlagInnhenting(
             grunnlagsliste.add(grunnlag)
         }
 
-        val grunnlag = behandling.byggGrunnlagBeløpshistorikkBidrag(søknadsbarn)
+        val grunnlag =
+            behandling.byggGrunnlagBeløpshistorikkBidrag(
+                søknadsbarn,
+                grunnlagFraVedtakSomSkalOmgjøres = true.takeIf { erOmgjøringEtterForskotteringsloven },
+            )
         grunnlagsliste.add(grunnlag)
         return grunnlagsliste
     }

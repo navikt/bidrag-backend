@@ -200,9 +200,19 @@ fun Behandling.finnesLøpendeForskuddForRolle(rolle: Rolle): Boolean = finnSiste
 fun Behandling.finnesLøpendeBidragForRolle(rolle: Rolle): Boolean = finnSistePeriodeLøpendePeriodeInnenforSøktFomDato(rolle) != null
 
 // Når Nav tar opp bidraget etter forskotteringsloven § 3, ilegges gebyr bare ved førstegangsfastsettelse. Det er en førstegangsfastsettelse
-// når minst ett søknadsbarn ikke har løpende bidrag fra før.
+// når minst ett søknadsbarn ikke har løpende bidrag fra før. I en klage eller omgjøring gjelder bidraget som løp før vedtaket som omgjøres.
 fun Behandling.erTattOppEtterForskotteringslovenMedLøpendeBidrag(): Boolean = søknadstype?.erTattOppEtterForskotteringsloven() == true &&
-    søknadsbarn.filter { !it.erRevurderingsbarn }.all { finnesLøpendeBidragForRolle(it) }
+    søknadsbarn.filter { !it.erRevurderingsbarn }.all {
+        if (erKlageEllerOmgjøring) finnesLøpendeBidragFørVedtaketSomOmgjøres(it) else finnesLøpendeBidragForRolle(it)
+    }
+
+private fun Behandling.finnesLøpendeBidragFørVedtaketSomOmgjøres(rolle: Rolle): Boolean {
+    val beløpshistorikk =
+        hentGrunnlagBeløpshistorikkForRolle(rolle, grunnlagFraVedtakSomSkalOmgjøres = true)
+            ?: return finnesLøpendeBidragForRolle(rolle)
+    val sistePeriode = beløpshistorikk.konverterTilStønadDto()?.periodeListe?.maxByOrNull { it.periode.fom } ?: return false
+    return løperPeriodeEtterSøktFomDato(sistePeriode.periode)
+}
 
 fun Behandling.finnesLøpendeBidragForRolleEldsteVirkning(rolle: Rolle): Boolean = finnSistePeriodeLøpendePeriodeInnenforEldsteVirkning(rolle) != null
 
