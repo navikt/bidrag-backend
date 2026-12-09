@@ -7,10 +7,12 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.slot
 import no.nav.bidrag.behandling.database.datamodell.Behandling
+import no.nav.bidrag.behandling.database.datamodell.Rolle
 import no.nav.bidrag.behandling.database.datamodell.json.VarsletHjemmel
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
 import no.nav.bidrag.behandling.dto.v2.vedtak.FatteVedtakRequestDto
 import no.nav.bidrag.behandling.utils.stubPersonConsumer
+import no.nav.bidrag.behandling.utils.testdata.TestDataPerson
 import no.nav.bidrag.behandling.utils.testdata.erstattVariablerITestFil
 import no.nav.bidrag.behandling.utils.testdata.leggTilBarnetillegg
 import no.nav.bidrag.behandling.utils.testdata.leggTilGrunnlagBeløpshistorikk
@@ -22,6 +24,7 @@ import no.nav.bidrag.behandling.utils.testdata.opprettInntekt
 import no.nav.bidrag.behandling.utils.testdata.opprettSakForBehandling
 import no.nav.bidrag.behandling.utils.testdata.opprettStønadPeriodeDto
 import no.nav.bidrag.behandling.utils.testdata.testdataBarn1
+import no.nav.bidrag.behandling.utils.testdata.testdataBarn2
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.HjemmelEgetTiltak
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
@@ -146,6 +149,39 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
     }
 
     @Test
+    fun `skal begrense bidraget til forskuddet for begge barna når forholdsmessig fordeling ikke er varslet`() {
+        val behandling = opprettBegrensetRevurdering(inntektBp = BigDecimal(500000), andreBarn = listOf(testdataBarn2))
+        val virkning = YearMonth.from(behandling.virkningstidspunkt)
+        behandling.søknadsbarn.forEach { behandling.leggTilForskudd(it, ÅrMånedsperiode(virkning.minusYears(1), null)) }
+
+        val vedtak = behandling.fattVedtak()
+
+        assertSoftly(vedtak) {
+            periodeFor(virkning.plusYears(2), testdataBarn1).skalVæreJustertTilForskuddet(vedtak)
+            periodeFor(virkning.plusYears(2), testdataBarn2).skalVæreJustertTilForskuddet(vedtak)
+        }
+    }
+
+    @Test
+    fun `skal begrense bidraget til forskuddet selv om forholdsmessig fordeling er varslet når BP har evne til forskuddene`() {
+        // BP har ikke evne til de beregnede bidragene, men har evne når hvert bidrag er begrenset til forskuddet.
+        // Da er det ikke evnesprekk på vedtakstidspunktet, og barnelova § 75 gir ikke hjemmel til å gå over forskuddet.
+        val behandling = opprettBegrensetRevurdering(inntektBp = BigDecimal(500000), andreBarn = listOf(testdataBarn2))
+        val virkning = YearMonth.from(behandling.virkningstidspunkt)
+        behandling.søknadsbarn.forEach {
+            behandling.leggTilForskudd(it, ÅrMånedsperiode(virkning.minusYears(1), null))
+            it.varsletHjemmelListe = listOf(VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_75_ANDRE_LEDD, virkning))
+        }
+
+        val vedtak = behandling.fattVedtak()
+
+        assertSoftly(vedtak) {
+            periodeFor(virkning.plusYears(2), testdataBarn1).skalVæreJustertTilForskuddet(vedtak)
+            periodeFor(virkning.plusYears(2), testdataBarn2).skalVæreJustertTilForskuddet(vedtak)
+        }
+    }
+
+    @Test
     fun `skal ilegge gebyr når det ikke løper bidrag fra før`() {
         val behandling = opprettBegrensetRevurdering()
         val virkning = YearMonth.from(behandling.virkningstidspunkt)
@@ -173,16 +209,19 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
         }
     }
 
-    private fun opprettBegrensetRevurdering(): Behandling {
+    private fun opprettBegrensetRevurdering(
+        inntektBp: BigDecimal = BigDecimal(10000000),
+        andreBarn: List<TestDataPerson> = emptyList(),
+    ): Behandling {
         stubPersonConsumer()
-        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(true, typeBehandling = TypeBehandling.BIDRAG)
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(true, typeBehandling = TypeBehandling.BIDRAG, andreBarn = andreBarn)
         behandling.søknadstype = Behandlingstype.BEGRENSET_REVURDERING
         behandling.inntekter =
             mutableSetOf(
                 opprettInntekt(
                     datoFom = YearMonth.from(behandling.virkningstidspunkt),
                     datoTom = null,
-                    beløp = BigDecimal(10000000),
+                    beløp = inntektBp,
                     kilde = Kilde.MANUELL,
                     type = Inntektsrapportering.LØNN_MANUELT_BEREGNET,
                     gjelderRolle = behandling.bidragspliktig!!,
@@ -199,6 +238,12 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
                 ),
             )
         behandling.leggTilSamvær(ÅrMånedsperiode(behandling.virkningstidspunkt!!, null), medId = true)
+        andreBarn.forEach { behandling.leggTilSamvær(ÅrMånedsperiode(behandling.virkningstidspunkt!!, null), barn = it, medId = true) }
+        behandling.søknadsbarn.drop(1).forEach {
+            it.stønadstype = behandling.stonadstype
+            behandling.leggTilNotat("Samvær", NotatType.SAMVÆR, it)
+            behandling.leggTilNotat("Underhold barn", NotatType.UNDERHOLDSKOSTNAD, it)
+        }
         behandling.leggTilNotat("Inntekt", NotatType.INNTEKT, behandling.bidragsmottaker)
         behandling.leggTilNotat("Virkningstidspunkt", NotatType.VIRKNINGSTIDSPUNKT)
         behandling.leggTilNotat("Boforhold", NotatType.BOFORHOLD)
@@ -215,9 +260,11 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
         return behandling
     }
 
-    private fun Behandling.leggTilForskudd(vararg perioder: ÅrMånedsperiode) = leggTilGrunnlagBeløpshistorikk(
+    private fun Behandling.leggTilForskudd(vararg perioder: ÅrMånedsperiode) = leggTilForskudd(søknadsbarn.first(), *perioder)
+
+    private fun Behandling.leggTilForskudd(barn: Rolle, vararg perioder: ÅrMånedsperiode) = leggTilGrunnlagBeløpshistorikk(
         Grunnlagsdatatype.BELØPSHISTORIKK_FORSKUDD,
-        søknadsbarn.first(),
+        barn,
         perioder.map { opprettStønadPeriodeDto(it, beløp = forskudd) },
     )
 
@@ -234,13 +281,14 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
         vedtakService.fatteVedtak(id!!, FatteVedtakRequestDto(innkrevingUtsattAntallDager = 3))
 
         val vedtak = opprettVedtakSlot.captured
-        vedtak.stønadsendringListe shouldHaveSize 1
+        vedtak.stønadsendringListe shouldHaveSize søknadsbarn.size
         return vedtak
     }
 
-    private fun OpprettVedtakRequestDto.periodeFor(måned: YearMonth): OpprettPeriodeRequestDto = stønadsendringListe.first().periodeListe.first {
-        !måned.isBefore(it.periode.fom) && (it.periode.til == null || måned.isBefore(it.periode.til))
-    }
+    private fun OpprettVedtakRequestDto.periodeFor(måned: YearMonth, barn: TestDataPerson = testdataBarn1): OpprettPeriodeRequestDto = stønadsendringListe
+        .first { it.kravhaver.verdi == barn.ident }
+        .periodeListe
+        .first { !måned.isBefore(it.periode.fom) && (it.periode.til == null || måned.isBefore(it.periode.til)) }
 
     private fun OpprettVedtakRequestDto.gebyrSkyldner() = engangsbeløpListe.first { it.type == Engangsbeløptype.GEBYR_SKYLDNER }
 
