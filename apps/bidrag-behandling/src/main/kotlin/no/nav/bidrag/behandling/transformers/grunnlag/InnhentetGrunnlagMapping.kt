@@ -519,12 +519,19 @@ fun List<Grunnlag>.hentVersjonForInntekt(inntekt: Inntekt): String {
         ?: vedtakmappingFeilet("Mangler versjon for beregnet inntekt ${inntekt.type}")
 }
 
+private val ainntektFraOpprinneligVedtakstidspunktTilOpprinneligType =
+    mapOf(
+        Inntektsrapportering.AINNTEKT_BEREGNET_12MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT to Inntektsrapportering.AINNTEKT_BEREGNET_12MND,
+        Inntektsrapportering.AINNTEKT_BEREGNET_3MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT to Inntektsrapportering.AINNTEKT_BEREGNET_3MND,
+    )
+
 fun Set<Grunnlag>.hentGrunnlagsreferanserForInntekt(
     gjelderIdent: String,
     stønadstype: Stønadstype? = null,
     inntekt: Inntekt,
     sjekkAktive: Boolean = true,
     sjekkAlleAktive: Boolean = false,
+    inntektstype: Inntektsrapportering = inntekt.type,
 ): List<Grunnlagsreferanse> {
     if (inntekt.kilde == Kilde.MANUELL) return emptyList()
     val periode = ÅrMånedsperiode(inntekt.opprinneligFom!!, inntekt.opprinneligTom)
@@ -552,7 +559,7 @@ fun Set<Grunnlag>.hentGrunnlagsreferanserForInntekt(
     val beregnetInntekt =
         inntekter.find {
             it.periode == periode &&
-                inntekt.type == it.inntektRapportering &&
+                inntektstype == it.inntektRapportering &&
                 (inntekt.gjelderBarnIdent.isNullOrEmpty() || inntekt.gjelderBarnIdent == it.gjelderBarnPersonId.trimToNull())
         }
 
@@ -569,9 +576,20 @@ fun Set<Grunnlag>.hentGrunnlagsreferanserForInntekt(
                         inntekt,
                         !sjekkAlleAktive,
                         !sjekkAlleAktive,
+                        inntektstype,
                     )
                 } else if (UnleashFeatures.GRUNNLAGSINNHENTING_FUNKSJONELL_FEIL_TEKNISK.isEnabled) {
                     emptyList()
+                } else if (ainntektFraOpprinneligVedtakstidspunktTilOpprinneligType.containsKey(inntektstype)) {
+                    // Inntekten er kopiert fra A-inntekten i vedtaket som omgjøres (se mapInntekter), og har perioden derfra.
+                    // Nytt innhentet grunnlag beregner perioden fra vedtakstidspunktet, og den kan være en annen.
+                    // Da finnes referansene på A-inntekten med samme periode i grunnlaget fra vedtaket som omgjøres.
+                    return hentGrunnlagsreferanserForInntekt(
+                        gjelderIdent,
+                        stønadstype,
+                        inntekt,
+                        inntektstype = ainntektFraOpprinneligVedtakstidspunktTilOpprinneligType.getValue(inntektstype),
+                    )
                 } else {
                     grunnlagByggingFeilet(
                         "Mangler grunnlagsreferanse for offentlig inntekt ${inntekt.type} " +
