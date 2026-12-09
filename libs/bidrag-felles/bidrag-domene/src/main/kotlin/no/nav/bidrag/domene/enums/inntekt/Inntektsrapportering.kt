@@ -540,6 +540,14 @@ enum class Inntektsrapportering(
         inneholderInntektstypeListe = emptyList(),
         legacyKode = "LIGB",
     ),
+
+    FORDEL_SKATTEKLASSE_2_BIDRAGSMOTTAKER(
+        hentesAutomatisk = true,
+        kanLeggesInnManuelt = false,
+        inneholderInntektstypeListe = emptyList(),
+        legacyKode = "XKL2",
+    ),
+
     ;
 
     companion object {
