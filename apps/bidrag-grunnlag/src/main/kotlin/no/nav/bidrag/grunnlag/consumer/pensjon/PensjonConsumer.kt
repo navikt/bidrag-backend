@@ -25,7 +25,7 @@ class PensjonConsumer(
     private val hentBarnetilleggPensjonUri =
         UriComponentsBuilder
             .fromUri(pensjonUrl)
-            .pathSegment("pen/api/barnetillegg/search")
+            .pathSegment("api/barnetillegg/search")
             .build()
             .toUriString()
 
