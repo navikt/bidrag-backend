@@ -51,7 +51,6 @@ import no.nav.bidrag.beregn.core.service.BeregnService
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.person.Bostatuskode
-import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
@@ -1462,10 +1461,6 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
 
     // DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG
 
-    private fun ValutakursGrunnlag.harKursTilNok(valutakode: Valutakode): Boolean = valutakursListe.any { it.valutakode1 == valutakode && it.valutakode2 == Valutakode.NOK }
-
-    private fun ÅrMånedsperiode.overlapperEksklusivTil(annen: ÅrMånedsperiode): Boolean = fom < annen.tilEllerMax() && annen.fom < tilEllerMax()
-
     private fun hentValutakursperioder(
         valutakursGrunnlagListe: List<GrunnlagDto>,
         bidragsperioder: List<Pair<ÅrMånedsperiode, Valutakode>>,
@@ -1483,7 +1478,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                 kursperiode.takeIf {
                     utenlandskeBidrag.any { (bidragperiode, valutakode) ->
                         // TODO: Skal endre til overlapper når overlapper er fikset i https://github.com/navikt/bidrag-backend/pull/583
-                        kurs.innhold.harKursTilNok(valutakode) && kursperiode.overlapperEksklusivTil(bidragperiode)
+                        kurs.innhold.inneholderValutakursTilNok(valutakode) && kursperiode.overlapperEksklusivTil(bidragperiode)
                     }
                 }
             }

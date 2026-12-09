@@ -39,6 +39,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.Grunnlagsreferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.InntektsrapporteringPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SjablonTrinnvisSkattesats
+import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutaPar
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutakursGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.filtrerOgKonverterBasertPåEgenReferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
@@ -58,23 +59,35 @@ abstract class BeregnService {
 
         val treff = grunnlagListe
             .filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }
-            .map { it to it.innholdTilObjekt<ValutakursGrunnlag>() }
-            .filter { (_, kursgrunnlag) ->
-                val kursperiode = requireNotNull(kursgrunnlag.periode) { "Valutakursgrunnlaget må ha en periode ved beregning" }
-                // Kursperiodenes til-dato er eksklusiv.
-                kursperiode.fom < periode.tilEllerMax() && periode.fom < kursperiode.tilEllerMax() &&
-                    kursgrunnlag.valutakursListe.any { it.valutakode1 == valutakode && it.valutakode2 == Valutakode.NOK }
+            .mapNotNull { grunnlag ->
+                val kursgrunnlag = grunnlag.innholdTilObjekt<ValutakursGrunnlag>()
+                val kursperiode = requireNotNull(kursgrunnlag.periode) {
+                    "Valutakursgrunnlaget må ha en periode ved beregning"
+                }
+                val kurser = kursgrunnlag.kurserTilNok(valutakode)
+                // TODO: Bytt dette med overlapper etter
+                if (kursperiode.overlapperEksklusivTil(periode) && kurser.isNotEmpty()) {
+                    Triple(grunnlag, kursperiode, kurser)
+                } else {
+                    null
+                }
             }
+
         require(treff.isNotEmpty()) { "Valutakursgrunnlag mangler for valuta og beregningsperiode" }
         require(treff.size == 1) { "Flere valutakursgrunnlag dekker samme valuta og beregningsperiode" }
-        val (grunnlag, kursgrunnlag) = treff.single()
-        val kursperiode = requireNotNull(kursgrunnlag.periode) { "Valutakursgrunnlaget må ha en periode ved beregning" }
+
+        val (grunnlag, kursperiode, kurser) = treff.single()
         require(kursperiode.inneholder(periode)) { "Valutakursgrunnlaget må dekke hele beregningsperioden" }
-        val kurser = kursgrunnlag.valutakursListe.filter { it.valutakode1 == valutakode && it.valutakode2 == Valutakode.NOK }
         require(kurser.size == 1) { "Flere valutakurser finnes for samme valutapar" }
         require(kurser.single().valutakurs.signum() > 0) { "Valutakurs til NOK må være større enn null" }
         return grunnlag
     }
+
+    protected fun ValutakursGrunnlag.kurserTilNok(valutakode: Valutakode): List<ValutaPar> = valutakursListe.filter { it.valutakode1 == valutakode && it.valutakode2 == Valutakode.NOK }
+
+    protected fun ValutakursGrunnlag.inneholderValutakursTilNok(valutakode: Valutakode): Boolean = valutakursListe.any { it.valutakode1 == valutakode && it.valutakode2 == Valutakode.NOK }
+
+    protected fun ÅrMånedsperiode.overlapperEksklusivTil(annen: ÅrMånedsperiode): Boolean = fom < annen.tilEllerMax() && annen.fom < tilEllerMax()
 
     fun håndterAvvik(avvikListe: List<AvvikCore>, kontekst: String) {
         if (avvikListe.isNotEmpty()) {
