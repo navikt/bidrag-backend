@@ -13,7 +13,7 @@ enum class UnleashFeatures(
      * Samme toggle som bidrag-arbeidsflyt og Bisys. Når den er på, flytter arbeidsflyt oppgavene ved enhetsbytte.
      * Rolleendring kjører arbeidsfordeling bare da, så saken aldri flyttes uten at oppgavene følger med.
      */
-    ARBEIDSFORDELING_VED_ROLLEENDRING("arbeidsflyt.flytt_oppgaver_ved_enhetsbytte", false),
+    FLYTT_SAKSDATA_VED_ENHETSBYTTE("arbeidsflyt.flytt_saksdata_ved_enhetsbytte", false),
     ;
 
     private var defaultValue = false
