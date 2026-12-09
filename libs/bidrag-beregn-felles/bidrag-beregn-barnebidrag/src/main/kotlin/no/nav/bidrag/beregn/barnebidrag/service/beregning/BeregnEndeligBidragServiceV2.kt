@@ -37,6 +37,7 @@ import no.nav.bidrag.beregn.barnebidrag.bo.Evne25ProsentAvInntektBeregningGrunnl
 import no.nav.bidrag.beregn.barnebidrag.bo.Evne25ProsentAvInntektDelberegningBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.Evne25ProsentAvInntektPeriodeGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.Evne25ProsentAvInntektPeriodeResultat
+import no.nav.bidrag.beregn.barnebidrag.bo.ForholdsmessigFordelingHjemmelGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.IndeksreguleringPrivatAvtaleDelberegningBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.LøpendeBidragTilFordelingBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.SamværsfradragDelberegningBeregningGrunnlag
@@ -67,8 +68,10 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBidragTilF
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBidragTilFordelingPrivatAvtale
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBidragspliktigesAndelDeltBosted
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningEvne25ProsentAvInntekt
+import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningSamværsfradrag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningSumBidragTilFordeling
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
+import no.nav.bidrag.transport.behandling.felles.grunnlag.filtrerOgKonverterBasertPåEgenReferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragV2
 import no.nav.bidrag.transport.behandling.felles.grunnlag.bidragspliktig
 import no.nav.bidrag.transport.behandling.felles.grunnlag.hentPersonMedReferanse
@@ -175,16 +178,90 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         }
 
         // Søknadsbarn: Kaller sluttberegning barnebidrag
+        val forholdsmessigFordelingHjemmel = finnForholdsmessigFordelingHjemmel(beregningsperiode, utvidetGrunnlagSøknadsbarnListe)
         utvidetGrunnlagSøknadsbarnListe = utvidetGrunnlagSøknadsbarnListe.map { beregnGrunnlag ->
             val sluttberegningBarnebidrag = sluttberegningBarnebidrag(
                 mottattGrunnlag = beregnGrunnlag.beregnGrunnlag,
                 åpenSluttperiode = beregnGrunnlag.åpenSluttperiode,
                 virkningFraPeriode = beregnGrunnlag.virkningFraPeriode,
+                forholdsmessigFordelingHjemmel = forholdsmessigFordelingHjemmel,
+                erRevurderingsbarn = !beregnGrunnlag.erDelAvOpprinneligBehandling,
             )
             beregnGrunnlag.utvidMedNyeGrunnlag(sluttberegningBarnebidrag)
         }
 
         return utvidetGrunnlagSøknadsbarnListe
+    }
+
+    // Gir null når ingen av barna i opprinnelig behandling er tatt opp som begrenset revurdering. Da er det søknadene som gir hjemmel til å
+    // endre bidragene, og forholdsmessig fordeling trenger ingen egen vurdering av hjemmel.
+    private fun finnForholdsmessigFordelingHjemmel(
+        beregningsperiode: ÅrMånedsperiode,
+        grunnlagSøknadsbarnListe: List<BeregnGrunnlagJustert>,
+    ): ForholdsmessigFordelingHjemmelGrunnlag? {
+        val begrensetRevurderingPerOpprinneligBarn = grunnlagSøknadsbarnListe
+            .filter { it.erDelAvOpprinneligBehandling }
+            .map { it.beregnGrunnlag.søknadsbarnReferanse to EndeligBidragMapperV2.mapBegrensetRevurdering(it.beregnGrunnlag) }
+        if (begrensetRevurderingPerOpprinneligBarn.none { it.second != null }) return null
+
+        // Evnen vurderes i siste måned av beregningsperioden, som er måneden vedtaket fattes
+        val vedtakstidspunkt = beregningsperiode.til ?: YearMonth.now()
+        val vedtaksmåned = ÅrMånedsperiode(vedtakstidspunkt.minusMonths(1), vedtakstidspunkt)
+        val grunnlagAlleBarn = grunnlagSøknadsbarnListe.flatMap { it.beregnGrunnlag.grunnlagListe }.distinctBy { it.referanse }
+
+        val bidragTilFordelingListe = grunnlagAlleBarn
+            .filtrerOgKonverterBasertPåEgenReferanse<DelberegningBidragTilFordeling>(Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING)
+            .filter { it.innhold.periode.inneholder(vedtaksmåned) }
+        val antallLøpendeBidrag = grunnlagAlleBarn
+            .filtrerOgKonverterBasertPåEgenReferanse<DelberegningBidragTilFordelingLøpendeBidrag>(
+                Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG,
+            )
+            .count { it.innhold.periode.inneholder(vedtaksmåned) }
+        val antallPrivatAvtale = grunnlagAlleBarn
+            .filtrerOgKonverterBasertPåEgenReferanse<DelberegningBidragTilFordelingPrivatAvtale>(
+                Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING_PRIVAT_AVTALE,
+            )
+            .count { it.innhold.periode.inneholder(vedtaksmåned) }
+
+        // Bidrag som har forskuddet som eneste hjemmel kan ikke settes høyere enn forskuddet, og teller derfor ikke med mer enn forskuddet
+        // (pluss samværsfradraget, som trekkes fra til slutt) når evnen vurderes
+        val reduksjonTilForskudd = begrensetRevurderingPerOpprinneligBarn.sumOf { (søknadsbarnReferanse, begrensetRevurdering) ->
+            val hjemmel = begrensetRevurdering?.tilBeregningGrunnlag(vedtaksmåned)
+            val løpendeForskudd = hjemmel?.løpendeForskudd
+            val bidragTilFordeling = bidragTilFordelingListe.firstOrNull { it.gjelderBarnReferanse == søknadsbarnReferanse }?.innhold?.bidragTilFordeling
+            if (hjemmel == null || løpendeForskudd == null || bidragTilFordeling == null || !hjemmel.harHjemmelForskudd || hjemmel.harHjemmelBarnetillegg) {
+                BigDecimal.ZERO
+            } else {
+                val erDeltBosted = grunnlagAlleBarn
+                    .filtrerOgKonverterBasertPåEgenReferanse<DelberegningBidragspliktigesAndelDeltBosted>(
+                        Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_ANDEL_DELT_BOSTED,
+                    )
+                    .any { it.gjelderBarnReferanse == søknadsbarnReferanse && it.innhold.periode.inneholder(vedtaksmåned) }
+                val samværsfradrag = if (erDeltBosted) {
+                    BigDecimal.ZERO
+                } else {
+                    grunnlagAlleBarn
+                        .filtrerOgKonverterBasertPåEgenReferanse<DelberegningSamværsfradrag>(Grunnlagstype.DELBEREGNING_SAMVÆRSFRADRAG)
+                        .firstOrNull { it.gjelderBarnReferanse == søknadsbarnReferanse && it.innhold.periode.inneholder(vedtaksmåned) }
+                        ?.innhold?.beløp ?: BigDecimal.ZERO
+                }
+                maxOf(bidragTilFordeling - (løpendeForskudd + samværsfradrag), BigDecimal.ZERO)
+            }
+        }
+
+        // Summen og evnen er de samme for alle barna
+        val andelAvBidragsevne = grunnlagAlleBarn
+            .filtrerOgKonverterBasertPåEgenReferanse<DelberegningAndelAvBidragsevne>(Grunnlagstype.DELBEREGNING_ANDEL_AV_BIDRAGSEVNE)
+            .firstOrNull { it.innhold.periode.inneholder(vedtaksmåned) }
+            ?.innhold
+
+        return ForholdsmessigFordelingHjemmelGrunnlag(
+            erEvnesprekkPåVedtakstidspunkt = andelAvBidragsevne != null &&
+                andelAvBidragsevne.evneJustertForPrioriterteBidrag <
+                andelAvBidragsevne.sumBidragTilFordelingJustertForPrioriterteBidrag - reduksjonTilForskudd,
+            betalerBidragForFlereBarnPåVedtakstidspunkt = bidragTilFordelingListe.size + antallLøpendeBidrag + antallPrivatAvtale > 1,
+            begrensetRevurderingOpprinneligeBarnListe = begrensetRevurderingPerOpprinneligBarn.map { it.second },
+        )
     }
 
     fun delberegningBidragspliktigesAndelDeltBosted(
@@ -867,11 +944,15 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         mottattGrunnlag: BeregnGrunnlag,
         åpenSluttperiode: Boolean = true,
         virkningFraPeriode: YearMonth? = null,
+        forholdsmessigFordelingHjemmel: ForholdsmessigFordelingHjemmelGrunnlag? = null,
+        erRevurderingsbarn: Boolean = false,
     ): List<GrunnlagDto> {
         // Mapper ut grunnlag som skal brukes for sluttberegning barnebidrag
         val sluttberegningBarnebidragPeriodeGrunnlag = EndeligBidragMapperV2.mapSluttberegningBarnebidragGrunnlag(
             mottattGrunnlag = mottattGrunnlag,
-        )
+            erRevurderingsbarnUtenEgenHjemmel =
+            erRevurderingsbarn && forholdsmessigFordelingHjemmel?.erAlleOpprinneligeBarnBegrensetRevurdering == true,
+        ).copy(forholdsmessigFordelingHjemmelGrunnlag = forholdsmessigFordelingHjemmel)
 
         // Lager liste over bruddperioder
         val bruddPeriodeListe = lagBruddPeriodeListeSluttberegningBarnebidrag(
@@ -1736,6 +1817,11 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             )
             .plus(grunnlagListe.underholdskostnadDelberegningPeriodeGrunnlagListe.asSequence().map { it.underholdskostnadPeriode.periode })
             .plus(grunnlagListe.begrensetRevurderingPeriodeGrunnlag.bruddperioder())
+            // Hjemmelen etter barnelova § 75 avhenger av hjemlene til de andre barna
+            .plus(
+                grunnlagListe.forholdsmessigFordelingHjemmelGrunnlag?.begrensetRevurderingOpprinneligeBarnListe.orEmpty().asSequence()
+                    .flatMap { it.bruddperioder() },
+            )
             .plus(virkningFraPeriode?.let { sequenceOf(ÅrMånedsperiode(it, null)) } ?: emptySequence())
 
         return lagBruddPeriodeListe(periodeListe, beregningsperiode)
@@ -1752,8 +1838,22 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             .plus(varsletHjemmelPeriodeGrunnlagListe.asSequence().map { ÅrMånedsperiode(it.varsletHjemmel.gjelderFra, null) })
     }
 
-    // Finner løpende forskudd, løpende bidrag og hjemmel etter barnelova § 70 sjette ledd for bruddPeriode
-    private fun BegrensetRevurderingV2PeriodeGrunnlag.tilBeregningGrunnlag(bruddPeriode: ÅrMånedsperiode): BegrensetRevurderingBeregningGrunnlag {
+    // Finner løpende forskudd, løpende bidrag og hjemlene etter barnelova § 70 sjette ledd og § 75 andre ledd for bruddPeriode.
+    // § 75 gir bare hjemmel når partene er varslet, BP ikke har evne til å dekke bidragene for flere barn på vedtakstidspunktet, og minst ett
+    // av barna i opprinnelig behandling har en egen hjemmel i perioden.
+    private fun BegrensetRevurderingV2PeriodeGrunnlag.tilBeregningGrunnlag(
+        bruddPeriode: ÅrMånedsperiode,
+        forholdsmessigFordelingHjemmel: ForholdsmessigFordelingHjemmelGrunnlag? = null,
+    ): BegrensetRevurderingBeregningGrunnlag {
+        val varsletForholdsmessigFordeling = varsletHjemmelPeriodeGrunnlagListe.filter {
+            it.varsletHjemmel.hjemmel == HjemmelEgetTiltak.BARNELOVA_PARAGRAF_75_ANDRE_LEDD && !it.varsletHjemmel.gjelderFra.isAfter(bruddPeriode.fom)
+        }
+        val harHjemmelForholdsmessigFordeling = forholdsmessigFordelingHjemmel != null &&
+            varsletForholdsmessigFordeling.isNotEmpty() &&
+            forholdsmessigFordelingHjemmel.erEvnesprekkPåVedtakstidspunkt &&
+            forholdsmessigFordelingHjemmel.betalerBidragForFlereBarnPåVedtakstidspunkt &&
+            forholdsmessigFordelingHjemmel.begrensetRevurderingOpprinneligeBarnListe.any { it == null || it.harEgenHjemmel(bruddPeriode) }
+
         val løpendeForskudd = beløpshistorikkForskuddPeriodeGrunnlag?.beløpIPeriode(bruddPeriode)
         val løpendeBidrag = beløpshistorikkBidragPeriodeGrunnlag?.beløpIPeriode(bruddPeriode)
         // § 70 sjette ledd gir hjemmel når BP mottar barnetillegg, uavhengig av størrelsen. Derfor brukes brutto og ikke netto barnetillegg.
@@ -1769,13 +1869,19 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             løpendeForskudd = løpendeForskudd,
             løpendeBidrag = løpendeBidrag,
             harHjemmelBarnetillegg = harHjemmelBarnetillegg,
+            harHjemmelForholdsmessigFordeling = harHjemmelForholdsmessigFordeling,
             referanseListe = listOfNotNull(
                 beløpshistorikkForskuddPeriodeGrunnlag?.referanse.takeIf { løpendeForskudd != null },
                 beløpshistorikkBidragPeriodeGrunnlag?.referanse.takeIf { løpendeBidrag != null },
                 barnetilleggBP?.referanse.takeIf { harHjemmelBarnetillegg },
-            ) + if (harHjemmelBarnetillegg) varsletBarnetillegg.map { it.referanse } else emptyList(),
+            ) + (if (harHjemmelBarnetillegg) varsletBarnetillegg.map { it.referanse } else emptyList()) +
+                (if (harHjemmelForholdsmessigFordeling) varsletForholdsmessigFordeling.map { it.referanse } else emptyList()),
         )
     }
+
+    // Forskotteringsloven § 3 eller barnelova § 70 sjette ledd gir hjemmel til å ta opp bidraget i perioden
+    private fun BegrensetRevurderingV2PeriodeGrunnlag.harEgenHjemmel(bruddPeriode: ÅrMånedsperiode) = tilBeregningGrunnlag(bruddPeriode)
+        .let { it.harHjemmelForskudd || it.harHjemmelBarnetillegg }
 
     private fun BeløpshistorikkPeriodeGrunnlag.beløpIPeriode(bruddPeriode: ÅrMånedsperiode): BigDecimal? = beløpshistorikkPeriode.beløpshistorikk
         .firstOrNull { it.periode.inneholder(bruddPeriode) }
@@ -1850,7 +1956,10 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             bidragspliktigesAndelDeltBostedBeregningGrunnlag = bidragspliktigesAndelDeltBostedBeregningGrunnlag,
             underholdskostnadBeregningGrunnlag = underholdskostnadBeregningGrunnlag,
             begrensetRevurderingBeregningGrunnlag =
-            sluttberegningBarnebidragBeregnetPeriodeGrunnlag.begrensetRevurderingPeriodeGrunnlag?.tilBeregningGrunnlag(bruddPeriode),
+            sluttberegningBarnebidragBeregnetPeriodeGrunnlag.begrensetRevurderingPeriodeGrunnlag?.tilBeregningGrunnlag(
+                bruddPeriode = bruddPeriode,
+                forholdsmessigFordelingHjemmel = sluttberegningBarnebidragBeregnetPeriodeGrunnlag.forholdsmessigFordelingHjemmelGrunnlag,
+            ),
         )
     }
 

@@ -1,0 +1,245 @@
+package no.nav.bidrag.beregn.barnebidrag.api
+
+import com.fasterxml.jackson.databind.node.ObjectNode
+import io.kotest.assertions.assertSoftly
+import io.kotest.matchers.shouldBe
+import io.mockk.mockkObject
+import no.nav.bidrag.beregn.barnebidrag.felles.FellesTest
+import no.nav.bidrag.beregn.barnebidrag.service.beregning.BeregnBarnebidragService
+import no.nav.bidrag.beregn.barnebidrag.unleash.BarnebidragUnleashFeatures
+import no.nav.bidrag.beregn.barnebidrag.unleash.disableUnleashFeature
+import no.nav.bidrag.commons.unleash.UnleashFeaturesProvider
+import no.nav.bidrag.commons.web.mock.stubSjablonProvider
+import no.nav.bidrag.domene.enums.behandling.HjemmelEgetTiltak
+import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
+import no.nav.bidrag.domene.enums.rolle.SøktAvType
+import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.transport.behandling.beregning.barnebidrag.BeregnetBarnebidragResultatV2
+import no.nav.bidrag.transport.behandling.beregning.felles.BeregnGrunnlag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.BeløpshistorikkGrunnlag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.BeløpshistorikkPeriode
+import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
+import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragV2
+import no.nav.bidrag.transport.behandling.felles.grunnlag.SøknadGrunnlag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.VarsletHjemmelGrunnlag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.filtrerOgKonverterBasertPåEgenReferanse
+import no.nav.bidrag.transport.felles.commonObjectmapper
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import java.math.BigDecimal
+import java.time.LocalDate
+import java.time.YearMonth
+
+/**
+ * Begrenset revurdering for to søknadsbarn med samme BP. Fra juli 2024 er bidraget til fordeling 6051 for hvert barn, samværsfradraget
+ * er under 500, og BP har en evne på 8297. Evnen dekker dermed ikke begge bidragene, og forholdsmessig fordeling gir 3710 til hvert barn.
+ * Vedtaket fattes i desember 2024, og løpende bidrag er 1000 for begge barna.
+ */
+internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest() {
+    private val api = BeregnBarnebidragService()
+    private val beregningsperiode = ÅrMånedsperiode(YearMonth.parse("2024-05"), YearMonth.parse("2025-01"))
+    private val barnA = "Person_Søknadsbarn_01"
+    private val barnB = "Person_Søknadsbarn_02"
+    private val varsletFraStart = YearMonth.of(2024, 5)
+    private val forholdsmessigFordelt = BigDecimal(3710)
+    private val løpendeBidrag = BigDecimal(1000)
+
+    @BeforeEach
+    fun initMock() {
+        stubSjablonProvider()
+        mockkObject(UnleashFeaturesProvider)
+        disableUnleashFeature(BarnebidragUnleashFeatures.BIDRAG_BEREGNING_FRA_FØRSTE_PERIODE_OVER_TOLV_PROSENT)
+    }
+
+    @Test
+    fun `skal ikke begrense bidraget til forskuddet når BP mangler evne og partene er varslet om forholdsmessig fordeling`() {
+        // Redusert til forskuddet teller barn A med under 2500, og summen med barn B (6051) er fortsatt over evnen
+        val resultat = beregn(
+            barnA to Barn(løpendeForskudd = 2000, varsletForholdsmessigFordelingFra = varsletFraStart),
+            barnB to Barn(løpendeForskudd = 7000, varsletForholdsmessigFordelingFra = varsletFraStart),
+        )
+
+        assertSoftly {
+            resultat.sluttberegning(barnA, 2024, 12).bidragJustertTilForskuddssats shouldBe false
+            resultat.beløp(barnA, 2024, 12) shouldBe forholdsmessigFordelt
+            resultat.beløp(barnB, 2024, 12) shouldBe forholdsmessigFordelt
+        }
+    }
+
+    @Test
+    fun `skal begrense bidraget til forskuddet når partene ikke er varslet om forholdsmessig fordeling`() {
+        val resultat = beregn(
+            barnA to Barn(løpendeForskudd = 2000),
+            barnB to Barn(løpendeForskudd = 7000, varsletForholdsmessigFordelingFra = varsletFraStart),
+        )
+
+        assertSoftly {
+            resultat.sluttberegning(barnA, 2024, 12).bidragJustertTilForskuddssats shouldBe true
+            resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(2000)
+            resultat.beløp(barnB, 2024, 12) shouldBe forholdsmessigFordelt
+        }
+    }
+
+    @Test
+    fun `skal begrense bidraget til forskuddet når evnen dekker bidragene etter reduksjon til forskuddet`() {
+        // Redusert til forskuddet teller barn A med under 2000, og summen med barn B (6051) er under evnen på 8297
+        val resultat = beregn(
+            barnA to Barn(løpendeForskudd = 1500, varsletForholdsmessigFordelingFra = varsletFraStart),
+            barnB to Barn(løpendeForskudd = 7000, varsletForholdsmessigFordelingFra = varsletFraStart),
+        )
+
+        assertSoftly {
+            resultat.sluttberegning(barnA, 2024, 12).bidragJustertTilForskuddssats shouldBe true
+            resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(1500)
+        }
+    }
+
+    @Test
+    fun `varsel om forholdsmessig fordeling skal gjelde fra måneden det er varslet fra`() {
+        val resultat = beregn(
+            barnA to Barn(løpendeForskudd = 2000, varsletForholdsmessigFordelingFra = YearMonth.of(2024, 10)),
+            barnB to Barn(løpendeForskudd = 7000, varsletForholdsmessigFordelingFra = varsletFraStart),
+        )
+
+        assertSoftly {
+            resultat.beløp(barnA, 2024, 9) shouldBe BigDecimal(2000)
+            resultat.sluttberegning(barnA, 2024, 9).bidragJustertTilForskuddssats shouldBe true
+            resultat.beløp(barnA, 2024, 10) shouldBe forholdsmessigFordelt
+            resultat.beløp(barnA, 2024, 12) shouldBe forholdsmessigFordelt
+        }
+    }
+
+    @Test
+    fun `forholdsmessig fordeling skal gi hjemmel for barn uten forskudd når et annet barn har forskudd`() {
+        val resultat = beregn(
+            barnA to Barn(løpendeForskudd = null, varsletForholdsmessigFordelingFra = varsletFraStart),
+            barnB to Barn(løpendeForskudd = 7000, varsletForholdsmessigFordelingFra = varsletFraStart),
+        )
+
+        assertSoftly {
+            resultat.sluttberegning(barnA, 2024, 12).uendretBidrag shouldBe false
+            resultat.beløp(barnA, 2024, 12) shouldBe forholdsmessigFordelt
+            resultat.beløp(barnB, 2024, 12) shouldBe forholdsmessigFordelt
+        }
+    }
+
+    @Test
+    fun `barn uten forskudd skal beholde løpende bidrag når partene ikke er varslet om forholdsmessig fordeling`() {
+        val resultat = beregn(
+            barnA to Barn(løpendeForskudd = null),
+            barnB to Barn(løpendeForskudd = 7000, varsletForholdsmessigFordelingFra = varsletFraStart),
+        )
+
+        assertSoftly {
+            resultat.sluttberegning(barnA, 2024, 12).uendretBidrag shouldBe true
+            resultat.beløp(barnA, 2024, 12) shouldBe løpendeBidrag
+        }
+    }
+
+    @Test
+    fun `forholdsmessig fordeling skal ikke gi hjemmel når ingen av barna har forskudd`() {
+        val resultat = beregn(
+            barnA to Barn(løpendeForskudd = null, varsletForholdsmessigFordelingFra = varsletFraStart),
+            barnB to Barn(løpendeForskudd = null, varsletForholdsmessigFordelingFra = varsletFraStart),
+        )
+
+        assertSoftly {
+            listOf(barnA, barnB).forEach { barn ->
+                resultat.sluttberegning(barn, 2024, 12).uendretBidrag shouldBe true
+                resultat.beløp(barn, 2024, 12) shouldBe løpendeBidrag
+            }
+        }
+    }
+
+    @Test
+    fun `barn med ordinær søknad skal ikke begrenses og gir hjemmel for forholdsmessig fordeling`() {
+        val resultat = beregn(
+            barnA to Barn(løpendeForskudd = null, varsletForholdsmessigFordelingFra = varsletFraStart),
+            barnB to Barn(løpendeForskudd = null, begrensetRevurdering = false),
+        )
+
+        assertSoftly {
+            resultat.sluttberegning(barnA, 2024, 12).uendretBidrag shouldBe false
+            resultat.beløp(barnA, 2024, 12) shouldBe forholdsmessigFordelt
+            resultat.beløp(barnB, 2024, 12) shouldBe forholdsmessigFordelt
+        }
+    }
+
+    private data class Barn(val løpendeForskudd: Int?, val varsletForholdsmessigFordelingFra: YearMonth? = null, val begrensetRevurdering: Boolean = true)
+
+    private fun beregn(vararg barn: Pair<String, Barn>): List<BeregnetBarnebidragResultatV2> {
+        val request: List<BeregnGrunnlag> =
+            lesFilOgByggRequestGenerisk("src/test/resources/testfiler/barnebidrag/barnebidragV2_avslag_flere_barn_kontroll.json")
+        val barnPerReferanse = barn.toMap()
+
+        return api.beregnBarnebidragV2(
+            beregningsperiode = beregningsperiode,
+            grunnlagSøknadsbarnListe = request.map { beregnGrunnlag ->
+                val referanse = beregnGrunnlag.søknadsbarnReferanse
+                val oppsett = barnPerReferanse.getValue(referanse)
+                beregnGrunnlag.copy(
+                    grunnlagListe = beregnGrunnlag.grunnlagListe.map { it.medInntektBP(500000) } + listOfNotNull(
+                        søknad(referanse, oppsett.begrensetRevurdering),
+                        beløpshistorikk(referanse, Grunnlagstype.BELØPSHISTORIKK_BIDRAG, løpendeBidrag),
+                        oppsett.løpendeForskudd?.let { beløpshistorikk(referanse, Grunnlagstype.BELØPSHISTORIKK_FORSKUDD, BigDecimal(it)) },
+                        oppsett.varsletForholdsmessigFordelingFra?.let { varsletForholdsmessigFordeling(referanse, it) },
+                    ),
+                )
+            },
+        )
+    }
+
+    private fun GrunnlagDto.medInntektBP(beløp: Int) = if (type == Grunnlagstype.INNTEKT_RAPPORTERING_PERIODE && gjelderReferanse == "Person_Bidragspliktig") {
+        copy(innhold = innhold.deepCopy<ObjectNode>().put("beløp", beløp))
+    } else {
+        this
+    }
+
+    private fun List<BeregnetBarnebidragResultatV2>.beløp(barn: String, år: Int, måned: Int): BigDecimal? = single { it.søknadsbarnreferanse == barn }
+        .beregnetBarnebidragResultat.beregnetBarnebidragPeriodeListe
+        .single { it.periode.inneholderMåned(YearMonth.of(år, måned)) }
+        .resultat.beløp
+        ?.setScale(0)
+
+    private fun List<BeregnetBarnebidragResultatV2>.sluttberegning(barn: String, år: Int, måned: Int): SluttberegningBarnebidragV2 = single { it.søknadsbarnreferanse == barn }
+        .beregnetBarnebidragResultat.grunnlagListe
+        .filtrerOgKonverterBasertPåEgenReferanse<SluttberegningBarnebidragV2>(Grunnlagstype.SLUTTBEREGNING_BARNEBIDRAG)
+        .filter { it.gjelderBarnReferanse == barn }
+        .map { it.innhold }
+        .single { it.periode.inneholderMåned(YearMonth.of(år, måned)) }
+
+    private fun ÅrMånedsperiode.inneholderMåned(årMåned: YearMonth) = !fom.isAfter(årMåned) && (til == null || til!!.isAfter(årMåned))
+
+    private fun søknad(barn: String, begrensetRevurdering: Boolean) = grunnlag(
+        barn = barn,
+        type = Grunnlagstype.SØKNAD,
+        innhold = SøknadGrunnlag(
+            mottattDato = LocalDate.of(2024, 5, 1),
+            søktFraDato = LocalDate.of(2024, 5, 1),
+            søktAv = if (begrensetRevurdering) SøktAvType.NAV_BIDRAG else SøktAvType.BIDRAGSMOTTAKER,
+            begrensetRevurdering = begrensetRevurdering,
+            egetTiltak = begrensetRevurdering,
+        ),
+    )
+
+    private fun beløpshistorikk(barn: String, type: Grunnlagstype, beløp: BigDecimal) = grunnlag(
+        barn = barn,
+        type = type,
+        innhold = BeløpshistorikkGrunnlag(
+            beløpshistorikk = listOf(BeløpshistorikkPeriode(periode = ÅrMånedsperiode(YearMonth.of(2024, 1), null), beløp = beløp, valutakode = "NOK")),
+        ),
+    )
+
+    private fun varsletForholdsmessigFordeling(barn: String, gjelderFra: YearMonth) = grunnlag(
+        barn = barn,
+        type = Grunnlagstype.VARSLET_HJEMMEL,
+        innhold = VarsletHjemmelGrunnlag(hjemmel = HjemmelEgetTiltak.BARNELOVA_PARAGRAF_75_ANDRE_LEDD, gjelderFra = gjelderFra),
+    )
+
+    private fun grunnlag(barn: String, type: Grunnlagstype, innhold: Any) = GrunnlagDto(
+        referanse = "${type.name}_$barn",
+        type = type,
+        innhold = commonObjectmapper.valueToTree(innhold),
+        gjelderBarnReferanse = barn,
+    )
+}

@@ -416,9 +416,9 @@ internal object EndeligBidragBeregningV2 {
 }
 
 // Forskotteringsloven § 3 er eneste hjemmel i perioden
-private fun BegrensetRevurderingBeregningGrunnlag.erBegrensetTilForskudd() = harHjemmelForskudd && !harHjemmelBarnetillegg
+private fun BegrensetRevurderingBeregningGrunnlag.erBegrensetTilForskudd() = harHjemmelForskudd && !harHjemmelBarnetillegg && !harHjemmelForholdsmessigFordeling
 
-private fun BegrensetRevurderingBeregningGrunnlag.skalVidereføreLøpendeBidrag() = (!harHjemmelForskudd && !harHjemmelBarnetillegg) ||
+private fun BegrensetRevurderingBeregningGrunnlag.skalVidereføreLøpendeBidrag() = (!harHjemmelForskudd && !harHjemmelBarnetillegg && !harHjemmelForholdsmessigFordeling) ||
     (erBegrensetTilForskudd() && løpendeBidrag != null && løpendeForskudd != null && løpendeBidrag > løpendeForskudd)
 
 // Ved delt bosted betaler BP bare for den delen av andelen som er over 50 %. Er BPs andel under 50 %, gir perioden avslag.

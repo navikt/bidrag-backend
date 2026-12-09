@@ -158,7 +158,10 @@ internal object EndeligBidragMapperV2 : CoreMapper() {
         ),
     )
 
-    fun mapSluttberegningBarnebidragGrunnlag(mottattGrunnlag: BeregnGrunnlag) = SluttberegningBarnebidragV2PeriodeGrunnlag(
+    fun mapSluttberegningBarnebidragGrunnlag(
+        mottattGrunnlag: BeregnGrunnlag,
+        erRevurderingsbarnUtenEgenHjemmel: Boolean = false,
+    ) = SluttberegningBarnebidragV2PeriodeGrunnlag(
         beregningsperiode = mottattGrunnlag.periode,
         bidragJustertForBPBarnetilleggDelberegningPeriodeGrunnlagListe = mapBidragJustertForBPBarnetillegg(mottattGrunnlag),
         samværsfradragDelberegningPeriodeGrunnlagListe = mapSamværsfradrag(
@@ -172,21 +175,35 @@ internal object EndeligBidragMapperV2 : CoreMapper() {
             gjelderBarnReferanse = mottattGrunnlag.søknadsbarnReferanse,
         ),
         underholdskostnadDelberegningPeriodeGrunnlagListe = mapUnderholdskostnad(mottattGrunnlag),
-        begrensetRevurderingPeriodeGrunnlag = mapBegrensetRevurdering(mottattGrunnlag),
+        begrensetRevurderingPeriodeGrunnlag =
+        if (erRevurderingsbarnUtenEgenHjemmel) {
+            mapBegrensetRevurderingRevurderingsbarn(mottattGrunnlag)
+        } else {
+            mapBegrensetRevurdering(mottattGrunnlag)
+        },
     )
 
     // Gir null når bidraget for søknadsbarnet ikke er tatt opp som begrenset revurdering. Har barnet også en annen søknad, gir den søknaden
     // hjemmel til å endre bidraget, og reglene for begrenset revurdering gjelder ikke.
-    private fun mapBegrensetRevurdering(mottattGrunnlag: BeregnGrunnlag): BegrensetRevurderingV2PeriodeGrunnlag? {
+    fun mapBegrensetRevurdering(mottattGrunnlag: BeregnGrunnlag): BegrensetRevurderingV2PeriodeGrunnlag? {
         val søknadListe = mottattGrunnlag.grunnlagListe
             .filtrerOgKonverterBasertPåEgenReferanse<SøknadGrunnlag>(Grunnlagstype.SØKNAD)
             .filter { it.gjelderBarnReferanse == null || it.gjelderBarnReferanse == mottattGrunnlag.søknadsbarnReferanse }
         if (søknadListe.isEmpty() || søknadListe.any { !it.innhold.begrensetRevurdering }) return null
 
+        return mapBegrensetRevurderingGrunnlag(mottattGrunnlag, medForskudd = true)
+    }
+
+    // Et revurderingsbarn er ikke selv tatt opp etter forskotteringsloven § 3, så forskuddet til barnet gir ingen hjemmel. Når alle barna i
+    // opprinnelig behandling er tatt opp som begrenset revurdering, kan bidraget til revurderingsbarnet bare endres etter barnelova § 75.
+    private fun mapBegrensetRevurderingRevurderingsbarn(mottattGrunnlag: BeregnGrunnlag) = mapBegrensetRevurderingGrunnlag(mottattGrunnlag, medForskudd = false)
+
+    private fun mapBegrensetRevurderingGrunnlag(mottattGrunnlag: BeregnGrunnlag, medForskudd: Boolean): BegrensetRevurderingV2PeriodeGrunnlag {
         val beløpshistorikkBidragType =
             if (mottattGrunnlag.stønadstype == Stønadstype.BIDRAG18AAR) Grunnlagstype.BELØPSHISTORIKK_BIDRAG_18_ÅR else Grunnlagstype.BELØPSHISTORIKK_BIDRAG
         return BegrensetRevurderingV2PeriodeGrunnlag(
-            beløpshistorikkForskuddPeriodeGrunnlag = mapBeløpshistorikk(mottattGrunnlag, Grunnlagstype.BELØPSHISTORIKK_FORSKUDD),
+            beløpshistorikkForskuddPeriodeGrunnlag =
+            if (medForskudd) mapBeløpshistorikk(mottattGrunnlag, Grunnlagstype.BELØPSHISTORIKK_FORSKUDD) else null,
             beløpshistorikkBidragPeriodeGrunnlag = mapBeløpshistorikk(mottattGrunnlag, beløpshistorikkBidragType),
             nettoBarnetilleggBPDelberegningPeriodeGrunnlagListe = mapNettoBarnetillegg(
                 beregnGrunnlag = mottattGrunnlag,

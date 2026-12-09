@@ -444,6 +444,7 @@ data class SluttberegningBarnebidragV2PeriodeGrunnlag(
     val bidragspliktigesAndelDeltBostedDelberegningPeriodeGrunnlagListe: List<BidragspliktigesAndelDeltBostedDelberegningPeriodeGrunnlag>,
     val underholdskostnadDelberegningPeriodeGrunnlagListe: List<UnderholdskostnadDelberegningPeriodeGrunnlag> = emptyList(),
     val begrensetRevurderingPeriodeGrunnlag: BegrensetRevurderingV2PeriodeGrunnlag? = null,
+    val forholdsmessigFordelingHjemmelGrunnlag: ForholdsmessigFordelingHjemmelGrunnlag? = null,
 )
 
 /** Grunnlag som avgjør hvilke hjemler en begrenset revurdering har i hver periode. */
@@ -456,11 +457,27 @@ data class BegrensetRevurderingV2PeriodeGrunnlag(
 
 data class VarsletHjemmelPeriodeGrunnlag(val referanse: String, val varsletHjemmel: VarsletHjemmelGrunnlag)
 
+/**
+ * Det som avgjør om barnelova § 75 andre ledd (forholdsmessig fordeling) gir hjemmel til å endre bidraget, når minst ett av barna er tatt opp
+ * som begrenset revurdering. § 75 er ikke i seg selv en hjemmel til å ta opp et bidrag.
+ */
+data class ForholdsmessigFordelingHjemmelGrunnlag(
+    /** BP har ikke evne til å dekke bidragene for alle barna på vedtakstidspunktet, når bidrag med forskuddet som eneste hjemmel er redusert til forskuddet */
+    val erEvnesprekkPåVedtakstidspunkt: Boolean,
+    val betalerBidragForFlereBarnPåVedtakstidspunkt: Boolean,
+    /** Ett element per barn som er del av opprinnelig behandling. Null for barn som ikke er tatt opp som begrenset revurdering. */
+    val begrensetRevurderingOpprinneligeBarnListe: List<BegrensetRevurderingV2PeriodeGrunnlag?>,
+) {
+    val erAlleOpprinneligeBarnBegrensetRevurdering get() = begrensetRevurderingOpprinneligeBarnListe.none { it == null }
+}
+
 data class BegrensetRevurderingBeregningGrunnlag(
     val løpendeForskudd: BigDecimal?,
     val løpendeBidrag: BigDecimal?,
     /** Partene er varslet om barnelova § 70 sjette ledd for perioden, og BP mottar barnetillegg i perioden */
     val harHjemmelBarnetillegg: Boolean,
+    /** Partene er varslet om barnelova § 75 andre ledd for perioden, og vilkårene for forholdsmessig fordeling er oppfylt */
+    val harHjemmelForholdsmessigFordeling: Boolean = false,
     val referanseListe: List<String> = emptyList(),
 ) {
     /** Forskotteringsloven § 3 gir bare hjemmel når det løper forskudd for barnet */
