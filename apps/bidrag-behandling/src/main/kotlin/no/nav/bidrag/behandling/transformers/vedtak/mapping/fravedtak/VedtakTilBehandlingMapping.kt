@@ -88,6 +88,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjektListe
 import no.nav.bidrag.transport.behandling.felles.grunnlag.personIdent
 import no.nav.bidrag.transport.behandling.felles.grunnlag.personObjekt
 import no.nav.bidrag.transport.behandling.felles.grunnlag.stønadstype
+import no.nav.bidrag.transport.behandling.felles.grunnlag.særbidragRimeligÅInnvilge
 import no.nav.bidrag.transport.behandling.felles.grunnlag.særbidragskategori
 import no.nav.bidrag.transport.behandling.felles.grunnlag.utgiftDirekteBetalt
 import no.nav.bidrag.transport.behandling.felles.grunnlag.utgiftMaksGodkjentBeløp
@@ -484,9 +485,19 @@ class VedtakTilBehandlingMapping(
     fun VedtakDto.tilBeregningResultatSærbidrag(): ResultatSærbidragsberegningDto? = engangsbeløpListe.firstOrNull()?.let { engangsbeløp ->
         val behandling =
             tilBehandling(1, innkrevingstype = engangsbeløp.innkreving)
+        // For vedtak som ble fattet i Bisys så ble beløp i engangsbeløp satt til å være beregning minus beløpDirekteBetaltAvBp
+        // I ny løsning så settes beløp til å være resultat fra beregningen og det som er direkte betalt blir satt til betaltBeløp i engangsbeløp objektet
+        // Dette blir trukket fra resultat i bidrag-regnskap før det innkreves. Dette er en justering for å få riktig resultat i visningen
+        val beløp = engangsbeløp.beløp
+        val direkteBetalt = behandling.utgift?.beløpDirekteBetaltAvBp ?: BigDecimal.ZERO
+        val beløpResultat = if (beløp != null && direkteBetalt > BigDecimal.ZERO && engangsbeløp.betaltBeløp == null) {
+            beløp + direkteBetalt
+        } else {
+            beløp
+        }
         grunnlagListe.byggResultatSærbidragsberegning(
             behandling.virkningstidspunkt!!,
-            engangsbeløp.beløp,
+            beløpResultat,
             Resultatkode.fraKode(engangsbeløp.resultatkode)!!,
             engangsbeløp.grunnlagReferanseListe,
             behandling.utgift?.tilBeregningDto() ?: UtgiftBeregningDto(),
@@ -504,7 +515,8 @@ class VedtakTilBehandlingMapping(
         lesemodus: Boolean,
     ): Utgift? {
         if (behandling.tilType() !== TypeBehandling.SÆRBIDRAG ||
-            validerBeregning.run { behandling.tilSærbidragAvslagskode() }?.erAvslagSomInneholderUtgifter() == false
+            // TODO: Unntak for bisys her for at det skal være mulig å se utgifter i bisys vedtak for å verifisere overføring.
+            (!behandling.erBisysVedtak && validerBeregning.run { behandling.tilSærbidragAvslagskode() }?.erAvslagSomInneholderUtgifter() == false)
         ) {
             return null
         }
@@ -515,6 +527,8 @@ class VedtakTilBehandlingMapping(
                 maksGodkjentBeløpTaMed = utgiftMaksGodkjentBeløp != null,
                 maksGodkjentBeløp = utgiftMaksGodkjentBeløp?.beløp,
                 maksGodkjentBeløpBegrunnelse = utgiftMaksGodkjentBeløp?.begrunnelse,
+                rimeligÅInnvilge = særbidragRimeligÅInnvilge?.rimeligÅInnvilge ?: false,
+                rimeligÅInnvilgeBegrunnelse = særbidragRimeligÅInnvilge?.begrunnelse,
             )
         utgift.utgiftsposter =
             utgiftsposter

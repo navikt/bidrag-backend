@@ -7,9 +7,12 @@ import io.mockk.mockk
 import no.nav.bidrag.commons.security.SikkerhetsKontekst.medApplikasjonKontekst
 import no.nav.security.token.support.core.context.TokenValidationContext
 import no.nav.security.token.support.core.jwt.JwtToken
+import no.nav.security.token.support.core.jwt.JwtTokenClaims
 import no.nav.security.token.support.spring.SpringTokenValidationContextHolder
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.web.context.request.RequestAttributes
 import org.springframework.web.context.request.RequestContextHolder
 
@@ -178,7 +181,69 @@ internal class TokenUtilsTest {
         }
     }
 
-    fun mockTokenContext(token: String) {
+    @Test
+    fun `skal godta validert brukerkontekst med nødvendige claims`() {
+        mockBrukerkontekst()
+
+        TokenUtils.harBrukerkontekst("aad") shouldBe true
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["NAVident", "preferred_username", "sub", "oid"])
+    fun `skal avvise brukerkontekst med manglende eller tomme claims`(claim: String) {
+        val kontekst = mockBrukerkontekst()
+        val claims = kontekst.getClaims("aad")
+        listOf(null, "", " ").forEach { verdi ->
+            every { claims.getStringClaim(claim) } returns verdi
+
+            TokenUtils.harBrukerkontekst("aad") shouldBe false
+        }
+    }
+
+    @Test
+    fun `skal avvise brukerkontekst uten validert token eller riktig utsteder`() {
+        val kontekst = mockBrukerkontekst()
+        every { kontekst.hasValidToken() } returns false
+
+        TokenUtils.harBrukerkontekst("aad") shouldBe false
+
+        every { kontekst.hasValidToken() } returns true
+        every { kontekst.hasTokenFor("aad") } returns false
+
+        TokenUtils.harBrukerkontekst("aad") shouldBe false
+    }
+
+    @Test
+    fun `skal avvise brukerkontekst med identisk sub og oid`() {
+        val kontekst = mockBrukerkontekst()
+        val claims = kontekst.getClaims("aad")
+        every { claims.getStringClaim("sub") } returns "bruker-objekt"
+
+        TokenUtils.harBrukerkontekst("aad") shouldBe false
+    }
+
+    @Test
+    fun `skal avvise brukerkontekst i applikasjonskontekst`() {
+        mockBrukerkontekst()
+
+        medApplikasjonKontekst {
+            TokenUtils.harBrukerkontekst("aad") shouldBe false
+        }
+    }
+
+    private fun mockBrukerkontekst(): TokenValidationContext {
+        val kontekst = mockTokenContext(azureUserToken)
+        val claims = mockk<JwtTokenClaims>()
+        every { kontekst.hasTokenFor("aad") } returns true
+        every { kontekst.getClaims("aad") } returns claims
+        every { claims.getStringClaim("NAVident") } returns "Z999999"
+        every { claims.getStringClaim("preferred_username") } returns "test@example.invalid"
+        every { claims.getStringClaim("sub") } returns "bruker-subjekt"
+        every { claims.getStringClaim("oid") } returns "bruker-objekt"
+        return kontekst
+    }
+
+    fun mockTokenContext(token: String): TokenValidationContext {
         val tokenValidationContext = mockk<TokenValidationContext>()
         val requestAttributes = mockk<RequestAttributes>()
         RequestContextHolder.setRequestAttributes(requestAttributes)
@@ -190,5 +255,6 @@ internal class TokenUtilsTest {
         } returns tokenValidationContext
         every { tokenValidationContext.hasValidToken() } returns true
         every { tokenValidationContext.firstValidToken } returns JwtToken(token)
+        return tokenValidationContext
     }
 }

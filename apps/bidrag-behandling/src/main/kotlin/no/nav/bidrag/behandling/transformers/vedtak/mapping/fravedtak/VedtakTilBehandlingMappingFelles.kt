@@ -967,7 +967,7 @@ fun List<GrunnlagDto>.hentGrunnlagIkkeInntekt(
                 rolleStønadstype = gjelderGrunnlag.stønadstype,
             )
         },
-    if ((behandling.vedtakstype == Vedtakstype.KLAGE && !lesemodus) || lesemodus) {
+    if ((behandling.erKlageEllerOmgjøring && !lesemodus) || lesemodus) {
         behandling.stønadstyperForBeløpshistorikk().flatMap { stønadstype ->
             filtrerOgKonverterBasertPåEgenReferanse<BeløpshistorikkGrunnlag>(
                 grunnlagType = stønadstype.tilGrunnlagstypeBeløpshistorikk(),
@@ -992,6 +992,7 @@ fun List<GrunnlagDto>.hentGrunnlagIkkeInntekt(
                             ?: LocalDateTime.now(),
                         lesemodus = lesemodus,
                         rolleStønadstype = rolleBarn.stønadstype,
+                        grunnlagFraVedtakSomSkalOmgjøres = behandling.erKlageEllerOmgjøring,
                     )
                 }
         }
@@ -1323,6 +1324,7 @@ fun Behandling.opprettGrunnlag(
     gjelder: String? = null,
     rolleStønadstype: Stønadstype? = null,
     gjelderBarnRolle: Rolle? = null,
+    grunnlagFraVedtakSomSkalOmgjøres: Boolean = !lesemodus,
 ) = Grunnlag(
     behandling = this,
     id = if (lesemodus) 1 else null,
@@ -1332,7 +1334,7 @@ fun Behandling.opprettGrunnlag(
     erBearbeidet = erBearbeidet,
     gjelder = gjelder,
     gjelderBarnRolle = gjelderBarnRolle,
-    grunnlagFraVedtakSomSkalOmgjøres = !lesemodus,
+    grunnlagFraVedtakSomSkalOmgjøres = grunnlagFraVedtakSomSkalOmgjøres,
     aktiv = innhentetTidspunkt,
     rolle = roller.find { it.erSammeRolle(rolleIdent, rolleStønadstype) }!!,
 )

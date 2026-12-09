@@ -252,9 +252,17 @@ fun Rolle.finnBeregnFra(): YearMonth = when (rolletype) {
         val beregnFra = virkningstidspunkt?.toYearMonth() ?: behandling.virkningstidspunktEllerSøktFomDato.toYearMonth()
         if (behandling.erIForholdsmessigFordeling) {
             val eldsteVirkningstidspunkt = behandling.eldsteVirkningstidspunkt.toYearMonth()
+            val brukHistorikkFraVedtakSomSkalOmgjøres = when {
+                // I lesemodus er vedtakets historikk mappet som ordinært grunnlag.
+                behandling.lesemodusVedtak != null -> false
+
+                behandling.erKlageEllerOmgjøring -> true
+
+                else -> false
+            }
 
             val bidragsperioder = behandling
-                .hentGrunnlagBeløpshistorikkForRolle(this, behandling.erKlageEllerOmgjøring)
+                .hentGrunnlagBeløpshistorikkForRolle(this, brukHistorikkFraVedtakSomSkalOmgjøres)
                 ?.konverterTilStønadDto()
                 ?.periodeListe
                 ?.filter { it.beløp != null }
@@ -604,6 +612,7 @@ class VedtakGrunnlagMapper(
         inkluderAlleSøknadsbarn: Boolean = true,
         simulerBeregning: Boolean = false,
         skalFatteVedtakForRevurderingsbarn: Boolean? = null,
+        inkluderLøpendeBidrag: Boolean = true,
     ): BidragsberegningOrkestratorRequest {
         mapper.run {
             behandling.run {
@@ -670,11 +679,14 @@ class VedtakGrunnlagMapper(
 
                             TypeBehandling.SÆRBIDRAG -> {
                                 grunnlagsliste.add(tilGrunnlagUtgift())
-                                val grunnlagLøpendeBidrag =
-                                    beregningEvnevurderingService
-                                        .hentLøpendeBidragForBehandling(behandling)
-                                        .tilGrunnlagDto(grunnlagsliste)
-                                grunnlagsliste.addAll(grunnlagLøpendeBidrag)
+                                grunnlagsliste.addAll(byggGrunnlagSærbidragRimeligÅInnvilge())
+                                if (inkluderLøpendeBidrag) {
+                                    val grunnlagLøpendeBidrag =
+                                        beregningEvnevurderingService
+                                            .hentLøpendeBidragForBehandling(behandling)
+                                            .tilGrunnlagDto(grunnlagsliste)
+                                    grunnlagsliste.addAll(grunnlagLøpendeBidrag)
+                                }
                             }
 
                             TypeBehandling.BIDRAG, TypeBehandling.BIDRAG_18_ÅR -> {

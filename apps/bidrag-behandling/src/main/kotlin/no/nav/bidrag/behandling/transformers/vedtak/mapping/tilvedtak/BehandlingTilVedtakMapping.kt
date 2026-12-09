@@ -13,6 +13,7 @@ import no.nav.bidrag.behandling.dto.v1.beregning.ResultatRolle
 import no.nav.bidrag.behandling.dto.v2.vedtak.FatteVedtakRequestDto
 import no.nav.bidrag.behandling.rolleManglerIdent
 import no.nav.bidrag.behandling.service.BeregningService
+import no.nav.bidrag.behandling.transformers.beregning.barnetsInntektErOverGrensenForSelvforsørget
 import no.nav.bidrag.behandling.transformers.filtrerMatchendePeriode
 import no.nav.bidrag.behandling.transformers.finnAldersjusteringDetaljerGrunnlag
 import no.nav.bidrag.behandling.transformers.finnAldersjusteringDetaljerReferanse
@@ -1543,7 +1544,9 @@ class BehandlingTilVedtakMapping(
                     byggGrunnlagForAvslagUgyldigUtgifter()
                 } else {
                     val personobjekterFraBeregning = beregning.grunnlagListe.hentAllePersoner().toMutableSet() as MutableSet<GrunnlagDto>
-                    setOf(byggGrunnlagForVedtak(personobjekterFraBeregning), byggGrunnlagGenerelt()).toList()
+                    val grunnlagRimeligÅInnvilge =
+                        byggGrunnlagSærbidragRimeligÅInnvilge(taMed = beregning.barnetsInntektErOverGrensenForSelvforsørget())
+                    setOf(byggGrunnlagForVedtak(personobjekterFraBeregning) + grunnlagRimeligÅInnvilge, byggGrunnlagGenerelt()).toList()
                 }
 
             val grunnlagliste = (grunnlagListeVedtak + grunnlaglisteGenerelt + beregning.grunnlagListe).toSet()

@@ -47,7 +47,7 @@ jobs:
       id-token: "write"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: nais/docker-build-push@d3a1f7e259ecc381a50435e1d4add9059429ebd7 # v0
+      - uses: nais/docker-build-push@3e42fae6ac1ea2bd479af6e343f711cc0a47f6ef # v0
         id: docker-push
         with:
           team: bidrag
@@ -60,7 +60,7 @@ jobs:
           build_secrets: |
             "reader_token=${{ secrets.READER_TOKEN }}"
       - name: Deploy to prod-gcp
-        uses: nais/deploy/actions/deploy@6a9dcd6df697ec2d38edc78cadb0b9acd1232f50 # v3
+        uses: nais/deploy/actions/deploy@427e29c94d911626a023a76f402f6dcae1f840b7 # v3
         env:
           CLUSTER: prod-gcp
           RESOURCE: .nais/bidrag-dokumentmal/nais.yaml
@@ -80,7 +80,7 @@ jobs:
       id-token: "write"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: nais/docker-build-push@d3a1f7e259ecc381a50435e1d4add9059429ebd7 # v0
+      - uses: nais/docker-build-push@3e42fae6ac1ea2bd479af6e343f711cc0a47f6ef # v0
         id: docker-push
         with:
           team: bidrag
@@ -93,7 +93,7 @@ jobs:
           build_secrets: |
             "reader_token=${{ secrets.READER_TOKEN }}"
       - name: Deploy to dev-gcp
-        uses: nais/deploy/actions/deploy@6a9dcd6df697ec2d38edc78cadb0b9acd1232f50 # v3
+        uses: nais/deploy/actions/deploy@427e29c94d911626a023a76f402f6dcae1f840b7 # v3
         env:
           CLUSTER: dev-gcp
           RESOURCE: .nais/bidrag-dokumentmal/nais.yaml
@@ -113,7 +113,7 @@ jobs:
       id-token: "write"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: nais/docker-build-push@d3a1f7e259ecc381a50435e1d4add9059429ebd7 # v0
+      - uses: nais/docker-build-push@3e42fae6ac1ea2bd479af6e343f711cc0a47f6ef # v0
         id: docker-push
         with:
           team: bidrag
@@ -126,7 +126,7 @@ jobs:
           build_secrets: |
             "reader_token=${{ secrets.READER_TOKEN }}"
       - name: Deploy to dev-gcp
-        uses: nais/deploy/actions/deploy@6a9dcd6df697ec2d38edc78cadb0b9acd1232f50 # v3
+        uses: nais/deploy/actions/deploy@427e29c94d911626a023a76f402f6dcae1f840b7 # v3
         env:
           CLUSTER: dev-gcp
           RESOURCE: .nais/bidrag-dokumentmal/nais.yaml
