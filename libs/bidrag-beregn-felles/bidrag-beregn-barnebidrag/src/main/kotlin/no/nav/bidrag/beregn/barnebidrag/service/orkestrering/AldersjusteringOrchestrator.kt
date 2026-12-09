@@ -189,7 +189,8 @@ class AldersjusteringOrchestrator(
             sisteManuelleVedtak.vedtak.type == Vedtakstype.OPPHØR ||
                 Resultatkode.fraKode(førstePeriode.resultatkode)?.erOpphør() == true || førstePeriode.beløp == null
         // En periode med uendret bidrag (begrenset revurdering uten hjemmel til å endre bidraget) har ingen beregning. Bidraget i perioden
-        // kommer fra vedtaket før, og det er det vedtaket aldersjusteringen skal bygge på.
+        // kommer fra vedtaket før, og det er det vedtaket aldersjusteringen skal bygge på. Er vedtaket en omgjøring, er det vedtaket før
+        // det omgjorte vedtaket som gjelder.
         val løpendePeriodeErUendretBidrag =
             stønadsendring.periodeListe.hentSisteLøpendePeriode(aldersjusteringPeriodeFom)
                 ?.let { Resultatkode.fraKode(it.resultatkode) } == Resultatkode.UENDRET_BIDRAG
@@ -199,7 +200,9 @@ class AldersjusteringOrchestrator(
             finnSisteManuelleVedtakIgnorerFremtidigOpphør(
                 stønadsid,
                 aldersjusteringPeriodeFom,
-                ignorerVedtaksid = listOf(sisteManuelleVedtak.vedtaksId) + (ignorerVedtaksid ?: emptyList()),
+                ignorerVedtaksid = listOf(sisteManuelleVedtak.vedtaksId) +
+                    listOfNotNull(stønadsendring.omgjørVedtakId.takeIf { løpendePeriodeErUendretBidrag }) +
+                    (ignorerVedtaksid ?: emptyList()),
             )
         } else {
             sisteManuelleVedtak

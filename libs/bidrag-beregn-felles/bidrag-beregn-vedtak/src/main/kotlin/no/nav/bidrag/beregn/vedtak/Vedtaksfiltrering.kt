@@ -20,14 +20,21 @@ class Vedtaksfiltrering {
      * @param personidentSøknadsbarn personidenSøknadsbarn typisk fødselsnummer til søknadsbarnet stønaden og vedtakene gjelder for
      * @return vedtak for evnevurdering for stønaden
      */
-    fun finneVedtakForEvnevurderingNy(vedtak: Collection<VedtakForStønad>, personidentSøknadsbarn: Personident): VedtakForStønad? = finneSisteManuelleVedtak(vedtak)
+    fun finneVedtakForEvnevurderingNy(vedtak: Collection<VedtakForStønad>, personidentSøknadsbarn: Personident): VedtakForStønad? = finneSisteManuelleVedtak(vedtak, hoppOverUendretBidrag = true)
 
     /**
      * Finner vedtak siste manuelle vedtak for stønadstype
      * @param vedtak samling vedtak for stønad som sendes inn til metoden
      * @return Siste manuelle vedtak
      */
-    fun finneSisteManuelleVedtak(vedtak: Collection<VedtakForStønad>): VedtakForStønad? {
+    fun finneSisteManuelleVedtak(vedtak: Collection<VedtakForStønad>): VedtakForStønad? = finneSisteManuelleVedtak(vedtak, hoppOverUendretBidrag = false)
+
+    /**
+     * @param hoppOverUendretBidrag hopper over vedtak der siste periode har uendret bidrag. Et slikt vedtak har ingen egen beregning for
+     * perioden, så beregningen må hentes fra vedtaket før. Er vedtaket en omgjøring, hoppes det også over vedtaket som er omgjort.
+     */
+    private fun finneSisteManuelleVedtak(vedtak: Collection<VedtakForStønad>, hoppOverUendretBidrag: Boolean): VedtakForStønad? {
+        val omgjortAvVedtakMedUendretBidrag = mutableSetOf<Int>()
         val iterator =
             Vedtaksiterator(
                 vedtak.filter { it.filtrereBortIrrelevanteVedtak() }
@@ -47,6 +54,13 @@ class Vedtaksfiltrering {
 
             // Hopp over indeksregulering
             if (vedtaksdetaljer.vedtak.erOpprettetAvBatchEllerAldersjusteringIndeksregulering()) {
+                continue
+            }
+
+            if (hoppOverUendretBidrag &&
+                (vedtaksdetaljer.vedtak.erSistePeriodeUendretBidrag() || vedtaksdetaljer.vedtak.vedtaksid in omgjortAvVedtakMedUendretBidrag)
+            ) {
+                vedtaksdetaljer.vedtak.idTilOmgjortVedtak()?.let { omgjortAvVedtakMedUendretBidrag.add(it) }
                 continue
             }
 

@@ -256,6 +256,51 @@ class VedtaksfiltreringTest {
     }
 
     @Test
+    fun `skal hoppe over vedtak med uendret bidrag i siste periode ved evnevurdering`() {
+        // gitt
+        val vedtakssett = oppretteVedtakssett(
+            setOf(
+                OppretteVedtakRequest(Y2K20, Y2K22, B1000, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K22, null, B1200, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K24, null, B1200, Beslutningsårsak.UENDRET_BIDRAG),
+            ),
+        )
+
+        // hvis
+        val vedtakForEvnevurdering = vedtaksfiltrering.finneVedtakForEvnevurderingNy(vedtakssett, ba1.personident)
+        val sisteManuelleVedtak = vedtaksfiltrering.finneSisteManuelleVedtak(vedtakssett)
+
+        // så
+        assertSoftly {
+            vedtakForEvnevurdering.shouldNotBeNull()
+            vedtakForEvnevurdering.vedtaksid shouldBe 2
+            sisteManuelleVedtak.shouldNotBeNull()
+            sisteManuelleVedtak.vedtaksid shouldBe 3
+        }
+    }
+
+    @Test
+    fun `skal hoppe over det omgjorte vedtaket når omgjøringen har uendret bidrag ved evnevurdering`() {
+        // gitt
+        val vedtakssett = oppretteVedtakssett(
+            setOf(
+                OppretteVedtakRequest(Y2K20, Y2K22, B1000, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K22, null, B1200, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K24, null, B1000, Beslutningsårsak.UENDRET_BIDRAG, omgjørVedtak = 2),
+            ),
+        )
+
+        // hvis
+        val vedtak = vedtaksfiltrering.finneVedtakForEvnevurderingNy(vedtakssett, ba1.personident)
+
+        // så
+        assertSoftly {
+            vedtak.shouldNotBeNull()
+            vedtak.vedtaksid shouldBe 1
+        }
+    }
+
+    @Test
     @Disabled("")
     fun `skal hoppe over klage`() {
         // gitt

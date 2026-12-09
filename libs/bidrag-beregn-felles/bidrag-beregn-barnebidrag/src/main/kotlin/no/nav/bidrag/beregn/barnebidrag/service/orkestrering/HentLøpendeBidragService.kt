@@ -6,6 +6,8 @@ import io.micrometer.core.annotation.Timed
 import no.nav.bidrag.beregn.barnebidrag.service.external.BeregningPersonConsumer
 import no.nav.bidrag.beregn.barnebidrag.service.external.VedtakService
 import no.nav.bidrag.beregn.vedtak.Vedtaksfiltrering
+import no.nav.bidrag.beregn.vedtak.erUendretBidrag
+import no.nav.bidrag.beregn.vedtak.harPeriodeMedUendretBidrag
 import no.nav.bidrag.commons.security.SikkerhetsKontekst
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
@@ -143,6 +145,9 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService) {
             return LøpendeBidragOgBeregninger(
                 beregnetBeløpListe = beregningsdataIManuelleVedtak,
                 løpendeBidragListe = løpendeBidragIPerioden,
+                omgjorteVedtak = manuelleVedtakFiltrertMotBeregningsperiode
+                    .mapNotNull { vedtak -> vedtak.stønadsendring.omgjørVedtakId?.let { vedtak.vedtaksid to it } }
+                    .toMap(),
             )
         } catch (e: Exception) {
             log.error(e) { "Det skjedde en feil ved opprettelse av grunnlag for løpende bidrag for BP evnevurdering: ${e.message}" }
@@ -256,6 +261,7 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService) {
                     bruttoBidragEtterBarnetilleggBM = beregningsdetaljer?.bruttoBidragEtterBarnetilleggBM,
                     bruttoBidragEtterBarnetilleggBP = beregningsdetaljer?.bruttoBidragEtterBarnetilleggBP,
                     erVedtakKildeBBM = false,
+                    uendretBidrag = periode.erUendretBidrag(),
                 ),
             )
         }
@@ -299,7 +305,45 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService) {
         }
 }
 
-data class LøpendeBidragOgBeregninger(val beregnetBeløpListe: BidragBeregningResponsDto, val løpendeBidragListe: List<LøpendeBidrag>)
+/**
+ * @param omgjorteVedtak vedtaksid for en omgjøring (klage) og vedtaksid for vedtaket som omgjøringen erstatter
+ */
+data class LøpendeBidragOgBeregninger(
+    val beregnetBeløpListe: BidragBeregningResponsDto,
+    val løpendeBidragListe: List<LøpendeBidrag>,
+    val omgjorteVedtak: Map<Int, Int> = emptyMap(),
+)
+
+/**
+ * Finner beregningen som gjelder for en periode med løpende bidrag: beregningen med seneste fra-dato som ikke er etter perioden.
+ *
+ * En periode med uendret bidrag har ingen egen beregning. Da hentes beregningen fra vedtaket før. Er vedtaket med uendret bidrag en
+ * omgjøring, er det vedtaket før det omgjorte vedtaket som gjelder. Det samme gjentas hvis vedtaket før også har uendret bidrag.
+ */
+internal fun LøpendeBidragOgBeregninger.finnBeregningForPeriode(
+    løpendeBidrag: LøpendeBidrag,
+    periodeFom: YearMonth,
+): BidragBeregningResponsDto.BidragBeregning? {
+    val beregningerForStønad = beregnetBeløpListe.beregningListe
+        .filter { it.personidentBarn == løpendeBidrag.kravhaver }
+        .filter { it.stønadstype == løpendeBidrag.type }
+        .filter { it.saksnummer == løpendeBidrag.sak.verdi }
+        .sortedByDescending { it.periode?.fom }
+    val vedtakUtenEgenBeregning = mutableSetOf<Int>()
+    while (true) {
+        val beregning = beregningerForStønad
+            .filter { it.vedtaksid == null || it.vedtaksid !in vedtakUtenEgenBeregning }
+            .find { it.periode!!.fom.isBefore(periodeFom.plusMonths(1)) } ?: break
+        if (!beregning.uendretBidrag) return beregning
+
+        var vedtaksid = beregning.vedtaksid ?: break
+        while (vedtakUtenEgenBeregning.add(vedtaksid)) {
+            vedtaksid = omgjorteVedtak[vedtaksid] ?: break
+        }
+    }
+    // Hvis manuelt vedtak ikke har matchende periode så må seneste periode brukes
+    return beregnetBeløpListe.beregningListe.lastOrNull { !it.uendretBidrag }
+}
 
 // Skal returnere alle vedtak som overlapper med beregningsperioden. Listen med vedtak er sortert på vedtakstidspunkt descending slik at
 // nyeste kommer først.
@@ -307,7 +351,15 @@ fun Map<Stønadsid, List<VedtakForStønad>>.filtrerVedtakMotBeregningsperiode(be
     val relevanteVedtakListe = mutableListOf<VedtakForStønad>()
     this.forEach { (_, vedtakListe) ->
         run {
+            // Vedtak som er omgjort av et vedtak med uendret bidrag. Beregningen for en periode med uendret bidrag hentes fra vedtaket før,
+            // og for en omgjøring fra vedtaket før det omgjorte vedtaket. Søket må derfor fortsette forbi disse vedtakene.
+            val omgjortAvVedtakMedUendretBidrag = mutableSetOf<Int>()
             vedtakListe.forEach { vedtak ->
+                if (vedtak.harPeriodeMedUendretBidrag() || vedtak.vedtaksid in omgjortAvVedtakMedUendretBidrag) {
+                    vedtak.stønadsendring.omgjørVedtakId?.let { omgjortAvVedtakMedUendretBidrag.add(it) }
+                    relevanteVedtakListe.add(vedtak)
+                    return@forEach
+                }
                 if (vedtak.stønadsendring.periodeListe.firstOrNull()?.periode?.fom?.isBefore(beregningsperiode.fom.plusMonths(1)) == true) {
                     // vedtaket dekker starten av beregningsperioden og vi kan avslutte søket
                     relevanteVedtakListe.add(vedtak)
@@ -461,17 +513,8 @@ fun LøpendeBidragOgBeregninger.tilBeregnGrunnlag(
             val beregning: BidragBeregningResponsDto.BidragBeregning? = if (utlandssak || oppfostringsbidrag) {
                 null
             } else {
-                this.beregnetBeløpListe.beregningListe
-                    .asSequence()
-                    .filter { it.personidentBarn == løpendeBidrag.kravhaver }
-                    .filter { it.stønadstype == løpendeBidrag.type }
-                    .filter { it.saksnummer == løpendeBidrag.sak.verdi }
-                    .sortedByDescending { it.periode?.fom }
-                    .find {
-                        it.periode!!.fom.isBefore(løpendeBidragPeriode.periode.fom.plusMonths(1))
-                    } ?: this.beregnetBeløpListe.beregningListe.lastOrNull()
+                finnBeregningForPeriode(løpendeBidrag, løpendeBidragPeriode.periode.fom)
             }
-            // hvis manuelt vedtak ikke har matchende periode så må seneste periode brukes
 
             // Opprett grunnlag for hver justerte periode
             val gjelderBarnReferanse = søknadsbarnRef ?: løpendeBarnReferanse
