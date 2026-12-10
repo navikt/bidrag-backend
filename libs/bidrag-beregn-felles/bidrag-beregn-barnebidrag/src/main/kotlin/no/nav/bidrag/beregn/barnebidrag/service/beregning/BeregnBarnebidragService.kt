@@ -56,7 +56,6 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.filtrerOgKonverterBase
 import no.nav.bidrag.transport.behandling.felles.grunnlag.filtrerOgKonverterBasertPåFremmedReferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.finnGyldigeGrunnlagForBarn
 import no.nav.bidrag.transport.behandling.felles.grunnlag.hentPersonMedReferanse
-import no.nav.bidrag.transport.behandling.felles.grunnlag.opprettSluttberegningreferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.personObjekt
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import java.math.BigDecimal
@@ -365,22 +364,9 @@ class BeregnBarnebidragService : BeregnService() {
                     ikkeFullBidragsevneOgUfullstendigeGrunnlag = ikkeFullBidragsevneOgUfullstendigeGrunnlag,
                 )
 
-            // Bygger endelig grunnlagsliste.
-            // Hvis 12%-sjekken har opprettet periodiserte SLUTTBEREGNING_BARNEBIDRAG-objekter, erstattes barnets
-            // opprinnelige sluttberegninger slik at resultatperiodene ikke beholder gamle/overlappende referanser.
-            val grunnlagListeForResultat =
-                if (sjekkMotMinimumsgrenseForEndringResultat.sluttberegningGrunnlagListe.isNotEmpty()) {
-                    val grunnlagslisteUtenSluttberegning = beregningBarn.beregnGrunnlag.grunnlagListe.filterNot {
-                        it.type == Grunnlagstype.SLUTTBEREGNING_BARNEBIDRAG &&
-                            it.gjelderBarnReferanse == beregningBarn.beregnGrunnlag.søknadsbarnReferanse
-                    }
-                    grunnlagslisteUtenSluttberegning + sjekkMotMinimumsgrenseForEndringResultat.sluttberegningGrunnlagListe
-                } else {
-                    beregningBarn.beregnGrunnlag.grunnlagListe
-                }
-
+            // Bygger endelig grunnlagsliste
             val endeligResultatGrunnlagListe = byggEndeligResultatGrunnlagListe(
-                grunnlagListe = grunnlagListeForResultat,
+                grunnlagListe = beregningBarn.beregnGrunnlag.grunnlagListe,
                 resultatPeriodeListe = sjekkMotMinimumsgrenseForEndringResultat.resultatPeriodeListe,
                 ekstraGrunnlag = sjekkMotMinimumsgrenseForEndringResultat.delberegningEndringSjekkGrenseResultat +
                     sjekkMotMinimumsgrenseForEndringResultat.delberegningEndringSjekkGrensePeriodeResultat +
@@ -992,12 +978,12 @@ class BeregnBarnebidragService : BeregnService() {
             ?.innhold?.periode?.til == null
 
         // Kaller delberegning for å sjekke om endring i bidrag er over grense (pr periode)
-        val delberegningEndringSjekkGrensePeriodeResultat = BeregnEndringSjekkGrensePeriodeService.delberegningEndringSjekkGrensePeriodeV2(
-            mottattGrunnlag = utvidetGrunnlag.beregnGrunnlag,
-            åpenSluttperiode = erÅpenSluttperiodeFraSluttberegning,
-            virkningFraPeriode = utvidetGrunnlag.virkningFraPeriode,
-        )
-
+        val delberegningEndringSjekkGrensePeriodeResultat =
+            BeregnEndringSjekkGrensePeriodeService.delberegningEndringSjekkGrensePeriodeV2(
+                mottattGrunnlag = utvidetGrunnlag.beregnGrunnlag,
+                åpenSluttperiode = erÅpenSluttperiodeFraSluttberegning,
+                virkningFraPeriode = utvidetGrunnlag.virkningFraPeriode,
+            )
         utvidetGrunnlag = utvidetGrunnlag.utvidMedNyeGrunnlag(delberegningEndringSjekkGrensePeriodeResultat)
 
         // Kaller delberegning for å sjekke om endring i bidrag er over grense (totalt)
@@ -1008,10 +994,9 @@ class BeregnBarnebidragService : BeregnService() {
 
         // Henter resultat av delberegning for indeksregulering av privat avtale
         val delberegningIndeksreguleringPrivatAvtalePeriodeResultat = beregnGrunnlag.hentIndeksreguleringPrivatAvtaleGrunnlag()
-        val sluttberegningGrunnlagListe = delberegningEndringSjekkGrensePeriodeResultat.filter { it.type == Grunnlagstype.SLUTTBEREGNING_BARNEBIDRAG }
 
         val resultatPeriodeListe = lagResultatPerioderV2(
-            sluttberegningPeriodeResultat = sluttberegningGrunnlagListe,
+            sluttberegningPeriodeResultat = beregnGrunnlag.grunnlagListe,
             beregnetBidragErOverMinimumsgrenseForEndring = erOverMinimumsgrenseForEndring(delberegningEndringSjekkGrenseResultat),
             beløpshistorikkGrunnlag = beløpshistorikkGrunnlag,
             beløpshistorikkGrunnlagstype = grunnlagstype,
@@ -1025,7 +1010,6 @@ class BeregnBarnebidragService : BeregnService() {
             delberegningEndringSjekkGrensePeriodeResultat = delberegningEndringSjekkGrensePeriodeResultat,
             delberegningEndringSjekkGrenseResultat = delberegningEndringSjekkGrenseResultat,
             delberegningIndeksreguleringPrivatAvtaleResultat = delberegningIndeksreguleringPrivatAvtalePeriodeResultat,
-            sluttberegningGrunnlagListe = sluttberegningGrunnlagListe,
         )
     }
 
@@ -1562,6 +1546,5 @@ class BeregnBarnebidragService : BeregnService() {
         val delberegningEndringSjekkGrensePeriodeResultat: List<GrunnlagDto>,
         val delberegningEndringSjekkGrenseResultat: List<GrunnlagDto>,
         val delberegningIndeksreguleringPrivatAvtaleResultat: List<GrunnlagDto>,
-        val sluttberegningGrunnlagListe: List<GrunnlagDto> = emptyList(),
     )
 }
