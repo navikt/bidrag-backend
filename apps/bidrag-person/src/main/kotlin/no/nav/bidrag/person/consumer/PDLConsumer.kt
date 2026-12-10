@@ -14,6 +14,7 @@ import no.nav.bidrag.commons.util.sanitizeForLog
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.commons.web.HttpHeaderRestTemplate
 import no.nav.bidrag.domene.ident.Personident
+import no.nav.bidrag.person.CacheConfig
 import no.nav.bidrag.person.dto.ReasonToHttpStatus
 import no.nav.bidrag.person.model.PdlException
 import no.nav.bidrag.person.model.PersonIkkeFunnetException
@@ -178,7 +179,7 @@ class PDLConsumer(@param:Qualifier("pdl") restTemplate: HttpHeaderRestTemplate) 
     }
 
     @Retryable(value = [Exception::class], backoff = Backoff(delay = 500))
-    @Cacheable(cacheNames = ["personidenter"], cacheManager = "cacheManagerPdl")
+    @Cacheable(cacheNames = [CacheConfig.PERSONIDENTER_CACHE], cacheManager = "cacheManagerPdl")
     fun hentePersonidenter(ident: String, identgrupper: Set<Identgruppe>, inkludereHistoriske: Boolean): HentIdenterResponse = consumeQuery(HentIdenterQuery(ident, identgrupper, inkludereHistoriske))
 
     /**
