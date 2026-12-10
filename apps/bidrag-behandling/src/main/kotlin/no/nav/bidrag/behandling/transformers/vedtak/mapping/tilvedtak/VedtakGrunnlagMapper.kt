@@ -466,6 +466,7 @@ class VedtakGrunnlagMapper(
                 grunnlagsreferanseListeEngangsbeløp = emptyList(),
                 ilagtGebyr = grunnlagGebyrForReferanse?.innhold?.ilagtGebyr ?: false,
                 grunnlagsliste = behandling.grunnlagslisteFraVedtak ?: emptyList(),
+                ikkeFørstegangsfastsettelse = grunnlagGebyrForReferanse?.innhold?.ikkeFørstegangsfastsettelse ?: false,
             )
         }
         val grunnlagGebyr = (if (behandling.erAvslagForAlle) (behandling.gebyrGrunnlagslisteDefaultVerdi(rolle) + grunnlagsliste) else grunnlagsliste).toMutableList()
@@ -504,6 +505,7 @@ class VedtakGrunnlagMapper(
             ),
             ilagtGebyr = gebyrBeregning.sluttberegningGebyr!!.innhold.ilagtGebyr,
             grunnlagsliste = (gebyrBeregning + grunnlagGebyr).distinct(),
+            ikkeFørstegangsfastsettelse = gebyrBeregning.sluttberegningGebyr!!.innhold.ikkeFørstegangsfastsettelse,
         )
     }
 

@@ -312,6 +312,7 @@ fun BeregnGebyrResultat.tilDto(
         },
         beløpGebyrsats = beløpGebyrsats,
         rolle = rolle.tilDto(),
+        ikkeFørstegangsfastsettelse = ikkeFørstegangsfastsettelse,
     )
 }
 

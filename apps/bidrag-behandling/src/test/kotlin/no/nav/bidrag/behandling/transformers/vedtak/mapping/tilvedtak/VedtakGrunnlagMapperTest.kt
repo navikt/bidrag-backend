@@ -194,6 +194,7 @@ class VedtakGrunnlagMapperTest {
 
         assertSoftly(resultat) {
             ilagtGebyr shouldBe true
+            ikkeFørstegangsfastsettelse shouldBe false
             resultatkode shouldBe Resultatkode.GEBYR_ILAGT
         }
     }
@@ -218,6 +219,7 @@ class VedtakGrunnlagMapperTest {
 
         assertSoftly(resultat) {
             ilagtGebyr shouldBe false
+            ikkeFørstegangsfastsettelse shouldBe true
             resultatkode shouldBe Resultatkode.GEBYR_FRITATT
         }
     }

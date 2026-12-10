@@ -21,4 +21,5 @@ data class BeregnGebyrResultat(
     val resultatkode: Resultatkode,
     val grunnlagsreferanseListeEngangsbeløp: List<Grunnlagsreferanse>,
     val grunnlagsliste: List<BaseGrunnlag>,
+    val ikkeFørstegangsfastsettelse: Boolean = false,
 )

@@ -212,6 +212,8 @@ data class GebyrDetaljerDto(
     val begrunnelse: String? = null,
     @get:Schema(deprecated = true)
     val rolle: RolleDto,
+    @get:Schema(description = "Gebyr er ikke beregnet ilagt fordi bidraget er tatt opp etter forskotteringsloven og ikke fastsettes for første gang")
+    val ikkeFørstegangsfastsettelse: Boolean = false,
 ) {
     val erManueltOverstyrt get() = beregnetIlagtGebyr != endeligIlagtGebyr
 
