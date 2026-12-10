@@ -59,7 +59,7 @@ internal class PensjonConsumerTest {
 
         every {
             restTemplateMock.exchange(
-                URI.create("http://localhost/pen/api/barnetillegg/search"),
+                URI.create("http://localhost/api/barnetillegg/search"),
                 HttpMethod.POST,
                 httpEntity,
                 responseType,
@@ -88,7 +88,7 @@ internal class PensjonConsumerTest {
 
         every {
             restTemplateMock.exchange(
-                URI.create("http://localhost/pen/api/barnetillegg/search"),
+                URI.create("http://localhost/api/barnetillegg/search"),
                 HttpMethod.POST,
                 httpEntity,
                 responseType,
