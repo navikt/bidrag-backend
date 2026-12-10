@@ -35,7 +35,7 @@ import no.nav.bidrag.transport.behandling.hendelse.BehandlingHendelse
 import no.nav.bidrag.transport.behandling.hendelse.BehandlingHendelseBarn
 import no.nav.bidrag.transport.behandling.hendelse.BehandlingHendelseType
 import no.nav.bidrag.transport.behandling.hendelse.BehandlingStatusType
-import no.nav.bidrag.transport.dokument.Sporingsdata
+import no.nav.bidrag.transport.felles.Sporingsdata
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
@@ -85,6 +85,7 @@ class BehandleBehandlingHendelseService(
         val behandlingDetaljer = mottattHendelse.behandlingsid?.let { behandlingConsumer.hentBehandling(it, inkluderSlettet = true) }
         val hendelse = mottattHendelse.medSisteBehandlingsdata(behandlingDetaljer)
         val behandling = hentHendelse(hendelse)
+        val kjenteOppgaveIder = behandling.oppgave?.oppgaver?.map { it.oppgaveId }?.toSet() ?: emptySet()
 
         if (behandling.id != 0L && behandling.status.erAvsluttet && !sjekkOglukkÅpneOppgaver) {
             secureLogger.info { "Behandling med id ${behandling.id} og behandlingsid ${behandling.behandlingsid} er allerede avsluttet med status ${behandling.status}. Avslutter relaterte oppgaver. $hendelse" }
@@ -125,7 +126,7 @@ class BehandleBehandlingHendelseService(
         }
         // Behandlingsdetaljene inneholder ikke feilregistrerte søknader eller slettede barn, så oppgavene til disse må ferdigstilles separat
         ferdigstillSøknadsoppgaverForSøknadSomErSlettet(hendelse.behandlingsid)
-        overføreOppgaverTilSaksbehandlerSomOpprettetFF(hendelse, behandling, behandlingDetaljer)
+        overføreOppgaverTilSaksbehandlerSomOpprettetFF(hendelse, behandling, behandlingDetaljer, kjenteOppgaveIder)
         oppdaterOgLagreBehandling(hendelse, behandling)
         persistenceService.slettFeiledeMeldingerMedSøknadId(hendelse.søknadsid ?: hendelse.behandlingsid!!)
     }
@@ -194,46 +195,40 @@ class BehandleBehandlingHendelseService(
         hendelse: BehandlingHendelse,
         behandling: Behandling,
         behandlingDetaljer: BehandlingDetaljerDtoV2?,
+        kjenteOppgaveIder: Set<Long>,
     ) {
-        try {
-            if (erBehandlingAvsluttet(hendelse)) return
-            if (behandlingDetaljer == null) return
-            val ff = behandlingDetaljer.forholdsmessigFordeling ?: return
+        if (erBehandlingAvsluttet(hendelse)) return
+        if (behandlingDetaljer == null) return
+        val ff = behandlingDetaljer.forholdsmessigFordeling ?: return
 
-            if (behandling.oppgaverOverførtEtterFFOpprettet == null) {
-                if (ff.overførtTilEnhet != null && ff.overførtTilEnhet != ff.opprettetAvEnhet) {
-                    // Overfør til enhet og legg det til felles benk hvis enhet er endret
-                    overførOppgaverEtterFF(hendelse, behandling, tilSaksbehandler = null, tilEnhet = ff.overførtTilEnhet) {
-                        it.tildeltEnhetsnr != ff.overførtTilEnhet
-                    }
-                } else {
-                    if (ff.opprettetAvSaksbehandler == null) {
-                        secureLogger.warn { "Forholdsmessig fordeling (FF) opprettet for behandling ${behandling.behandlingsid} mangler info om hvilken saksbehandler som det ble opprettet av." }
-                        return
-                    }
-                    overførOppgaverEtterFF(hendelse, behandling, ff.opprettetAvSaksbehandler, ff.opprettetAvEnhet) {
-                        it.tilordnetRessurs != ff.opprettetAvSaksbehandler || it.tildeltEnhetsnr != ff.opprettetAvEnhet
-                    }
+        if (behandling.oppgaverOverførtEtterFFOpprettet == null) {
+            if (ff.overførtTilEnhet != null && ff.overførtTilEnhet != ff.opprettetAvEnhet) {
+                overførOppgaverEtterFF(hendelse, behandling, tilSaksbehandler = null, tilEnhet = ff.overførtTilEnhet) {
+                    it.tildeltEnhetsnr != ff.overførtTilEnhet
                 }
-
-                // Forsikre at oppgaver ikke overføres flere ganger hvis feks SB manuelt overfører til en annen
-                behandling.oppgaverOverførtEtterFFOpprettet = LocalDateTime.now()
             } else {
                 if (ff.opprettetAvSaksbehandler == null) {
                     secureLogger.warn { "Forholdsmessig fordeling (FF) opprettet for behandling ${behandling.behandlingsid} mangler info om hvilken saksbehandler som det ble opprettet av." }
                     return
                 }
-                val oppgaverBehandling = oppgaveService.finnOppgaverForBehandling(behandling.behandlingsid ?: hendelse.behandlingsid ?: return)
-                val oppgaveTilordnet = oppgaverBehandling.find { !it.tilordnetRessurs.isNullOrEmpty() } ?: return
-                val tilordnetEnhet = oppgaveTilordnet.tildeltEnhetsnr
-                val tilordnetRessurs = oppgaveTilordnet.tilordnetRessurs
-                overførOppgaverEtterFF(hendelse, behandling, tilordnetRessurs, tilordnetEnhet) {
-                    // Overfør nye oppgaver til saksbehandler
-                    it.tilordnetRessurs == null
+                overførOppgaverEtterFF(hendelse, behandling, ff.opprettetAvSaksbehandler, ff.opprettetAvEnhet) {
+                    it.tilordnetRessurs != ff.opprettetAvSaksbehandler || it.tildeltEnhetsnr != ff.opprettetAvEnhet
                 }
             }
-        } catch (e: Exception) {
-            secureLogger.error(e) { "Det skjedde en feil ved overføring av oppgaver etter FF er opprettet for behandling ${behandling.behandlingsid} og hendelse $hendelse" }
+
+            behandling.oppgaverOverførtEtterFFOpprettet = LocalDateTime.now()
+        } else {
+            if (ff.opprettetAvSaksbehandler == null) {
+                secureLogger.warn { "Forholdsmessig fordeling (FF) opprettet for behandling ${behandling.behandlingsid} mangler info om hvilken saksbehandler som det ble opprettet av." }
+                return
+            }
+            val oppgaverBehandling = oppgaveService.finnOppgaverForBehandling(behandling.behandlingsid ?: hendelse.behandlingsid ?: return)
+            val oppgaveTilordnet = oppgaverBehandling.find { !it.tilordnetRessurs.isNullOrEmpty() } ?: return
+            val tilordnetEnhet = oppgaveTilordnet.tildeltEnhetsnr
+            val tilordnetRessurs = oppgaveTilordnet.tilordnetRessurs
+            overførOppgaverEtterFF(hendelse, behandling, tilordnetRessurs, tilordnetEnhet) {
+                it.id !in kjenteOppgaveIder && it.tilordnetRessurs == null
+            }
         }
     }
 

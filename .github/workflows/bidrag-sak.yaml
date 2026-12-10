@@ -36,8 +36,35 @@ env:
     apps/bidrag-sak/**
 
 jobs:
+  render_naismal:
+    name: Render Nais-manifest
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - vars: bidrag-sak/q1.yaml
+            cluster: dev-fss
+          - vars: bidrag-sak/q2.yaml
+            cluster: dev-fss
+          - vars: bidrag-sak/prod.yaml
+            cluster: prod-fss
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Render ${{ matrix.vars }} without deploying
+        uses: nais/deploy/actions/deploy@427e29c94d911626a023a76f402f6dcae1f840b7 # v3
+        env:
+          CLUSTER: ${{ matrix.cluster }}
+          RESOURCE: .nais/bidrag-sak/nais.yaml
+          VARS: .nais/${{ matrix.vars }}
+          VAR: image=ghcr.io/navikt/bidrag/manifest-validation:latest
+          DRY_RUN: "true"
+          PRINT_PAYLOAD: "true"
+
   bygg_test_og_deploy:
     name: "Bygg, test og deploy"
+    needs: render_naismal
     permissions:
       contents: "write"
       id-token: "write"

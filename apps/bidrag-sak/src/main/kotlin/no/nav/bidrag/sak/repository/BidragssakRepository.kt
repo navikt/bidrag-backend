@@ -8,6 +8,9 @@ import org.springframework.data.jpa.repository.Query
 interface BidragssakRepository : JpaRepository<Bidragssak, String> {
     fun findBySaksnummer(saksnummer: String): Bidragssak?
 
+    @Query("SELECT sak.eierfogd FROM T_BIDRAG_SAK sak WHERE sak.saksnummer = :saksnummer")
+    fun findEierfogdBySaksnummer(saksnummer: String): String?
+
     @Query(
         """SELECT sak
         FROM T_BIDRAG_SAK sak

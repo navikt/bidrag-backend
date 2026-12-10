@@ -9,17 +9,24 @@ import org.springframework.http.HttpStatus
 import org.springframework.retry.annotation.Backoff
 import org.springframework.retry.annotation.Retryable
 import org.springframework.stereotype.Service
+import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.RestOperations
 import org.springframework.web.util.UriComponentsBuilder
 import java.net.URI
+
+data class FlyttBehandlingerVedEnhetsbytteRequest(
+    val saksnummer: String,
+    val fraEnheter: Set<String>,
+    val tilEnhet: String,
+)
 
 private val LOGGER = KotlinLogging.logger { }
 
 @Service
 class BidragBehandlingConsumer(
     @param:Value($$"${BIDRAG_BEHANDLING_URL}") val url: URI,
-    @param:Qualifier("azure") private val restTemplate: RestOperations,
+    @Qualifier("azure") restTemplate: RestOperations,
 ) : AbstractRestClient(restTemplate, "bidrag-behandling") {
     private fun createUri(path: String?) = UriComponentsBuilder
         .fromUri(url)
@@ -60,5 +67,17 @@ class BidragBehandlingConsumer(
             LOGGER.warn(e) { "Det skjedde en feil ved sjekk om behandling $behandlingId er slettet" }
             throw e
         }
+    }
+
+    @Retryable(
+        exclude = [HttpClientErrorException::class],
+        maxAttempts = 3,
+        backoff = Backoff(delay = 500, maxDelay = 1500, multiplier = 2.0),
+    )
+    fun flyttBehandlingerVedEnhetsbytte(request: FlyttBehandlingerVedEnhetsbytteRequest) {
+        postForEntity<Unit>(
+            createUri("/api/v2/behandling/enhetsbytte"),
+            request,
+        )
     }
 }

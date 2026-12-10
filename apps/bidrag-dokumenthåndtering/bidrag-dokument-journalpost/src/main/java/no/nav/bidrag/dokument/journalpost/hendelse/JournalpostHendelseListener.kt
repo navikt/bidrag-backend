@@ -2,7 +2,7 @@ package no.nav.bidrag.dokument.journalpost.hendelse
 
 import no.nav.bidrag.dokument.journalpost.service.TokenInformationService
 import no.nav.bidrag.transport.dokument.JournalpostHendelse
-import no.nav.bidrag.transport.dokument.Sporingsdata
+import no.nav.bidrag.transport.felles.Sporingsdata
 import org.springframework.stereotype.Component
 import org.springframework.transaction.event.TransactionPhase
 import org.springframework.transaction.event.TransactionalEventListener

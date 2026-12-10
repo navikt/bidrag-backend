@@ -9,6 +9,10 @@ import no.nav.bidrag.domene.organisasjon.Enhetsnummer
 import no.nav.bidrag.domene.sak.Saksnummer
 import java.time.LocalDate
 
+data class EierfogdDto(
+    val eierfogd: Enhetsnummer,
+)
+
 @Schema(description = "Metadata for en bidragssak")
 data class BidragssakDto(
     @Schema(description = "Eierfogd for bidragssaken")

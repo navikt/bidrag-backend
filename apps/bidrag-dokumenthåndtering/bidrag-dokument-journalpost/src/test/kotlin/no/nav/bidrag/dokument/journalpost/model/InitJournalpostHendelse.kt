@@ -3,7 +3,7 @@ package no.nav.bidrag.dokument.journalpost.model
 import no.nav.bidrag.commons.CorrelationId
 import no.nav.bidrag.dokument.journalpost.dto.JournalpostIntern
 import no.nav.bidrag.transport.dokument.JournalpostHendelse
-import no.nav.bidrag.transport.dokument.Sporingsdata
+import no.nav.bidrag.transport.felles.Sporingsdata
 
 fun initJournalpostHendelse(journalpostIntern: JournalpostIntern) = JournalpostHendelse(
     journalpostId = journalpostIntern.journalpostId ?: "-1",
