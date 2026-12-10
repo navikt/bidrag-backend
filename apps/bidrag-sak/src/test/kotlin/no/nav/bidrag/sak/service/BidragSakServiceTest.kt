@@ -47,6 +47,7 @@ import no.nav.bidrag.sak.repository.VedtakOverføringRepository
 import no.nav.bidrag.sak.util.FnrGenerator
 import no.nav.bidrag.sak.validering.BidragssakValidator
 import no.nav.bidrag.transport.sak.OppdaterRollerISakRequest
+import no.nav.bidrag.transport.sak.OppdaterSakRequest
 import no.nav.bidrag.transport.sak.OpprettMidlertidligTilgangRequest
 import no.nav.bidrag.transport.sak.OpprettSakRequest
 import no.nav.bidrag.transport.sak.ReellMottakerDto
@@ -371,6 +372,30 @@ internal class BidragSakServiceTest {
             bidragSakService.oppdaterRollerISak(req)
 
             verify(exactly = 0) { arbeidsfordelingService.utførArbeidsfordeling(any()) }
+            verify(exactly = 1) { arbeidsfordelingService.oppdaterAnsatt(any()) }
+        }
+
+        @Test
+        fun `kjører ikke arbeidsfordeling ved oppdatering av sak når toggelen er av`() {
+            settArbeidsfordelingVedRolleendring(false)
+            every { rolleService.oppdaterRoller(any(), any(), any()) } answers { firstArg<Bidragssak>().roller }
+            every { rolleService.oppdaterRollerMedReelleMottager(any(), any()) } answers { firstArg() }
+
+            bidragSakService.oppdaterSak(OppdaterSakRequest(saksnummer = Saksnummer(saksnr)))
+
+            verify(exactly = 0) { arbeidsfordelingService.utførArbeidsfordeling(any()) }
+            verify(exactly = 1) { arbeidsfordelingService.oppdaterAnsatt(any()) }
+        }
+
+        @Test
+        fun `kjører arbeidsfordeling ved oppdatering av sak når toggelen er på`() {
+            settArbeidsfordelingVedRolleendring(true)
+            every { rolleService.oppdaterRoller(any(), any(), any()) } answers { firstArg<Bidragssak>().roller }
+            every { rolleService.oppdaterRollerMedReelleMottager(any(), any()) } answers { firstArg() }
+
+            bidragSakService.oppdaterSak(OppdaterSakRequest(saksnummer = Saksnummer(saksnr)))
+
+            verify(exactly = 1) { arbeidsfordelingService.utførArbeidsfordeling(any()) }
             verify(exactly = 1) { arbeidsfordelingService.oppdaterAnsatt(any()) }
         }
 

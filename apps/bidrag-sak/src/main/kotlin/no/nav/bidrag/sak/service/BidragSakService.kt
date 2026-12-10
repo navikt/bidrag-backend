@@ -350,7 +350,9 @@ class BidragSakService(
             roller = rolleService.oppdaterRoller(sak, rollerTilOppdatering, grunnlag.fødselsdatoer).toMutableSet()
         }
         bidragssakValidator.validerRolleendring(saksrollerFør, sak.roller, grunnlag)
-        arbeidsfordelingService.utførArbeidsfordeling(sak)
+        if (UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE.isEnabled) {
+            arbeidsfordelingService.utførArbeidsfordeling(sak)
+        }
         arbeidsfordelingService.oppdaterAnsatt(sak)
         return lagreOgPubliser(sak, rollerFørOppdatering, rollerTilOppdatering)
     }
