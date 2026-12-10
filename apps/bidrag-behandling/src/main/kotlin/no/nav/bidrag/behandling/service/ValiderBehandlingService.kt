@@ -17,6 +17,7 @@ import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.rolle.Rolletype
+import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
@@ -58,12 +59,14 @@ class ValiderBehandlingService(
 
     private fun kanSærbidragBehandlesINyLøsning(request: KanBehandlesINyLøsningRequest): String? {
         val bpIdent = request.roller.find { it.rolletype == Rolletype.BIDRAGSPLIKTIG }?.ident ?: return "Saken mangler bidragspliktig"
+        val saker = hentAlleSaker(bpIdent.verdi).filter { !it.avsluttet }
         val løpendeBidrag = bidragBeløpshistorikkConsumer.hentLøpendeBidrag(LøpendeBidragssakerRequest(skyldner = bpIdent))
         val harLøpendeBidragMedUtenlandskValuta =
             løpendeBidrag.bidragssakerListe.any {
                 it.valutakode != Valutakode.NOK
             }
-        return if (harLøpendeBidragMedUtenlandskValuta && !UnleashFeatures.FATTE_VEDTAK_SÆRBIDRAG_UTENLANDSK_VALUTA.isEnabled) "Bidragspliktig har løpende bidrag i utenlandsk valuta" else null
+        val harUtenlandsksak = saker.any { it.kategori == Sakskategori.UTLAND }
+        return if ((harLøpendeBidragMedUtenlandskValuta || harUtenlandsksak) && !UnleashFeatures.FATTE_VEDTAK_SÆRBIDRAG_UTENLANDSK_VALUTA.isEnabled) "Bidragspliktig har løpende bidrag i utenlandsk valuta" else null
     }
 
     private fun kanBidragBehandlesINyLøsning(request: KanBehandlesINyLøsningRequest): String? = kanBidragV1BehandlesINyLøsning(request)
