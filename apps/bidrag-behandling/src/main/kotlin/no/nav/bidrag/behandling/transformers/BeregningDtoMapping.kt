@@ -1823,6 +1823,7 @@ internal fun List<InnholdMedReferanse<DelberegningSumBidragTilFordeling>>.finnF�
     periode: ÅrMånedsperiode,
 ): InnholdMedReferanse<DelberegningSumBidragTilFordeling>? = sortedByDescending { it.innhold.periode }.firstOrNull {
     val bidragTilFordelingPeriode = it.innhold.periode
+    // TODO: Erstatt dette med overlapper når den er fikset
     (bidragTilFordelingPeriode.til == null || periode.fom < bidragTilFordelingPeriode.til) &&
         (periode.til == null || bidragTilFordelingPeriode.fom < periode.til)
 }
