@@ -20,10 +20,7 @@ import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.beregning.felles.BeregnGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningEndringSjekkGrensePeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
-import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragV2
-import no.nav.bidrag.transport.behandling.felles.grunnlag.filtrerOgKonverterBasertPåEgenReferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.opprettDelberegningreferanse
-import no.nav.bidrag.transport.behandling.felles.grunnlag.opprettSluttberegningreferanse
 import java.time.YearMonth
 
 internal object BeregnEndringSjekkGrensePeriodeService : BeregnService() {
@@ -161,32 +158,20 @@ internal object BeregnEndringSjekkGrensePeriodeService : BeregnService() {
             }
         }
 
-        val sluttberegningPerBeregningsperiode = opprettSluttberegningGrunnlagPerBeregningsperiode(
-            beregningResultatListe = beregningResultatListe,
-            mottattGrunnlag = mottattGrunnlag,
-        )
-
-        val nyGrunnlagsliste = mottattGrunnlag.grunnlagListe.filterNot { it.type == Grunnlagstype.SLUTTBEREGNING_BARNEBIDRAG } +
-            sluttberegningPerBeregningsperiode.sluttberegningGrunnlagListe
-
-        val mottattGrunnlagMedOppdatertSluttberegning = mottattGrunnlag.copy(
-            grunnlagListe = nyGrunnlagsliste,
-        )
-
         // Mapper ut grunnlag som er brukt i beregningen (mottatte grunnlag og sjabloner)
         val resultatGrunnlagListe = mapDelberegningResultatGrunnlag(
-            grunnlagReferanseListe = sluttberegningPerBeregningsperiode.beregningResultatListe
+            grunnlagReferanseListe = beregningResultatListe
                 .flatMap { it.resultat.grunnlagsreferanseListe }
                 .distinct(),
-            mottattGrunnlag = mottattGrunnlagMedOppdatertSluttberegning,
+            mottattGrunnlag = mottattGrunnlag,
             sjablonGrunnlag = sjablonGrunnlag,
         )
 
         // Mapper ut grunnlag for delberegning endring sjekk grense periode
         resultatGrunnlagListe.addAll(
             mapDelberegningEndringSjekkGrensePeriode(
-                periodeResultatListe = sluttberegningPerBeregningsperiode.beregningResultatListe,
-                mottattGrunnlag = mottattGrunnlagMedOppdatertSluttberegning,
+                periodeResultatListe = beregningResultatListe,
+                mottattGrunnlag = mottattGrunnlag,
             ),
         )
 
@@ -201,62 +186,6 @@ internal object BeregnEndringSjekkGrensePeriodeService : BeregnService() {
         // Dropper sammenslåing av perioder her, fordi beløpshistorikk ligger som ett objekt (med samme referanse for hver periode)
         return resultatGrunnlagListe
     }
-
-    /**
-     * Sørger for at hver resultatperiode fra 12%-sjekken peker på en unik SLUTTBEREGNING_BARNEBIDRAG med matchende periode.
-     *
-     * delberegningEndringSjekkGrensePeriodeV2 kan introdusere flere periodebrudd enn sluttberegningen hadde
-     * (f.eks. fra beløpshistorikk, privat avtale, sjabloner eller virkningFraPeriode). Uten dette steget ville
-     * flere delperioder pekt på samme SLUTTBEREGNING_BARNEBIDRAG-objekt med en bredere periode enn resultatperioden.
-     */
-    private fun opprettSluttberegningGrunnlagPerBeregningsperiode(
-        beregningResultatListe: List<EndringSjekkGrensePeriodePeriodeResultat>,
-        mottattGrunnlag: BeregnGrunnlag,
-    ): SluttberegningPerBeregningsperiodeDto {
-        val sluttberegningGrunnlag = mottattGrunnlag.grunnlagListe
-            .filtrerOgKonverterBasertPåEgenReferanse<SluttberegningBarnebidragV2>(Grunnlagstype.SLUTTBEREGNING_BARNEBIDRAG)
-            .associateBy { it.referanse }
-
-        val resultatMedSluttberegning = beregningResultatListe.map { periodeResultat ->
-            val periodeSluttberegningRef = periodeResultat.resultat.grunnlagsreferanseListe
-                .firstOrNull { it in sluttberegningGrunnlag }
-                ?: return@map periodeResultat to null
-            val sluttberegningGrunnlag = sluttberegningGrunnlag.getValue(periodeSluttberegningRef)
-
-            val sluttberegningInnhold = sluttberegningGrunnlag.innhold
-            if (sluttberegningInnhold.periode == periodeResultat.periode) {
-                periodeResultat to sluttberegningGrunnlag.grunnlag as GrunnlagDto
-            } else {
-                val nyReferanse = opprettSluttberegningreferanse(
-                    barnreferanse = mottattGrunnlag.søknadsbarnReferanse,
-                    type = Grunnlagstype.SLUTTBEREGNING_BARNEBIDRAG,
-                    periode = ÅrMånedsperiode(fom = periodeResultat.periode.fom, til = periodeResultat.periode.til),
-                )
-                val nySluttberegning = (sluttberegningGrunnlag.grunnlag as GrunnlagDto).copy(
-                    referanse = nyReferanse,
-                    innhold = POJONode(sluttberegningInnhold.copy(periode = periodeResultat.periode)),
-                )
-                val oppdatertPeriodeResultat = periodeResultat.copy(
-                    resultat = periodeResultat.resultat.copy(
-                        grunnlagsreferanseListe = periodeResultat.resultat.grunnlagsreferanseListe.map { ref ->
-                            if (ref == periodeSluttberegningRef) nyReferanse else ref
-                        },
-                    ),
-                )
-                oppdatertPeriodeResultat to nySluttberegning
-            }
-        }
-
-        return SluttberegningPerBeregningsperiodeDto(
-            beregningResultatListe = resultatMedSluttberegning.map { it.first },
-            sluttberegningGrunnlagListe = resultatMedSluttberegning.mapNotNull { it.second }.distinctBy { it.referanse },
-        )
-    }
-
-    private data class SluttberegningPerBeregningsperiodeDto(
-        val beregningResultatListe: List<EndringSjekkGrensePeriodePeriodeResultat>,
-        val sluttberegningGrunnlagListe: List<GrunnlagDto>,
-    )
 
     // Lager grunnlagsobjekter for sjabloner (ett objekt pr sjablonverdi som er innenfor perioden)
     private fun lagSjablonGrunnlagsobjekter(periode: ÅrMånedsperiode, delberegning: (SjablonTallNavn) -> Boolean): List<GrunnlagDto> = mapSjablonSjablontallGrunnlag(periode = periode, sjablonListe = SjablonProvider.hentSjablontall(), delberegning = delberegning)

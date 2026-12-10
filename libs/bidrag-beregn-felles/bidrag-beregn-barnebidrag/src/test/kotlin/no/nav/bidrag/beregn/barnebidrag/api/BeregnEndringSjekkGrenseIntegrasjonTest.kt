@@ -1,6 +1,5 @@
 package no.nav.bidrag.beregn.barnebidrag.api
 
-import com.fasterxml.jackson.databind.node.POJONode
 import io.mockk.mockkObject
 import no.nav.bidrag.beregn.barnebidrag.felles.FellesTest
 import no.nav.bidrag.beregn.barnebidrag.service.beregning.BeregnBarnebidragService
@@ -13,8 +12,6 @@ import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.beregning.barnebidrag.BeregnetBarnebidragResultatV2
 import no.nav.bidrag.transport.behandling.beregning.felles.BeregnGrunnlag
-import no.nav.bidrag.transport.behandling.felles.grunnlag.BeløpshistorikkGrunnlag
-import no.nav.bidrag.transport.behandling.felles.grunnlag.BeløpshistorikkPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningEndringSjekkGrense
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningEndringSjekkGrensePeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragV2
@@ -435,90 +432,6 @@ internal class BeregnEndringSjekkGrenseIntegrasjonTest : FellesTest() {
                 assertThat(perioder[0].resultat.beløp).isEqualTo(
                     sluttberegning.first().innhold.resultatBeløp,
                 )
-            },
-        )
-    }
-
-    @Test
-    @DisplayName("Hver resultatperiode skal peke på en unik sluttberegning med matchende periode når beløpshistorikk splitter en sluttberegningsperiode")
-    fun `skal opprette unik sluttberegning per resultatperiode når beløpshistorikk splitter sluttberegning`() {
-        enableUnleashFeature(BarnebidragUnleashFeatures.BIDRAG_BEREGNING_FRA_FØRSTE_PERIODE_OVER_TOLV_PROSENT)
-
-        val requestSøknadsbarn: List<BeregnGrunnlag> =
-            lesFilOgByggRequestGenerisk<List<BeregnGrunnlag>>(
-                "src/test/resources/testfiler/barnebidrag/barnebidragV2_endringSjekkGrense_overGrense.json",
-            )
-                .map { barn ->
-                    barn.copy(
-                        grunnlagListe = barn.grunnlagListe.map { grunnlag ->
-                            if (grunnlag.type == Grunnlagstype.BELØPSHISTORIKK_BIDRAG) {
-                                grunnlag.copy(
-                                    innhold = POJONode(
-                                        BeløpshistorikkGrunnlag(
-                                            beløpshistorikk = listOf(
-                                                BeløpshistorikkPeriode(
-                                                    periode = ÅrMånedsperiode(YearMonth.parse("2024-08"), YearMonth.parse("2024-10")),
-                                                    beløp = BigDecimal.valueOf(2000),
-                                                    valutakode = "NOK",
-                                                ),
-                                                BeløpshistorikkPeriode(
-                                                    periode = ÅrMånedsperiode(YearMonth.parse("2024-10"), null),
-                                                    beløp = BigDecimal.valueOf(2500),
-                                                    valutakode = "NOK",
-                                                ),
-                                            ),
-                                        ),
-                                    ),
-                                )
-                            } else {
-                                grunnlag
-                            }
-                        },
-                    )
-                }
-
-        val barn = api.beregnBarnebidragV2(
-            beregningsperiode = beregningsperiode,
-            grunnlagSøknadsbarnListe = requestSøknadsbarn,
-        ).single()
-
-        val grunnlagListe = barn.beregnetBarnebidragResultat.grunnlagListe
-        val perioder = barn.beregnetBarnebidragResultat.beregnetBarnebidragPeriodeListe
-        val sluttberegninger = grunnlagListe
-            .filtrerOgKonverterBasertPåEgenReferanse<SluttberegningBarnebidragV2>(Grunnlagstype.SLUTTBEREGNING_BARNEBIDRAG)
-        val sluttberegningPerReferanse = sluttberegninger.associateBy { it.referanse }
-        val delberegningPeriodeListe = grunnlagListe
-            .filtrerOgKonverterBasertPåEgenReferanse<DelberegningEndringSjekkGrensePeriode>(
-                Grunnlagstype.DELBEREGNING_ENDRING_SJEKK_GRENSE_PERIODE,
-            )
-
-        val sluttberegningReferanserFraResultat = perioder.map { resultatPeriode ->
-            resultatPeriode.grunnlagsreferanseListe.single { it in sluttberegningPerReferanse }
-        }
-
-        assertAll(
-            {
-                assertThat(perioder.map { it.periode }).containsExactly(
-                    ÅrMånedsperiode(YearMonth.parse("2024-08"), YearMonth.parse("2024-10")),
-                    ÅrMånedsperiode(YearMonth.parse("2024-10"), YearMonth.parse("2025-01")),
-                    ÅrMånedsperiode(YearMonth.parse("2025-01"), null),
-                )
-            },
-            { assertThat(sluttberegningReferanserFraResultat).doesNotHaveDuplicates() },
-            { assertThat(sluttberegninger).hasSize(perioder.size) },
-            {
-                perioder.forEach { resultatPeriode ->
-                    val sluttberegningRef = resultatPeriode.grunnlagsreferanseListe.single { it in sluttberegningPerReferanse }
-                    val sluttberegning = sluttberegningPerReferanse.getValue(sluttberegningRef)
-                    assertThat(sluttberegning.innhold.periode).isEqualTo(resultatPeriode.periode)
-                }
-            },
-            {
-                delberegningPeriodeListe.forEach { delberegning ->
-                    val sluttberegningRef = delberegning.grunnlag.grunnlagsreferanseListe.single { it in sluttberegningPerReferanse }
-                    val sluttberegning = sluttberegningPerReferanse.getValue(sluttberegningRef)
-                    assertThat(sluttberegning.innhold.periode).isEqualTo(delberegning.innhold.periode)
-                }
             },
         )
     }
