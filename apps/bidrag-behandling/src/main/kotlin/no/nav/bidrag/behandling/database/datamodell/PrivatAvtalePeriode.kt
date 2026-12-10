@@ -42,9 +42,5 @@ open class PrivatAvtalePeriode(
         beløp = beløp,
     )
 
-    fun tilDatoperiode() = Datoperiode(fom, tom?.plusDays(1))
-
-    fun tilÅrMånedsperiode() = ÅrMånedsperiode(fom, tom?.plusDays(1))
-
     override fun toString(): String = "PrivatAvtalePeriode(id=$id, privatAvtale=${privatAvtale.id}, fom=$fom, tom=$tom, beløp=$beløp)"
 }

@@ -15,7 +15,7 @@ internal class DatoperiodeTest {
 
         val sorted = listOf(nummer4, nummer3, nummer1, nummer2).sorted()
 
-        sorted.first() shouldBe nummer1
+        sorted[0] shouldBe nummer1
         sorted[1] shouldBe nummer2
         sorted[2] shouldBe nummer3
         sorted[3] shouldBe nummer4
@@ -23,7 +23,7 @@ internal class DatoperiodeTest {
 
     @Test
     fun `inneholder returnere true hvis dato er i perioden`() {
-        val periode = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 5, 1))
+        val periode = Datoperiode("2019-01-01" to "2019-05-01")
 
         val inneholder = periode inneholder LocalDate.of(2019, 1, 1)
 
@@ -32,7 +32,7 @@ internal class DatoperiodeTest {
 
     @Test
     fun `inneholder returnerer false for eksklusiv til-dato`() {
-        val periode = Datoperiode(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 2, 1))
+        val periode = Datoperiode("2024-01-01" to "2024-02-01")
 
         val inneholder = periode.inneholder(LocalDate.of(2024, 2, 1))
 
@@ -41,7 +41,7 @@ internal class DatoperiodeTest {
 
     @Test
     fun `inneholder returnere true hvis dato ikke er i perioden`() {
-        val periode = Datoperiode(LocalDate.of(2019, 1, 2), LocalDate.of(2019, 5, 1))
+        val periode = Datoperiode("2019-01-02" to "2019-05-01")
 
         val inneholder = periode inneholder LocalDate.of(2019, 1, 1)
 
@@ -50,8 +50,8 @@ internal class DatoperiodeTest {
 
     @Test
     fun `snitt returnerer lik periode for like perioder`() {
-        val periode1 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 5, 1))
-        val periode2 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 5, 1))
+        val periode1 = Datoperiode("2019-01-01" to "2019-05-01")
+        val periode2 = Datoperiode("2019-01-01" to "2019-05-01")
 
         val snitt = periode1 snitt periode2
 
@@ -60,8 +60,8 @@ internal class DatoperiodeTest {
 
     @Test
     fun `snitt returnerer null for periode uten overlapp`() {
-        val periode1 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 5, 1))
-        val periode2 = Datoperiode(LocalDate.of(2018, 1, 1), LocalDate.of(2018, 12, 1))
+        val periode1 = Datoperiode("2019-01-01" to "2019-05-01")
+        val periode2 = Datoperiode("2018-01-01" to "2018-12-01")
 
         val snitt = periode1 snitt periode2
 
@@ -70,62 +70,57 @@ internal class DatoperiodeTest {
 
     @Test
     fun `overlapper returnerer false når til er lik fom i neste periode`() {
-        val periode1 = Datoperiode(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 2, 1))
-        val periode2 = Datoperiode(LocalDate.of(2024, 2, 1), LocalDate.of(2024, 3, 1))
+        val periode1 = Datoperiode("2024-01-01" to "2024-02-01")
+        val periode2 = Datoperiode("2024-02-01" to "2024-03-01")
 
-        val overlapper = periode1.overlapper(periode2)
-        val overlapperOmvendt = periode2.overlapper(periode1)
-
-        overlapper shouldBe false
-        overlapperOmvendt shouldBe false
+        periode1 overlapper periode2 shouldBe false
+        periode2 overlapper periode1 shouldBe false
     }
 
     @Test
     fun `overlapper returnerer true når neste periode starter før til`() {
-        val periode1 = Datoperiode(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 2, 1))
-        val periode2 = Datoperiode(LocalDate.of(2024, 1, 31), LocalDate.of(2024, 3, 1))
+        val periode1 = Datoperiode("2024-01-01" to "2024-02-01")
+        val periode2 = Datoperiode("2024-01-31" to "2024-03-01")
 
-        val overlapper = periode1.overlapper(periode2)
-
-        overlapper shouldBe true
+        periode1 overlapper periode2 shouldBe true
     }
 
     @Test
     fun `snitt returnerer lik periode uansett hvilken periode som ligger til grunn`() {
-        val periode1 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 5, 1))
-        val periode2 = Datoperiode(LocalDate.of(2019, 3, 1), LocalDate.of(2019, 12, 1))
+        val periode1 = Datoperiode("2019-01-01" to "2019-05-01")
+        val periode2 = Datoperiode("2019-03-01" to "2019-12-01")
 
         val snitt1til2 = periode1 snitt periode2
         val snitt2til1 = periode2 snitt periode1
 
         snitt1til2 shouldBe snitt2til1
-        snitt1til2 shouldBe Datoperiode(LocalDate.of(2019, 3, 1), LocalDate.of(2019, 5, 1))
+        snitt1til2 shouldBe Datoperiode("2019-03-01" to "2019-05-01")
     }
 
     @Test
     fun `snitt returnerer åpen periode med tom = null hvis begge periodene har tom = null`() {
-        val periode1 = Datoperiode(LocalDate.of(2019, 1, 1), null)
-        val periode2 = Datoperiode(LocalDate.of(2019, 3, 1), null)
+        val periode1 = Datoperiode("2019-01-01" to null)
+        val periode2 = Datoperiode("2019-03-01" to null)
 
         val snitt = periode1 snitt periode2
 
-        snitt shouldBe Datoperiode(LocalDate.of(2019, 3, 1), null)
+        snitt shouldBe Datoperiode("2019-03-01" to null)
     }
 
     @Test
     fun `snitt returnerer periode med tom lik verdien fra perioden som har verdi for tom hvis den ene er null`() {
-        val periode1 = Datoperiode(LocalDate.of(2019, 1, 1), null)
-        val periode2 = Datoperiode(LocalDate.of(2019, 3, 1), LocalDate.of(2019, 12, 1))
+        val periode1 = Datoperiode("2019-01-01" to null)
+        val periode2 = Datoperiode("2019-03-01" to "2019-12-01")
 
         val snitt = periode1 snitt periode2
 
-        snitt shouldBe Datoperiode(LocalDate.of(2019, 3, 1), LocalDate.of(2019, 12, 1))
+        snitt shouldBe Datoperiode("2019-03-01" to "2019-12-01")
     }
 
     @Test
     fun `union returnerer lik periode for like perioder`() {
-        val periode1 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 5, 1))
-        val periode2 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 5, 1))
+        val periode1 = Datoperiode("2019-01-01" to "2019-05-01")
+        val periode2 = Datoperiode("2019-01-01" to "2019-05-01")
 
         val union = periode1 union periode2
 
@@ -134,30 +129,30 @@ internal class DatoperiodeTest {
 
     @Test
     fun `union returnerer riktig periode for påfølgende perioder`() {
-        val periode1 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 5, 31))
-        val periode2 = Datoperiode(LocalDate.of(2018, 1, 1), LocalDate.of(2019, 1, 1))
+        val periode1 = Datoperiode("2019-01-01" to "2019-05-31")
+        val periode2 = Datoperiode("2018-01-01" to "2019-01-01")
 
         val union = periode1 union periode2
 
-        union shouldBe Datoperiode(LocalDate.of(2018, 1, 1), LocalDate.of(2019, 5, 31))
+        union shouldBe Datoperiode("2018-01-01" to "2019-05-31")
     }
 
     @Test
     fun `union hvor en periode slutter med null retunere en åpen periode med tom = null`() {
-        val periode1 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 5, 31))
-        val periode2 = Datoperiode(LocalDate.of(2018, 1, 1), null)
+        val periode1 = Datoperiode("2019-01-01" to "2019-05-31")
+        val periode2 = Datoperiode("2018-01-01" to null)
 
         val union = periode1 union periode2
         val union2 = periode2 union periode1
 
         union shouldBe union2
-        union2 shouldBe Datoperiode(LocalDate.of(2018, 1, 1), null)
+        union2 shouldBe Datoperiode("2018-01-01" to null)
     }
 
     @Test
     fun `union kaster exception for perioder som ikke følger hverandre eller overlapper`() {
-        val periode1 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 5, 1))
-        val periode2 = Datoperiode(LocalDate.of(2018, 1, 1), LocalDate.of(2018, 11, 1))
+        val periode1 = Datoperiode("2019-01-01" to "2019-05-01")
+        val periode2 = Datoperiode("2018-01-01" to "2018-11-01")
 
         val exception = assertThrows(IllegalStateException::class.java) {
             periode1 union periode2
@@ -168,20 +163,20 @@ internal class DatoperiodeTest {
 
     @Test
     fun `union returnerer lik periode uansett hvilken periode som ligger til grunn`() {
-        val periode1 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 5, 1))
-        val periode2 = Datoperiode(LocalDate.of(2019, 3, 1), LocalDate.of(2019, 12, 1))
+        val periode1 = Datoperiode("2019-01-01" to "2019-05-01")
+        val periode2 = Datoperiode("2019-03-01" to "2019-12-01")
 
         val union1til2 = periode1 union periode2
         val union2til1 = periode2 union periode1
 
         union1til2 shouldBe union2til1
-        union1til2 shouldBe Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 12, 1))
+        union1til2 shouldBe Datoperiode("2019-01-01" to "2019-12-01")
     }
 
     @Test
     fun `inneholder returnerer true for periode som helt inneholder innsendt periode`() {
-        val periode1 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 3, 1))
-        val periode2 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 1, 1))
+        val periode1 = Datoperiode("2019-01-01" to "2019-03-01")
+        val periode2 = Datoperiode("2019-01-01" to "2019-01-01")
 
         val inneholder = periode1 inneholder periode2
 
@@ -190,8 +185,8 @@ internal class DatoperiodeTest {
 
     @Test
     fun `inneholder returnerer false for periode som stikker utenfor innsendt periode`() {
-        val periode1 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 3, 1))
-        val periode2 = Datoperiode(LocalDate.of(2019, 2, 1), LocalDate.of(2019, 4, 1))
+        val periode1 = Datoperiode("2019-01-01" to "2019-03-01")
+        val periode2 = Datoperiode("2019-02-01" to "2019-04-01")
 
         val inneholder = periode1 inneholder periode2
 
@@ -200,8 +195,8 @@ internal class DatoperiodeTest {
 
     @Test
     fun `omsluttesAv returnerer true for periode som helt omsluttes av innsendt periode`() {
-        val periode1 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 1, 1))
-        val periode2 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 3, 1))
+        val periode1 = Datoperiode("2019-01-01" to "2019-01-01")
+        val periode2 = Datoperiode("2019-01-01" to "2019-03-01")
 
         val inneholder = periode1 omsluttesAv periode2
 
@@ -210,8 +205,8 @@ internal class DatoperiodeTest {
 
     @Test
     fun `omsluttesAv returnerer false for periode som nesten omsluttes av innsendt periode`() {
-        val periode1 = Datoperiode(LocalDate.of(2019, 2, 1), LocalDate.of(2019, 4, 1))
-        val periode2 = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 3, 1))
+        val periode1 = Datoperiode("2019-02-01" to "2019-04-01")
+        val periode2 = Datoperiode("2019-01-01" to "2019-03-01")
 
         val inneholder = periode1 omsluttesAv periode2
 
@@ -220,8 +215,8 @@ internal class DatoperiodeTest {
 
     @Test
     fun `overlapperIStartenAv returnerer true hvis denne perioden overlapper i starten av perioden som sendes inn`() {
-        val periodeSomOverlapperStarten = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 2, 1))
-        val periode = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 3, 1))
+        val periodeSomOverlapperStarten = Datoperiode("2019-01-01" to "2019-02-01")
+        val periode = Datoperiode("2019-01-01" to "2019-03-01")
 
         val overlapperIStartenAv = periodeSomOverlapperStarten overlapperKunIStartenAv periode
 
@@ -230,8 +225,8 @@ internal class DatoperiodeTest {
 
     @Test
     fun `overlapperIStartenAv returnerer false hvis denne perioden er lik den som sendes inn`() {
-        val periodeSomErLik = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 3, 1))
-        val periode = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 3, 1))
+        val periodeSomErLik = Datoperiode("2019-01-01" to "2019-03-01")
+        val periode = Datoperiode("2019-01-01" to "2019-03-01")
 
         val overlapperIStartenAv = periodeSomErLik overlapperKunIStartenAv periode
 
@@ -240,8 +235,8 @@ internal class DatoperiodeTest {
 
     @Test
     fun `overlapperIStartenAv returnerer false hvis denne perioden er før den som sendes inn`() {
-        val periodeSomErFør = Datoperiode(LocalDate.of(2018, 9, 1), LocalDate.of(2018, 12, 1))
-        val periode = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 3, 1))
+        val periodeSomErFør = Datoperiode("2018-09-01" to "2018-01- 1")
+        val periode = Datoperiode("2019-01-01" to "2019-03-01")
 
         val overlapperIStartenAv = periodeSomErFør overlapperKunIStartenAv periode
 
@@ -250,8 +245,8 @@ internal class DatoperiodeTest {
 
     @Test
     fun `overlapperIStartenAv returnerer false hvis denne perioden starter etter den som sendes inn`() {
-        val periodeSomErInneI = Datoperiode(LocalDate.of(2018, 9, 2), LocalDate.of(2018, 9, 25))
-        val periode = Datoperiode(LocalDate.of(2018, 9, 1), LocalDate.of(2018, 9, 1))
+        val periodeSomErInneI = Datoperiode("2018-09-02" to "2018-09-25")
+        val periode = Datoperiode("2018-09-01" to "2018-09-01")
 
         val overlapperIStartenAv = periodeSomErInneI overlapperKunIStartenAv periode
 
@@ -260,8 +255,8 @@ internal class DatoperiodeTest {
 
     @Test
     fun `overlapperISluttenAv returnerer true hvis denne perioden overlapper i slutten av perioden som sendes inn`() {
-        val periodeSomOverlapperSlutten = Datoperiode(LocalDate.of(2019, 2, 1), LocalDate.of(2019, 4, 1))
-        val periode = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 3, 1))
+        val periodeSomOverlapperSlutten = Datoperiode("2019-02-01" to "2019-04-01")
+        val periode = Datoperiode("2019-01-01" to "2019-03-01")
 
         val overlapperISluttenAv = periodeSomOverlapperSlutten overlapperKunISluttenAv periode
 
@@ -270,8 +265,8 @@ internal class DatoperiodeTest {
 
     @Test
     fun `overlapperISluttenAv returnerer false hvis denne perioden er lik den som sendes inn`() {
-        val periodeSomErLik = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 3, 1))
-        val periode = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 3, 1))
+        val periodeSomErLik = Datoperiode("2019-01-01" to "2019-03-01")
+        val periode = Datoperiode("2019-01-01" to "2019-03-01")
 
         val overlapperISluttenAv = periodeSomErLik overlapperKunISluttenAv periode
 
@@ -280,8 +275,8 @@ internal class DatoperiodeTest {
 
     @Test
     fun `overlapperISluttenAv returnerer false hvis denne perioden er etter den som sendes inn`() {
-        val periodeSomErEtter = Datoperiode(LocalDate.of(2019, 4, 1), LocalDate.of(2019, 4, 1))
-        val periode = Datoperiode(LocalDate.of(2019, 1, 1), LocalDate.of(2019, 3, 1))
+        val periodeSomErEtter = Datoperiode("2019-04-01" to "2019-04-01")
+        val periode = Datoperiode("2019-01-01" to "2019-03-01")
 
         val overlapperISluttenAv = periodeSomErEtter overlapperKunISluttenAv periode
 
@@ -290,8 +285,8 @@ internal class DatoperiodeTest {
 
     @Test
     fun `overlapperISluttenAv returnerer false hvis denne perioden slutter før den som sendes inn`() {
-        val periodeSomErInneI = Datoperiode(LocalDate.of(2018, 9, 2), LocalDate.of(2018, 9, 29))
-        val periode = Datoperiode(LocalDate.of(2018, 9, 1), LocalDate.of(2018, 9, 1))
+        val periodeSomErInneI = Datoperiode("2018-09-02" to "2018-09-29")
+        val periode = Datoperiode("2018-09-01" to "2018-09-01")
 
         val overlapperISluttenAv = periodeSomErInneI overlapperKunISluttenAv periode
 
@@ -300,7 +295,7 @@ internal class DatoperiodeTest {
 
     @Test
     fun `lengdeIHeleMåneder feiler for perioder som ikke er hele måneder`() {
-        val periode = Datoperiode(LocalDate.of(2018, 9, 2), LocalDate.of(2020, 5, 31))
+        val periode = Datoperiode("2018-09-02" to "2020-05-31")
 
         val exception = assertThrows(IllegalArgumentException::class.java) {
             periode.lengdeIHeleMåneder()
@@ -311,7 +306,7 @@ internal class DatoperiodeTest {
 
     @Test
     fun `lengdeIHeleMåneder returnerer korrekt antall måneder for lange perioder`() {
-        val periode = Datoperiode(LocalDate.of(2015, 9, 1), LocalDate.of(2028, 4, 1))
+        val periode = Datoperiode("2015-09-01" to "2028-04-01")
 
         val lengdeIHeleMåneder = periode.lengdeIHeleMåneder()
 
@@ -320,7 +315,7 @@ internal class DatoperiodeTest {
 
     @Test
     fun `lengdeIHeleMåneder returnerer korrekt antall måneder for korte perioder`() {
-        val periode = Datoperiode(LocalDate.of(2015, 9, 1), LocalDate.of(2016, 1, 1))
+        val periode = Datoperiode("2015-09-01" to "2016-01-01")
 
         val lengdeIHeleMåneder = periode.lengdeIHeleMåneder()
 

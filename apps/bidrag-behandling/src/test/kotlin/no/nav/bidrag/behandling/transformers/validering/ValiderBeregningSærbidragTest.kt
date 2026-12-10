@@ -28,6 +28,8 @@ import no.nav.bidrag.domene.enums.særbidrag.Særbidragskategori
 import no.nav.bidrag.domene.enums.særbidrag.Utgiftstype
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.tid.Datoperiode
+import no.nav.bidrag.domene.tid.rangeTo
+import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -178,11 +180,8 @@ class ValiderBeregningSærbidragTest {
         behandling.husstandsmedlem =
             mutableSetOf(
                 opprettHusstandsmedlem(
-                    listOf(
-                        Datoperiode(
-                            virkningstidspunkt,
-                            null,
-                        ) to Bostatuskode.BOR_MED_ANDRE_VOKSNE,
+                    perioder = listOf(
+                        ÅrMånedsperiode(virkningstidspunkt to null) to Bostatuskode.BOR_MED_ANDRE_VOKSNE,
                     ),
                     rolle = testdataBP.tilRolle(behandling),
                 ),
@@ -213,14 +212,11 @@ class ValiderBeregningSærbidragTest {
         behandling.husstandsmedlem =
             mutableSetOf(
                 opprettHusstandsmedlem(
-                    listOf(
-                        Datoperiode(
-                            virkningstidspunkt,
-                            null,
-                        ) to Bostatuskode.MED_FORELDER,
+                    perioder = listOf(
+                        ÅrMånedsperiode(virkningstidspunkt to null) to Bostatuskode.MED_FORELDER,
                     ),
                     barnIdent,
-                    fødselsdato = LocalDate.parse("2023-01-01"),
+                    fødselsdato = LocalDate.parse("2023-01-01")
                 ),
             )
         val resultat = assertThrows<HttpClientErrorException> { behandling.validerForBeregningSærbidrag() }
@@ -249,17 +245,14 @@ class ValiderBeregningSærbidragTest {
         behandling.husstandsmedlem =
             mutableSetOf(
                 opprettHusstandsmedlem(
-                    listOf(
-                        Datoperiode(
-                            virkningstidspunkt,
-                            null,
-                        ) to Bostatuskode.MED_FORELDER,
+                    perioder = listOf(
+                        ÅrMånedsperiode(virkningstidspunkt to null) to Bostatuskode.MED_FORELDER,
                     ),
                     barnIdent,
-                    fødselsdato = LocalDate.parse("2023-01-01"),
+                    fødselsdato = LocalDate.parse("2023-01-01")
                 ),
                 opprettHusstandsmedlem(
-                    listOf(),
+                    perioder = listOf(),
                     rolle = testdataBP.tilRolle(behandling),
                 ),
             )
@@ -289,25 +282,22 @@ class ValiderBeregningSærbidragTest {
         behandling.inntekter =
             mutableSetOf(
                 opprettInntekt(
-                    virkningstidspunkt,
-                    null,
+                    virkningstidspunkt..null,
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
-                    type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
+                    type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT
                 ),
                 opprettInntekt(
-                    virkningstidspunkt,
-                    null,
+                    virkningstidspunkt..null,
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
-                    type = Inntektsrapportering.KAPITALINNTEKT,
+                    type = Inntektsrapportering.KAPITALINNTEKT
                 ),
                 opprettInntekt(
-                    virkningstidspunkt,
-                    null,
+                    virkningstidspunkt..null,
                     rolle = opprettRolle(bpIdent, Rolletype.BIDRAGSPLIKTIG, behandling = behandling),
                     taMed = false,
-                    type = Inntektsrapportering.AINNTEKT,
+                    type = Inntektsrapportering.AINNTEKT
                 ),
             )
         val resultat = assertThrows<HttpClientErrorException> { behandling.validerForBeregningSærbidrag() }
@@ -347,15 +337,13 @@ class ValiderBeregningSærbidragTest {
         behandling.inntekter =
             mutableSetOf(
                 opprettInntekt(
-                    virkningstidspunkt,
-                    null,
+                    virkningstidspunkt..null,
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = false,
                     type = Inntektsrapportering.AINNTEKT,
                 ),
                 opprettInntekt(
-                    virkningstidspunkt,
-                    null,
+                    virkningstidspunkt..null,
                     rolle = opprettRolle(bpIdent, Rolletype.BIDRAGSPLIKTIG, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.AINNTEKT,
@@ -470,31 +458,22 @@ private fun opprettGyldigBehandling(): Behandling {
     behandling.husstandsmedlem =
         mutableSetOf(
             opprettHusstandsmedlem(
-                listOf(
-                    Datoperiode(
-                        virkningstidspunkt,
-                        null,
-                    ) to Bostatuskode.MED_FORELDER,
+                perioder = listOf(
+                    ÅrMånedsperiode(virkningstidspunkt to null) to Bostatuskode.MED_FORELDER,
                 ),
                 barnIdent,
-                fødselsdato = LocalDate.parse("2023-01-01"),
+                fødselsdato = LocalDate.parse("2023-01-01")
             ),
             opprettHusstandsmedlem(
-                listOf(
-                    Datoperiode(
-                        virkningstidspunkt,
-                        null,
-                    ) to Bostatuskode.IKKE_MED_FORELDER,
+                perioder = listOf(
+                    ÅrMånedsperiode(virkningstidspunkt to null) to Bostatuskode.IKKE_MED_FORELDER,
                 ),
                 husstandsmedlem1Ident,
-                fødselsdato = LocalDate.now().minusYears(19),
+                fødselsdato = LocalDate.now().minusYears(19)
             ),
             opprettHusstandsmedlem(
-                listOf(
-                    Datoperiode(
-                        virkningstidspunkt,
-                        null,
-                    ) to Bostatuskode.BOR_MED_ANDRE_VOKSNE,
+                perioder = listOf(
+                    ÅrMånedsperiode(virkningstidspunkt to null) to Bostatuskode.BOR_MED_ANDRE_VOKSNE,
                 ),
                 rolle = testdataBP.tilRolle(behandling),
             ),
@@ -502,29 +481,25 @@ private fun opprettGyldigBehandling(): Behandling {
     behandling.inntekter =
         mutableSetOf(
             opprettInntekt(
-                virkningstidspunkt,
-                null,
+                virkningstidspunkt..null,
                 rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                 taMed = true,
                 type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
             ),
             opprettInntekt(
-                virkningstidspunkt,
-                null,
+                virkningstidspunkt..null,
                 rolle = opprettRolle(bpIdent, Rolletype.BIDRAGSPLIKTIG, behandling = behandling),
                 taMed = true,
                 type = Inntektsrapportering.KAPITALINNTEKT,
             ),
             opprettInntekt(
-                virkningstidspunkt,
-                null,
+                virkningstidspunkt..null,
                 rolle = opprettRolle(bpIdent, Rolletype.BIDRAGSPLIKTIG, behandling = behandling),
                 taMed = true,
                 type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
             ),
             opprettInntekt(
-                virkningstidspunkt,
-                null,
+                virkningstidspunkt..null,
                 rolle = opprettRolle(bpIdent, Rolletype.BIDRAGSPLIKTIG, behandling = behandling),
                 gjelderBarn = opprettRolle(barnIdent, Rolletype.BARN, behandling = behandling),
                 taMed = true,

@@ -41,6 +41,7 @@ import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
 import no.nav.bidrag.domene.enums.inntekt.Inntektstype
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.tid.Datoperiode
+import no.nav.bidrag.domene.tid.rangeTo
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.grunnlag.response.AinntektGrunnlagDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.BarnetilleggGrunnlagDto
@@ -1038,11 +1039,8 @@ class InntektServiceTest : TestContainerRunner() {
                     OppdaterePeriodeInntekt(
                         id = lagretInntekt.id!!,
                         taMedIBeregning = true,
-                        angittPeriode =
-                        Datoperiode(
-                            lagretInntekt.datoFom!!.minusYears(2),
-                            lagretInntekt.datoTom?.plusMonths(1),
-                        ),
+                        angittPeriode = lagretInntekt.datoFom!!.minusYears(2)..lagretInntekt.datoTom?.plusMonths(1),
+
                     ),
                 )
 
@@ -1409,11 +1407,7 @@ class InntektServiceTest : TestContainerRunner() {
                     OppdaterePeriodeInntekt(
                         id = lagretInntekt.id!!,
                         taMedIBeregning = false,
-                        angittPeriode =
-                        Datoperiode(
-                            lagretInntekt.datoFom!!.minusYears(2),
-                            lagretInntekt.datoTom?.plusMonths(1),
-                        ),
+                        angittPeriode = lagretInntekt.datoFom!!.minusYears(2)..lagretInntekt.datoTom?.plusMonths(1),
                     ),
                 )
 

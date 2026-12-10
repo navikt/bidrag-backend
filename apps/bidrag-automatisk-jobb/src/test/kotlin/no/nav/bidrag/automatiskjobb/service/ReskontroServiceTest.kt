@@ -5,6 +5,8 @@ import io.mockk.mockk
 import no.nav.bidrag.automatiskjobb.consumer.BidragReskontroConsumer
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.domene.tid.Datoperiode
+import no.nav.bidrag.domene.tid.rangeTo
+import no.nav.bidrag.domene.tid.rangeUntil
 import no.nav.bidrag.transport.reskontro.response.transaksjoner.TransaksjonDto
 import no.nav.bidrag.transport.reskontro.response.transaksjoner.TransaksjonerDto
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -28,7 +30,7 @@ class ReskontroServiceTest {
         every { bidragReskontroConsumer.hentTransaksjonerForBidragssak(any()) } returns
             TransaksjonerDto(
                 listOf(
-                    opprettTransaksjon(Datoperiode(LocalDate.of(2023, 1, 1), null), BigDecimal.valueOf(100), "A4"),
+                    opprettTransaksjon(LocalDate.of(2023, 1, 1)..null, BigDecimal.valueOf(100), "A4"),
                 ),
             )
 
@@ -63,7 +65,7 @@ class ReskontroServiceTest {
         every { bidragReskontroConsumer.hentTransaksjonerForBidragssak(any()) } returns
             TransaksjonerDto(
                 listOf(
-                    opprettTransaksjon(Datoperiode(LocalDate.of(2023, 1, 1), null), BigDecimal.valueOf(100), "B1"),
+                    opprettTransaksjon(LocalDate.of(2023, 1, 1)..null, BigDecimal.valueOf(100), "B1"),
                 ),
             )
 
@@ -76,8 +78,8 @@ class ReskontroServiceTest {
         every { bidragReskontroConsumer.hentTransaksjonerForBidragssak(any()) } returns
             TransaksjonerDto(
                 listOf(
-                    opprettTransaksjon(Datoperiode(LocalDate.of(2023, 1, 1), null), null, "A4"),
-                    opprettTransaksjon(Datoperiode(LocalDate.of(2023, 1, 1), null), BigDecimal.ZERO, "A4"),
+                    opprettTransaksjon(LocalDate.of(2023, 1, 1)..null, null, "A4"),
+                    opprettTransaksjon(LocalDate.of(2023, 1, 1)..null, BigDecimal.ZERO, "A4"),
                 ),
             )
 
@@ -111,7 +113,7 @@ class ReskontroServiceTest {
         every { bidragReskontroConsumer.hentTransaksjonerForBidragssak(any()) } returns
             TransaksjonerDto(
                 listOf(
-                    opprettTransaksjon(Datoperiode(LocalDate.of(2023, 3, 1), null), BigDecimal.valueOf(100), "A4"),
+                    opprettTransaksjon(LocalDate.of(2023, 3, 1)..null, BigDecimal.valueOf(100), "A4"),
                 ),
             )
 
@@ -128,7 +130,7 @@ class ReskontroServiceTest {
         every { bidragReskontroConsumer.hentTransaksjonerForBidragssak(any()) } returns
             TransaksjonerDto(
                 listOf(
-                    opprettTransaksjon(Datoperiode(LocalDate.of(2023, 3, 1), null), BigDecimal.valueOf(100), "A4"),
+                    opprettTransaksjon(LocalDate.of(2023, 3, 1)..null, BigDecimal.valueOf(100), "A4"),
                 ),
             )
 

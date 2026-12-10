@@ -76,7 +76,7 @@ class JsonMappingTest {
                 beregnetAndelFaktor = 0.85.toBigDecimal(),
                 barnEndeligInntekt = BigDecimal.ZERO,
                 barnetErSelvforsørget = false,
-                periode = ÅrMånedsperiode(LocalDate.parse("2024-08-01"), LocalDate.parse("2024-08-31")),
+                periode = ÅrMånedsperiode("2024-08" to "2024-09-01"),
             )
         delberegningObjekt.andelProsent shouldBe 83.33.toBigDecimal()
         val delberegningJson: String = commonObjectmapper.writerWithDefaultPrettyPrinter().writeValueAsString(delberegningObjekt)
@@ -304,10 +304,7 @@ class JsonMappingTest {
                     relatertPerson = "REF1",
                     perioder =
                     listOf(
-                        Datoperiode(
-                            LocalDate.parse("2023-01-01"),
-                            null,
-                        ),
+                        Datoperiode("2023-01-01" to null),
                     ),
                 ),
                 InnhentetHusstandsmedlem.HusstandsmedlemPDL(
@@ -317,10 +314,7 @@ class JsonMappingTest {
                     relatertPerson = "REF2",
                     perioder =
                     listOf(
-                        Datoperiode(
-                            LocalDate.parse("2023-01-01"),
-                            null,
-                        ),
+                        Datoperiode("2023-01-01" to null),
                     ),
                 ),
             )

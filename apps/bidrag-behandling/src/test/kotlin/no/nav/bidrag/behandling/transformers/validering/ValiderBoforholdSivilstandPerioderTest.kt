@@ -10,7 +10,8 @@ import no.nav.bidrag.behandling.utils.stubPersonConsumer
 import no.nav.bidrag.commons.service.AppContext
 import no.nav.bidrag.domene.enums.person.Bostatuskode
 import no.nav.bidrag.domene.enums.person.Sivilstandskode
-import no.nav.bidrag.domene.tid.Datoperiode
+import no.nav.bidrag.domene.tid.rangeTo
+import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
@@ -36,55 +37,34 @@ class ValiderBoforholdSivilstandPerioderTest {
             val boforholdListe =
                 mutableSetOf(
                     opprettHusstandsmedlem(
-                        listOf(
-                            Datoperiode(
-                                YearMonth.parse("2022-01").atDay(1),
-                                YearMonth.parse("2022-01").atEndOfMonth(),
-                            ) to Bostatuskode.IKKE_MED_FORELDER,
-                            Datoperiode(
-                                YearMonth.parse("2022-02").atDay(1),
-                                YearMonth.parse("2022-04").atEndOfMonth(),
-                            ) to Bostatuskode.MED_FORELDER,
-                            Datoperiode(
-                                YearMonth.parse("2022-05").atDay(1),
-                                null,
-                            ) to Bostatuskode.IKKE_MED_FORELDER,
+                        perioder = listOf(
+                            ÅrMånedsperiode("2022-01" to "2022-02") to Bostatuskode.IKKE_MED_FORELDER,
+                            ÅrMånedsperiode("2022-02" to "2022-05") to Bostatuskode.MED_FORELDER,
+                            ÅrMånedsperiode("2022-05" to null) to Bostatuskode.IKKE_MED_FORELDER,
                         ),
-                        "barn1",
-                        fødselsdato = LocalDate.parse("2020-01-01"),
+                        ident = "barn1",
+                        fødselsdato = LocalDate.parse("2020-01-01")
                     ),
                     opprettHusstandsmedlem(
-                        listOf(
-                            Datoperiode(
-                                YearMonth.parse("2022-01").atDay(1),
-                                YearMonth.parse("2022-01").atEndOfMonth(),
-                            ) to Bostatuskode.IKKE_MED_FORELDER,
-                            Datoperiode(
-                                YearMonth.parse("2022-02").atDay(1),
-                                YearMonth.parse("2022-04").atEndOfMonth(),
-                            ) to Bostatuskode.MED_FORELDER,
-                            Datoperiode(
-                                YearMonth.parse("2022-05").atDay(1),
-                                YearMonth.parse("2023-01").atEndOfMonth(),
-                            ) to Bostatuskode.IKKE_MED_FORELDER,
+                        perioder = listOf(
+                            ÅrMånedsperiode("2022-01" to "2022-02") to Bostatuskode.IKKE_MED_FORELDER,
+                            ÅrMånedsperiode("2022-02" to "2022-05") to Bostatuskode.MED_FORELDER,
+                            ÅrMånedsperiode("2022-05" to "2023-02") to Bostatuskode.IKKE_MED_FORELDER,
                         ),
-                        "barn2",
-                        fødselsdato = LocalDate.parse("2020-01-01"),
+                        ident = "barn2",
+                        fødselsdato = LocalDate.parse("2020-01-01")
                     ),
                     opprettHusstandsmedlem(
-                        listOf(),
-                        "barn3",
-                        fødselsdato = LocalDate.parse("2020-01-02"),
+                        perioder = listOf(),
+                        ident = "barn3",
+                        fødselsdato = LocalDate.parse("2020-01-02")
                     ),
                     opprettHusstandsmedlem(
-                        listOf(
-                            Datoperiode(
-                                YearMonth.parse("2022-02").atDay(1),
-                                null,
-                            ) to Bostatuskode.IKKE_MED_FORELDER,
+                        perioder = listOf(
+                            ÅrMånedsperiode("2022-02" to null) to Bostatuskode.IKKE_MED_FORELDER,
                         ),
-                        "barn4",
-                        fødselsdato = LocalDate.parse("2020-01-03"),
+                        ident = "barn4",
+                        fødselsdato = LocalDate.parse("2020-01-03")
                     ),
                 )
 
@@ -142,15 +122,12 @@ class ValiderBoforholdSivilstandPerioderTest {
             val boforholdListe =
                 mutableSetOf(
                     opprettHusstandsmedlem(
-                        listOf(
-                            Datoperiode(
-                                YearMonth.parse("2023-01").atDay(1),
-                                YearMonth.parse("2023-02").atEndOfMonth(),
-                            ) to Bostatuskode.IKKE_MED_FORELDER,
-                            Datoperiode(YearMonth.parse("2023-02").atDay(1), null) to Bostatuskode.MED_FORELDER,
+                        perioder = listOf(
+                            ÅrMånedsperiode("2023-01" to "2023-03") to Bostatuskode.IKKE_MED_FORELDER,
+                            ÅrMånedsperiode("2023-02" to null) to Bostatuskode.MED_FORELDER,
                         ),
-                        "barn1",
-                        fødselsdato = LocalDate.parse("2023-01-01"),
+                        ident = "barn1",
+                        fødselsdato = LocalDate.parse("2023-01-01")
                     ),
                 )
 
@@ -174,15 +151,15 @@ class ValiderBoforholdSivilstandPerioderTest {
             val boforholdListe =
                 mutableSetOf(
                     opprettHusstandsmedlem(
-                        listOf(
-                            Datoperiode(
-                                YearMonth.now().plusMonths(1).atDay(1),
-                                YearMonth.now().plusMonths(2).atEndOfMonth(),
+                        perioder = listOf(
+                            ÅrMånedsperiode(
+                                YearMonth.now().plusMonths(1),
+                                YearMonth.now().plusMonths(3),
                             ) to Bostatuskode.IKKE_MED_FORELDER,
-                            Datoperiode(YearMonth.parse("2022-01").atDay(1), null) to Bostatuskode.MED_FORELDER,
+                            ÅrMånedsperiode("2022-01" to null) to Bostatuskode.MED_FORELDER,
                         ),
-                        "barn1",
-                        fødselsdato = LocalDate.parse("2021-01-01"),
+                        ident = "barn1",
+                        fødselsdato = LocalDate.parse("2021-01-01")
                     ),
                 )
 
@@ -206,22 +183,13 @@ class ValiderBoforholdSivilstandPerioderTest {
             val boforholdListe =
                 mutableSetOf(
                     opprettHusstandsmedlem(
-                        listOf(
-                            Datoperiode(
-                                YearMonth.parse("2022-01").atDay(1),
-                                YearMonth.parse("2022-04").atEndOfMonth(),
-                            ) to Bostatuskode.MED_FORELDER,
-                            Datoperiode(
-                                YearMonth.parse("2022-02").atDay(1),
-                                YearMonth.parse("2022-09").atEndOfMonth(),
-                            ) to Bostatuskode.IKKE_MED_FORELDER,
-                            Datoperiode(
-                                YearMonth.parse("2022-03").atDay(1),
-                                null,
-                            ) to Bostatuskode.IKKE_MED_FORELDER,
+                        perioder = listOf(
+                            ÅrMånedsperiode("2022-01" to "2022-05") to Bostatuskode.MED_FORELDER,
+                            ÅrMånedsperiode("2022-02" to "2022-10") to Bostatuskode.IKKE_MED_FORELDER,
+                            ÅrMånedsperiode("2022-03" to null) to Bostatuskode.IKKE_MED_FORELDER,
                         ),
-                        "barn1",
-                        fødselsdato = LocalDate.parse("2020-01-01"),
+                        ident = "barn1",
+                        fødselsdato = LocalDate.parse("2020-01-01")
                     ),
                 )
 
@@ -266,22 +234,13 @@ class ValiderBoforholdSivilstandPerioderTest {
             val boforholdListe =
                 mutableSetOf(
                     opprettHusstandsmedlem(
-                        listOf(
-                            Datoperiode(
-                                YearMonth.parse("2022-01").atDay(1),
-                                YearMonth.parse("2022-04").atEndOfMonth(),
-                            ) to Bostatuskode.MED_FORELDER,
-                            Datoperiode(
-                                YearMonth.parse("2022-02").atDay(1),
-                                YearMonth.parse("2022-09").atEndOfMonth(),
-                            ) to Bostatuskode.IKKE_MED_FORELDER,
-                            Datoperiode(
-                                YearMonth.parse("2022-03").atDay(1),
-                                null,
-                            ) to Bostatuskode.IKKE_MED_FORELDER,
+                        perioder = listOf(
+                            ÅrMånedsperiode("2022-01" to "2022-05") to Bostatuskode.MED_FORELDER,
+                            ÅrMånedsperiode("2022-02" to "2022-10") to Bostatuskode.IKKE_MED_FORELDER,
+                            ÅrMånedsperiode("2022-03" to null) to Bostatuskode.IKKE_MED_FORELDER,
                         ),
-                        "barn1",
-                        fødselsdato = LocalDate.parse("2020-01-01"),
+                        ident = "barn1",
+                        fødselsdato = LocalDate.parse("2020-01-01")
                     ),
                 )
 
@@ -326,22 +285,13 @@ class ValiderBoforholdSivilstandPerioderTest {
             val boforholdListe =
                 mutableSetOf(
                     opprettHusstandsmedlem(
-                        listOf(
-                            Datoperiode(
-                                YearMonth.parse("2023-01").atDay(1),
-                                YearMonth.parse("2023-04").atEndOfMonth(),
-                            ) to Bostatuskode.MED_FORELDER,
-                            Datoperiode(
-                                YearMonth.parse("2022-01").atDay(1),
-                                YearMonth.parse("2022-09").atEndOfMonth(),
-                            ) to Bostatuskode.IKKE_MED_FORELDER,
-                            Datoperiode(
-                                YearMonth.parse("2022-09").atDay(1),
-                                null,
-                            ) to Bostatuskode.IKKE_MED_FORELDER,
+                        perioder = listOf(
+                            ÅrMånedsperiode("2023-01" to "2023-05") to Bostatuskode.MED_FORELDER,
+                            ÅrMånedsperiode("2022-01" to "2022-10") to Bostatuskode.IKKE_MED_FORELDER,
+                            ÅrMånedsperiode("2022-09" to null) to Bostatuskode.IKKE_MED_FORELDER,
                         ),
-                        "barn1",
-                        fødselsdato = LocalDate.parse("2020-01-01"),
+                        ident = "barn1",
+                        fødselsdato = LocalDate.parse("2020-01-01")
                     ),
                 )
 
@@ -382,22 +332,10 @@ class ValiderBoforholdSivilstandPerioderTest {
             val sivilstandListe =
                 opprettSivilstand(
                     listOf(
-                        Datoperiode(
-                            YearMonth.parse("2022-01").atDay(1),
-                            YearMonth.parse("2022-01").atEndOfMonth(),
-                        ) to Sivilstandskode.GIFT_SAMBOER,
-                        Datoperiode(
-                            YearMonth.parse("2022-02").atDay(1),
-                            YearMonth.parse("2022-05").atEndOfMonth(),
-                        ) to Sivilstandskode.ENSLIG,
-                        Datoperiode(
-                            YearMonth.parse("2022-06").atDay(1),
-                            YearMonth.parse("2024-01").atEndOfMonth(),
-                        ) to Sivilstandskode.GIFT_SAMBOER,
-                        Datoperiode(
-                            YearMonth.parse("2024-02").atDay(1),
-                            null,
-                        ) to Sivilstandskode.ENSLIG,
+                        ÅrMånedsperiode("2022-01" to "2022-02") to Sivilstandskode.GIFT_SAMBOER,
+                        ÅrMånedsperiode("2022-02" to "2022-06") to Sivilstandskode.ENSLIG,
+                        ÅrMånedsperiode("2022-06" to "2024-02") to Sivilstandskode.GIFT_SAMBOER,
+                        ÅrMånedsperiode("2024-02" to null) to Sivilstandskode.ENSLIG,
                     ),
                 )
 
@@ -419,14 +357,8 @@ class ValiderBoforholdSivilstandPerioderTest {
             val sivilstandListe =
                 opprettSivilstand(
                     listOf(
-                        Datoperiode(
-                            LocalDate.parse("2022-01-01"),
-                            fellesDato,
-                        ) to Sivilstandskode.GIFT_SAMBOER,
-                        Datoperiode(
-                            fellesDato,
-                            null,
-                        ) to Sivilstandskode.ENSLIG,
+                        ÅrMånedsperiode("2022-01" to "2022-02") to Sivilstandskode.GIFT_SAMBOER,
+                        ÅrMånedsperiode("2022-02" to null) to Sivilstandskode.ENSLIG,
                     ),
                 )
 
@@ -440,22 +372,10 @@ class ValiderBoforholdSivilstandPerioderTest {
             val sivilstandListe =
                 opprettSivilstand(
                     listOf(
-                        Datoperiode(
-                            YearMonth.parse("2022-01").atDay(1),
-                            YearMonth.parse("2022-01").atEndOfMonth(),
-                        ) to Sivilstandskode.GIFT_SAMBOER,
-                        Datoperiode(
-                            YearMonth.parse("2022-02").atDay(1),
-                            YearMonth.parse("2022-05").atEndOfMonth(),
-                        ) to Sivilstandskode.ENSLIG,
-                        Datoperiode(
-                            YearMonth.parse("2022-06").atDay(1),
-                            YearMonth.parse("2024-01").atEndOfMonth(),
-                        ) to Sivilstandskode.GIFT_SAMBOER,
-                        Datoperiode(
-                            YearMonth.parse("2024-02").atDay(1),
-                            YearMonth.parse("2024-03").atEndOfMonth(),
-                        ) to Sivilstandskode.ENSLIG,
+                        ÅrMånedsperiode("2022-01" to "2022-02") to Sivilstandskode.GIFT_SAMBOER,
+                        ÅrMånedsperiode("2022-02" to "2022-06") to Sivilstandskode.ENSLIG,
+                        ÅrMånedsperiode("2022-06" to "2024-02") to Sivilstandskode.GIFT_SAMBOER,
+                        ÅrMånedsperiode("2024-02" to "2024-03") to Sivilstandskode.ENSLIG,
                     ),
                 )
 
@@ -477,7 +397,7 @@ class ValiderBoforholdSivilstandPerioderTest {
         fun `skal validere sivilstand hvis fremtidig periode`() {
             val sivilstandListe =
                 opprettSivilstand(
-                    listOf(Datoperiode(YearMonth.now().plusMonths(1).atDay(1), null) to Sivilstandskode.GIFT_SAMBOER),
+                    listOf((YearMonth.now().plusMonths(1)..null) to Sivilstandskode.GIFT_SAMBOER),
                 )
 
             val result = sivilstandListe.validereSivilstand(LocalDate.parse("2022-01-01"))
@@ -514,10 +434,7 @@ class ValiderBoforholdSivilstandPerioderTest {
             val sivilstandListe =
                 opprettSivilstand(
                     listOf(
-                        Datoperiode(
-                            YearMonth.parse("2022-01").atDay(1),
-                            null,
-                        ) to Sivilstandskode.UKJENT,
+                        ÅrMånedsperiode("2022-01" to null) to Sivilstandskode.UKJENT,
                     ),
                 )
 
@@ -539,22 +456,10 @@ class ValiderBoforholdSivilstandPerioderTest {
             val sivilstandListe =
                 opprettSivilstand(
                     listOf(
-                        Datoperiode(
-                            YearMonth.parse("2024-01").atDay(1),
-                            null,
-                        ) to Sivilstandskode.ENSLIG,
-                        Datoperiode(
-                            YearMonth.parse("2022-01").atDay(1),
-                            YearMonth.parse("2022-04").atEndOfMonth(),
-                        ) to Sivilstandskode.GIFT_SAMBOER,
-                        Datoperiode(
-                            YearMonth.parse("2022-02").atDay(1),
-                            YearMonth.parse("2022-05").atEndOfMonth(),
-                        ) to Sivilstandskode.ENSLIG,
-                        Datoperiode(
-                            YearMonth.parse("2022-05").atDay(1),
-                            YearMonth.parse("2024-01").atEndOfMonth(),
-                        ) to Sivilstandskode.GIFT_SAMBOER,
+                        ÅrMånedsperiode("2024-01" to null) to Sivilstandskode.ENSLIG,
+                        ÅrMånedsperiode("2022-01" to "2022-05") to Sivilstandskode.GIFT_SAMBOER,
+                        ÅrMånedsperiode("2022-02" to "2022-06") to Sivilstandskode.ENSLIG,
+                        ÅrMånedsperiode("2022-05" to "2024-02") to Sivilstandskode.GIFT_SAMBOER,
                     ),
                 )
 
