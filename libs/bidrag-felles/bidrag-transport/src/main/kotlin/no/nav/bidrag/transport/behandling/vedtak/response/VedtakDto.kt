@@ -12,6 +12,7 @@ import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.organisasjon.Enhetsnummer
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.domene.tid.ÅrMånedsperiodisert
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.Grunnlagsreferanse
 import java.math.BigDecimal
@@ -108,7 +109,7 @@ data class StønadsendringDto(
 @Schema
 data class VedtakPeriodeDto(
     @Schema(description = "Periode med fra-og-med-dato og til-dato med format ÅÅÅÅ-MM")
-    val periode: ÅrMånedsperiode,
+    override val periode: ÅrMånedsperiode,
     //    @Min(0)
     @Schema(description = "Beregnet stønadsbeløp")
     val beløp: BigDecimal?,
@@ -120,7 +121,7 @@ data class VedtakPeriodeDto(
     val delytelseId: String?,
     @Schema(description = "Liste over alle grunnlag som inngår i perioden")
     val grunnlagReferanseListe: List<Grunnlagsreferanse>,
-)
+) : ÅrMånedsperiodisert
 
 @Schema
 data class EngangsbeløpDto(

@@ -163,9 +163,8 @@ class BBMService(
                 val periode = periodeliste.find { it.fom.equals(periodeBidrag.datoFom?.toYearMonth()) }
                 val samværsklasse =
                     samværsklasseListe
-                        .firstOrNull { samvær ->
-                            ÅrMånedsperiode(samvær.datoFom!!, samvær.datoTom).overlapper(periode!!)
-                        }?.samværskode
+                        .firstOrNull { it.årmånedsperiode overlapper periode!! }
+                        ?.samværskode
                         ?.let { Samværsklasse.fromBisysKode(it) }
 
                 bidragBeregningListe.add(

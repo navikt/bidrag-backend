@@ -239,7 +239,8 @@ class BeløpshistorikkService(val persistenceService: PersistenceService, privat
 
         stønadListe.forEach { stønad ->
             val periode = persistenceService.hentPerioderForStønad(stønad.stønadsid!!)
-                .filter { it.fom.isBefore(request.dato.plusDays(1)) && (it.til == null || it.til!!.isAfter(request.dato)) }.maxByOrNull { it.fom }
+                .filter { it inneholder request.dato  }
+                .maxByOrNull { it.periodeFra }
             // periode er tom hvis det ikke finnes en periode for stønaden som er aktiv på angitt dato
             if (periode != null) {
                 løpendeBidragssakListe.add(
@@ -297,7 +298,7 @@ class BeløpshistorikkService(val persistenceService: PersistenceService, privat
                 nesteIndeksreguleringsår = stønad.nesteIndeksreguleringsår,
                 periodeBeløpListe = periodeListe.map { periode ->
                     PeriodeBeløp(
-                        periode = ÅrMånedsperiode(fom = periode.fom, til = periode.til),
+                        periode = periode.årmånedsperiode,
                         beløp = periode.beløp,
                         valutakode = periode.valutakode,
                     )
@@ -318,10 +319,10 @@ class BeløpshistorikkService(val persistenceService: PersistenceService, privat
             val bidragPeriodeListe = mutableListOf<BidragPeriode>()
             val periodeListe = persistenceService.hentPerioderForStønad(stønad.stønadsid!!)
             periodeListe.forEach { periode ->
-                if (request.periode.overlapper(ÅrMånedsperiode(periode.fom, periode.til))) {
+                if (periode.årmånedsperiode overlapper request.periode) {
                     bidragPeriodeListe.add(
                         BidragPeriode(
-                            periode = ÅrMånedsperiode(fom = periode.fom, til = periode.til),
+                            periode = periode.årmånedsperiode,
                             løpendeBeløp = periode.beløp ?: BigDecimal.ZERO,
                             valutakode = periode.valutakode ?: "NOK",
                         ),

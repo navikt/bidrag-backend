@@ -11,8 +11,7 @@ import jakarta.persistence.JoinColumn
 import jakarta.persistence.ManyToOne
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
-import no.nav.bidrag.domene.tid.Datoperiode
-import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.domene.tid.FomTomDatoperiodisertInklusiv
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -24,14 +23,14 @@ open class PrivatAvtalePeriode(
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "privat_avtale_id", nullable = false)
     open var privatAvtale: PrivatAvtale,
-    open var fom: LocalDate,
-    open var tom: LocalDate?,
+    open override var fom: LocalDate,
+    open override var tom: LocalDate?,
     open var beløp: BigDecimal,
     @Enumerated(EnumType.STRING)
     open var valutakode: Valutakode? = null,
     @Enumerated(EnumType.STRING)
     open var samværsklasse: Samværsklasse? = null,
-) {
+) : FomTomDatoperiodisertInklusiv {
     fun copy(
         fom: LocalDate,
         tom: LocalDate?,
@@ -42,10 +41,6 @@ open class PrivatAvtalePeriode(
         tom = tom,
         beløp = beløp,
     )
-
-    fun tilDatoperiode() = Datoperiode(fom, tom)
-
-    fun tilÅrMånedsperiode() = ÅrMånedsperiode(fom, tom?.plusDays(1))
 
     override fun toString(): String = "PrivatAvtalePeriode(id=$id, privatAvtale=${privatAvtale.id}, fom=$fom, tom=$tom, beløp=$beløp)"
 }

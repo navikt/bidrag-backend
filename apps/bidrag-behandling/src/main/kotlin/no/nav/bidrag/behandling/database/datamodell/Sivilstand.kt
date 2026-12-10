@@ -11,6 +11,7 @@ import jakarta.persistence.JoinColumn
 import jakarta.persistence.ManyToOne
 import no.nav.bidrag.domene.enums.diverse.Kilde
 import no.nav.bidrag.domene.enums.person.Sivilstandskode
+import no.nav.bidrag.domene.tid.FomTomDatoperiodisertInklusiv
 import java.time.LocalDate
 
 @Entity(name = "sivilstand")
@@ -27,4 +28,8 @@ open class Sivilstand(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     open var id: Long? = null,
-)
+) : FomTomDatoperiodisertInklusiv {
+
+    override val fom get() = datoFom
+    override val tom get() = datoTom
+}

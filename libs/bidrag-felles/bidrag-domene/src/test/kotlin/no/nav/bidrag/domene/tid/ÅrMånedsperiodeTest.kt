@@ -6,8 +6,8 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.fasterxml.jackson.datatype.jsr310.deser.YearMonthDeserializer
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
-import io.kotest.assertions.throwables.shouldThrowMessage
 import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import java.time.YearMonth
@@ -25,6 +25,21 @@ internal class ÅrMånedsperiodeTest {
                         YearMonthDeserializer(DateTimeFormatter.ofPattern("u-MM")),
                     ),
             ).configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+
+    @Test
+    fun `sortedBy sorterer rikitg`() {
+        val nummer1 = ÅrMånedsperiode("2021-01" to "2021-02")
+        val nummer2 = ÅrMånedsperiode("2021-01" to "2021-03")
+        val nummer3 = ÅrMånedsperiode("2021-01" to "2021-03")
+        val nummer4 = ÅrMånedsperiode("2021-02" to "2021-03")
+
+        val sorted = listOf(nummer4, nummer3, nummer1, nummer2).sorted()
+
+        sorted[0] shouldBe nummer1
+        sorted[1] shouldBe nummer2
+        sorted[2] shouldBe nummer3
+        sorted[3] shouldBe nummer4
+    }
 
     @Test
     fun `Månedsperiode serialiserer og deserialiserer riktig ved tidenes morgen`() {
@@ -69,6 +84,15 @@ internal class ÅrMånedsperiodeTest {
     }
 
     @Test
+    fun `inneholder returnerer false for eksklusiv til-måned`() {
+        val periode = ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2024, 2))
+
+        val inneholder = periode.inneholder(YearMonth.of(2024, 2))
+
+        inneholder shouldBe false
+    }
+
+    @Test
     fun `inneholder returnere true hvis måned ikke er i perioden`() {
         val periode = ÅrMånedsperiode(YearMonth.of(2019, 2), YearMonth.of(2019, 5))
 
@@ -95,6 +119,23 @@ internal class ÅrMånedsperiodeTest {
         val snitt = periode1.snitt(periode2)
 
         snitt shouldBe null
+    }
+
+    @Test
+    fun `overlapper returnerer false når til er lik fom i neste periode`() {
+        val periode1 = ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2024, 2))
+        val periode2 = ÅrMånedsperiode(YearMonth.of(2024, 2), YearMonth.of(2024, 3))
+
+        periode1 overlapper periode2 shouldBe false
+        periode2 overlapper periode1 shouldBe false
+    }
+
+    @Test
+    fun `overlapper returnerer true når neste periode starter før til`() {
+        val periode1 = ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2024, 3))
+        val periode2 = ÅrMånedsperiode(YearMonth.of(2024, 2), YearMonth.of(2024, 4))
+
+        periode1 overlapper periode2 shouldBe true
     }
 
     @Test
@@ -166,11 +207,11 @@ internal class ÅrMånedsperiodeTest {
         val periode1 = Datoperiode(YearMonth.of(2019, 1), YearMonth.of(2019, 5))
         val periode2 = Datoperiode(YearMonth.of(2018, 1), YearMonth.of(2018, 11))
 
-        shouldThrowMessage(
-            "Kan ikke lage union av perioder som $periode1 og $periode2 som ikke overlapper eller direkte følger hverandre.",
-        ) {
+        val exception = assertThrows(IllegalStateException::class.java) {
             periode1 union periode2
         }
+        exception.message shouldBe
+            "Kan ikke lage union av perioder som $periode1 og $periode2 som ikke overlapper eller direkte følger hverandre."
     }
 
     @Test
@@ -227,7 +268,7 @@ internal class ÅrMånedsperiodeTest {
 
     @Test
     fun `overlapperIStartenAv returnerer true hvis denne perioden overlapper i starten av perioden som sendes inn`() {
-        val periodeSomOverlapperStarten = ÅrMånedsperiode(YearMonth.of(2019, 1), YearMonth.of(2019, 1))
+        val periodeSomOverlapperStarten = ÅrMånedsperiode(YearMonth.of(2019, 1), YearMonth.of(2019, 2))
         val periode = ÅrMånedsperiode(YearMonth.of(2019, 1), YearMonth.of(2019, 3))
 
         val overlapperIStartenAv = periodeSomOverlapperStarten.overlapperKunIStartenAv(periode)
@@ -267,7 +308,7 @@ internal class ÅrMånedsperiodeTest {
 
     @Test
     fun `overlapperISluttenAv returnerer true hvis denne perioden overlapper i slutten av perioden som sendes inn`() {
-        val periodeSomOverlapperSlutten = ÅrMånedsperiode(YearMonth.of(2019, 3), YearMonth.of(2019, 3))
+        val periodeSomOverlapperSlutten = ÅrMånedsperiode(YearMonth.of(2019, 2), YearMonth.of(2019, 4))
         val periode = ÅrMånedsperiode(YearMonth.of(2019, 1), YearMonth.of(2019, 3))
 
         val overlapperISluttenAv = periodeSomOverlapperSlutten.overlapperKunISluttenAv(periode)

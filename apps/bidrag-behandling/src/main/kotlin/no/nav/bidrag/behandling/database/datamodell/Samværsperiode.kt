@@ -13,6 +13,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
 import jakarta.persistence.ManyToOne
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
+import no.nav.bidrag.domene.tid.FomTomDatoperiodisertInklusiv
 import no.nav.bidrag.transport.behandling.beregning.samvær.SamværskalkulatorDetaljer
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import org.hibernate.annotations.ColumnTransformer
@@ -26,8 +27,8 @@ open class Samværsperiode(
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "samvær_id", nullable = false)
     open var samvær: Samvær,
-    open var fom: LocalDate,
-    open var tom: LocalDate?,
+    override var fom: LocalDate,
+    override var tom: LocalDate?,
     @Enumerated(EnumType.STRING)
     open var samværsklasse: Samværsklasse,
     @Id
@@ -36,7 +37,7 @@ open class Samværsperiode(
     @Column(name = "beregning", columnDefinition = "jsonb")
     @ColumnTransformer(write = "?::jsonb")
     open var beregningJson: String? = null,
-) {
+) : FomTomDatoperiodisertInklusiv {
     fun erLik(other: Samværsperiode?): Boolean = fom == other?.fom && tom == other.tom && samværsklasse == other.samværsklasse
 
     override fun toString(): String = "Samværsperiode(id=$id, datoFom=$fom, datoTom=$tom, samværsklasse=$samværsklasse, beregning=$beregningJson)"

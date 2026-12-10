@@ -17,7 +17,6 @@ import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagstype
 import no.nav.bidrag.behandling.dto.v2.behandling.innhentesForRolle
 import no.nav.bidrag.behandling.dto.v2.underhold.BarnDto
-import no.nav.bidrag.behandling.dto.v2.underhold.DatoperiodeDto
 import no.nav.bidrag.behandling.dto.v2.underhold.StønadTilBarnetilsynDto
 import no.nav.bidrag.behandling.transformers.Jsonoperasjoner.Companion.tilJson
 import no.nav.bidrag.behandling.transformers.behandling.henteAktiverteGrunnlag
@@ -33,6 +32,7 @@ import no.nav.bidrag.domene.enums.barnetilsyn.Tilsynstype
 import no.nav.bidrag.domene.enums.diverse.Kilde
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.tid.Datoperiode
+import no.nav.bidrag.domene.tid.DatoperiodeDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.BarnetilsynGrunnlagDto
 import no.nav.bidrag.transport.felles.toLocalDate
 import java.time.LocalDate
@@ -41,8 +41,6 @@ import java.time.LocalDateTime
 private val log = KotlinLogging.logger {}
 
 const val ALDER_VED_SKOLESTART = 6L
-
-fun DatoperiodeDto.tilDatoperiode() = Datoperiode(fom = this.fom, til = this.tom?.plusDays(1))
 
 fun Set<Barnetilsyn>.barnetilsynTilDatoperioder() = this.map { DatoperiodeDto(it.fom, it.tom) }
 

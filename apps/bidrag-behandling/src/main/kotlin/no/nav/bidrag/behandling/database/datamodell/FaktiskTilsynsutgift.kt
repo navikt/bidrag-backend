@@ -7,6 +7,7 @@ import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
 import jakarta.persistence.ManyToOne
+import no.nav.bidrag.domene.tid.FomTomDatoperiodisertInklusiv
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -18,11 +19,11 @@ open class FaktiskTilsynsutgift(
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "underholdskostnad_id", nullable = false)
     open val underholdskostnad: Underholdskostnad,
-    open var fom: LocalDate,
-    open var tom: LocalDate? = null,
+    override var fom: LocalDate,
+    override var tom: LocalDate? = null,
     open var tilsynsutgift: BigDecimal,
     open var kostpenger: BigDecimal? = null,
     open var kommentar: String? = null,
-) {
+) : FomTomDatoperiodisertInklusiv {
     override fun toString(): String = "FaktiskTilsynsutgift(id=$id, underholdskostnad=${underholdskostnad.id}, fom=$fom, tom=$tom, tilsynsutgift=$tilsynsutgift, kostpenger=$kostpenger, kommentar=$kommentar)"
 }

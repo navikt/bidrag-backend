@@ -19,6 +19,7 @@ import no.nav.bidrag.domene.enums.inntekt.Inntektstype
 import no.nav.bidrag.domene.enums.person.Bostatuskode
 import no.nav.bidrag.domene.enums.person.Sivilstandskode
 import no.nav.bidrag.domene.tid.Datoperiode
+import no.nav.bidrag.domene.tid.DatoperiodeInklusivDto
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import org.springframework.http.HttpStatus
@@ -171,7 +172,7 @@ data class InntektValideringsfeil(
 }
 
 data class OverlappendePeriode(
-    val periode: Datoperiode,
+    val periode: DatoperiodeInklusivDto,
     @get:Schema(description = "Teknisk id på inntekter som overlapper")
     val idListe: MutableSet<Long>,
     @get:Schema(description = "Inntektsrapportering typer på inntekter som overlapper")
@@ -276,7 +277,7 @@ data class SivilstandPeriodeseringsfeil(
 }
 
 data class SivilstandOverlappendePeriode(
-    val periode: Datoperiode,
+    val periode: DatoperiodeInklusivDto,
     val sivilstandskode: Set<Sivilstandskode>,
 )
 

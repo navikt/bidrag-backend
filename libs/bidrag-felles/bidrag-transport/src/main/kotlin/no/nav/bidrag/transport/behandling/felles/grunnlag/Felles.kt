@@ -11,6 +11,7 @@ import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.tid.Datoperiode
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.domene.tid.ÅrMånedsperiodisert
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -76,9 +77,7 @@ interface BaseGrunnlag {
 
 interface GrunnlagInnhold
 
-interface GrunnlagBeregningPeriode : GrunnlagInnhold {
-    val periode: ÅrMånedsperiode
-}
+interface GrunnlagBeregningPeriode : GrunnlagInnhold, ÅrMånedsperiodisert
 
 interface Delberegning : GrunnlagBeregningPeriode
 
@@ -86,9 +85,7 @@ interface DelberegningUtenPeriode : GrunnlagInnhold
 
 interface Sluttberegning : GrunnlagBeregningPeriode
 
-interface GrunnlagPeriodeInnhold : GrunnlagInnhold {
-    val periode: ÅrMånedsperiode
-
+interface GrunnlagPeriodeInnhold : GrunnlagInnhold, ÅrMånedsperiodisert {
     @get:Schema(
         description =
         "Om grunnlaget er manuelt registrert av saksbehandler " +

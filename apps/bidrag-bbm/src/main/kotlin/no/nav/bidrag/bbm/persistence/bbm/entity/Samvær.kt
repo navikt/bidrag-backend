@@ -5,6 +5,7 @@ import jakarta.persistence.Entity
 import jakarta.persistence.Id
 import jakarta.persistence.IdClass
 import jakarta.persistence.Table
+import no.nav.bidrag.domene.tid.FomTomDatoperiodisertInklusiv
 import java.io.Serializable
 import java.time.LocalDate
 
@@ -32,7 +33,10 @@ open class Samvær(
     open var datoTom: LocalDate? = null,
     @Column(name = "KODE_SAMVAER")
     open var samværskode: String? = null,
-)
+) : FomTomDatoperiodisertInklusiv {
+    override val fom get() = this.datoFom!!
+    override val tom get() = this.datoTom
+}
 
 @Suppress("unused")
 class SamværId(

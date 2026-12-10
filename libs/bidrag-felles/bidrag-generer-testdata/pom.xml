@@ -98,17 +98,26 @@
             <plugin>
                 <groupId>org.jetbrains.kotlin</groupId>
                 <artifactId>kotlin-maven-plugin</artifactId>
+                <configuration>
+                  <jvmTarget>${kotlin.compiler.jvmTarget}</jvmTarget>
+                </configuration>
                 <executions>
+                    <execution>
+                      <id>compile</id>
+                      <configuration>
+                        <jvmTarget>${java.version}</jvmTarget>
+                      </configuration>
+                    </execution>
                     <execution>
                         <id>test-compile</id>
                         <configuration>
-                            <jvmTarget>21</jvmTarget>
+                            <jvmTarget>${kotlin.compiler.jvmTarget}</jvmTarget>
                         </configuration>
                     </execution>
                     <execution>
                         <id>default-test-compile</id>
                         <configuration>
-                            <jvmTarget>21</jvmTarget>
+                            <jvmTarget>${kotlin.compiler.jvmTarget}</jvmTarget>
                         </configuration>
                     </execution>
                 </executions>

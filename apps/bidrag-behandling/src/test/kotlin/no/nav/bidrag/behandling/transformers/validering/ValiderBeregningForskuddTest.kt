@@ -19,7 +19,8 @@ import no.nav.bidrag.domene.enums.inntekt.Inntektstype
 import no.nav.bidrag.domene.enums.person.Bostatuskode
 import no.nav.bidrag.domene.enums.person.Sivilstandskode
 import no.nav.bidrag.domene.enums.rolle.Rolletype
-import no.nav.bidrag.domene.tid.Datoperiode
+import no.nav.bidrag.domene.tid.rangeTo
+import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -103,18 +104,9 @@ class ValiderBeregningForskuddTest {
         behandling.sivilstand =
             opprettSivilstand(
                 listOf(
-                    Datoperiode(
-                        YearMonth.parse("2022-02").atDay(1),
-                        YearMonth.parse("2022-03").atEndOfMonth(),
-                    ) to Sivilstandskode.GIFT_SAMBOER,
-                    Datoperiode(
-                        YearMonth.parse("2022-03").atDay(1),
-                        YearMonth.parse("2022-05").atEndOfMonth(),
-                    ) to Sivilstandskode.ENSLIG,
-                    Datoperiode(
-                        YearMonth.parse("2022-06").atDay(1),
-                        YearMonth.parse("2024-01").atEndOfMonth(),
-                    ) to Sivilstandskode.GIFT_SAMBOER,
+                    ÅrMånedsperiode("2022-02" to "2022-04") to Sivilstandskode.GIFT_SAMBOER,
+                    ÅrMånedsperiode("2022-03" to "2022-06") to Sivilstandskode.ENSLIG,
+                    ÅrMånedsperiode("2022-06" to "2024-02") to Sivilstandskode.GIFT_SAMBOER,
                 ),
             )
         val resultat = assertThrows<HttpClientErrorException> { behandling.validerForBeregningForskudd() }
@@ -155,18 +147,12 @@ class ValiderBeregningForskuddTest {
         behandling.husstandsmedlem =
             mutableSetOf(
                 opprettHusstandsmedlem(
-                    listOf(
-                        Datoperiode(
-                            YearMonth.parse("2022-02").atDay(1),
-                            YearMonth.parse("2023-03").atEndOfMonth(),
-                        ) to Bostatuskode.IKKE_MED_FORELDER,
-                        Datoperiode(
-                            YearMonth.parse("2023-03").atDay(1),
-                            YearMonth.parse("2023-06").atEndOfMonth(),
-                        ) to Bostatuskode.MED_FORELDER,
+                    perioder = listOf(
+                        ÅrMånedsperiode("2022-02" to "2023-04") to Bostatuskode.IKKE_MED_FORELDER,
+                        ÅrMånedsperiode("2023-03" to "2023-07") to Bostatuskode.MED_FORELDER,
                     ),
-                    barnIdent,
-                    fødselsdato = LocalDate.parse("2023-01-01"),
+                    ident = barnIdent,
+                    fødselsdato = LocalDate.parse("2023-01-01")
                 ),
             )
         val resultat = assertThrows<HttpClientErrorException> { behandling.validerForBeregningForskudd() }
@@ -205,36 +191,31 @@ class ValiderBeregningForskuddTest {
         behandling.inntekter =
             mutableSetOf(
                 opprettInntekt(
-                    YearMonth.parse("2022-01"),
-                    YearMonth.parse("2022-06"),
+                    ÅrMånedsperiode("2022-01" to "2022-07"),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
                 ),
                 opprettInntekt(
-                    YearMonth.parse("2022-01"),
-                    YearMonth.parse("2022-03"),
+                    ÅrMånedsperiode("2022-01" to "2022-04"),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.KAPITALINNTEKT,
                 ),
                 opprettInntekt(
-                    YearMonth.parse("2022-04"),
-                    YearMonth.parse("2022-06"),
+                    ÅrMånedsperiode("2022-04" to "2022-07"),
                     gjelderBarn = opprettRolle(barn2Ident, Rolletype.BARN, behandling = behandling),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = false,
                 ),
                 opprettInntekt(
-                    YearMonth.parse("2022-04"),
-                    null,
+                    ÅrMånedsperiode("2022-04" to null),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
                 ),
                 opprettInntekt(
-                    YearMonth.parse("2022-01"),
-                    null,
+                    ÅrMånedsperiode("2022-01" to null),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     gjelderBarn = opprettRolle(barn2Ident, Rolletype.BARN, behandling = behandling),
                     taMed = true,
@@ -242,8 +223,7 @@ class ValiderBeregningForskuddTest {
                     inntektstyper = listOf(Inntektstype.BARNETILLEGG_PENSJON),
                 ),
                 opprettInntekt(
-                    YearMonth.parse("2022-05"),
-                    null,
+                    ÅrMånedsperiode("2022-05" to null),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     gjelderBarn = opprettRolle(barn2Ident, Rolletype.BARN, behandling = behandling),
                     taMed = true,
@@ -251,8 +231,7 @@ class ValiderBeregningForskuddTest {
                     inntektstyper = listOf(Inntektstype.BARNETILLEGG_PENSJON),
                 ),
                 opprettInntekt(
-                    YearMonth.now().plusMonths(2),
-                    null,
+                    YearMonth.now().plusMonths(2)..null,
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.LØNN_MANUELT_BEREGNET,
@@ -344,76 +323,58 @@ class ValiderBeregningForskuddTest {
         behandling.husstandsmedlem =
             mutableSetOf(
                 opprettHusstandsmedlem(
-                    listOf(
-                        Datoperiode(
-                            YearMonth.parse("2022-01").atDay(1),
-                            YearMonth.parse("2023-02").atEndOfMonth(),
-                        ) to Bostatuskode.IKKE_MED_FORELDER,
-                        Datoperiode(YearMonth.parse("2023-03").atDay(1), null) to Bostatuskode.MED_FORELDER,
+                    perioder = listOf(
+                        ÅrMånedsperiode("2022-01" to "2023-03") to Bostatuskode.IKKE_MED_FORELDER,
+                        ÅrMånedsperiode("2023-03" to null) to Bostatuskode.MED_FORELDER,
                     ),
-                    barnIdent,
-                    fødselsdato = LocalDate.parse("2023-01-01"),
+                    ident = barnIdent,
+                    fødselsdato = LocalDate.parse("2023-01-01")
                 ),
                 opprettHusstandsmedlem(
-                    listOf(
-                        Datoperiode(
-                            YearMonth.parse("2022-01").atDay(1),
-                            YearMonth.parse("2023-02").atEndOfMonth(),
-                        ) to Bostatuskode.IKKE_MED_FORELDER,
-                        Datoperiode(YearMonth.parse("2023-03").atDay(1), null) to Bostatuskode.MED_FORELDER,
+                    perioder = listOf(
+                        ÅrMånedsperiode("2022-01" to "2023-03") to Bostatuskode.IKKE_MED_FORELDER,
+                        ÅrMånedsperiode("2023-03" to null) to Bostatuskode.MED_FORELDER,
                     ),
-                    barn2Ident,
+                    ident = barn2Ident,
                     fødselsdato = LocalDate.parse("2023-01-01"),
                 ),
             )
         behandling.sivilstand =
             opprettSivilstand(
                 listOf(
-                    Datoperiode(
-                        YearMonth.parse("2022-01").atDay(1),
-                        YearMonth.parse("2022-01").atEndOfMonth(),
-                    ) to Sivilstandskode.GIFT_SAMBOER,
-                    Datoperiode(
-                        YearMonth.parse("2022-02").atDay(1),
-                        YearMonth.parse("2022-05").atEndOfMonth(),
-                    ) to Sivilstandskode.ENSLIG,
-                    Datoperiode(
-                        YearMonth.parse("2022-06").atDay(1),
-                        YearMonth.parse("2024-01").atEndOfMonth(),
-                    ) to Sivilstandskode.GIFT_SAMBOER,
-                    Datoperiode(
-                        YearMonth.parse("2024-02").atDay(1),
-                        null,
-                    ) to Sivilstandskode.ENSLIG,
+                    ÅrMånedsperiode("2022-01" to "2022-02") to Sivilstandskode.GIFT_SAMBOER,
+                    ÅrMånedsperiode("2022-02" to "2022-06") to Sivilstandskode.ENSLIG,
+                    ÅrMånedsperiode("2022-06" to "2024-02") to Sivilstandskode.GIFT_SAMBOER,
+                    ÅrMånedsperiode("2024-02" to null) to Sivilstandskode.ENSLIG,
                 ),
             )
         behandling.inntekter =
             mutableSetOf(
                 opprettInntekt(
-                    YearMonth.parse("2022-01"),
-                    YearMonth.parse("2022-03"),
+                    ÅrMånedsperiode("2022-01" to "2022-04"),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
                 ),
                 opprettInntekt(
-                    YearMonth.parse("2022-01"),
-                    YearMonth.parse("2022-03"),
+                    ÅrMånedsperiode("2022-01" to "2022-04"),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.KAPITALINNTEKT,
                 ),
-                opprettInntekt(YearMonth.parse("2022-04"), YearMonth.parse("2022-06"), rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling), taMed = false),
                 opprettInntekt(
-                    YearMonth.parse("2022-04"),
-                    null,
+                    ÅrMånedsperiode("2022-04" to "2022-06"),
+                    rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
+                    taMed = false,
+                ),
+                opprettInntekt(
+                    ÅrMånedsperiode("2022-04" to null),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
                 ),
                 opprettInntekt(
-                    YearMonth.parse("2022-01"),
-                    null,
+                    ÅrMånedsperiode("2022-01" to null),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     gjelderBarn = opprettRolle(barn2Ident, Rolletype.BARN, behandling = behandling),
                     taMed = true,

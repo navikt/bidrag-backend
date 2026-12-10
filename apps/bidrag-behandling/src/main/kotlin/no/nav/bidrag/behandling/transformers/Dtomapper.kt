@@ -71,7 +71,6 @@ import no.nav.bidrag.behandling.dto.v2.privatavtale.PrivatAvtaleDtoV3
 import no.nav.bidrag.behandling.dto.v2.privatavtale.PrivatAvtalePeriodeDto
 import no.nav.bidrag.behandling.dto.v2.samvær.SamværDtoV2
 import no.nav.bidrag.behandling.dto.v2.underhold.BeregnetUnderholdskostnad
-import no.nav.bidrag.behandling.dto.v2.underhold.DatoperiodeDto
 import no.nav.bidrag.behandling.dto.v2.underhold.FaktiskTilsynsutgiftDto
 import no.nav.bidrag.behandling.dto.v2.underhold.ForpleiningDto
 import no.nav.bidrag.behandling.dto.v2.underhold.TilleggsstønadDto
@@ -152,6 +151,8 @@ import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.domene.tid.Datoperiode
+import no.nav.bidrag.domene.tid.DatoperiodeDto
+import no.nav.bidrag.domene.tid.rangeUntil
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.beregning.felles.BeregnGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
@@ -372,7 +373,7 @@ class Dtomapper(
                                     it.periode.til,
                                 )
                             } else {
-                                Datoperiode(it.periode.fom, it.periode.til)
+                                it.periode.toDatoperiode()
                             },
                             beløp = it.indeksregulertBeløp,
                             indeksprosent = it.indeksreguleringFaktor ?: BigDecimal.ZERO,
@@ -802,20 +803,14 @@ class Dtomapper(
                     .filter { it.bostatus != null }
                     .map {
                         PeriodeAndreVoksneIHusstanden(
-                            periode = Datoperiode(it.periodeFom!!, it.periodeTom),
+                            periode = it.periode,
                             status = it.bostatus!!,
                             totalAntallHusstandsmedlemmer =
                             toSet()
-                                .hentAlleAndreVoksneHusstandForPeriode(
-                                    ÅrMånedsperiode(it.periodeFom!!, it.periodeTom),
-                                    false,
-                                ).size,
+                                .hentAlleAndreVoksneHusstandForPeriode(it.årmånedsperiode, erAktivert=false).size,
                             husstandsmedlemmer =
                             toSet()
-                                .hentBegrensetAndreVoksneHusstandForPeriode(
-                                    ÅrMånedsperiode(it.periodeFom!!, it.periodeTom),
-                                    false,
-                                ),
+                                .hentBegrensetAndreVoksneHusstandForPeriode(it.årmånedsperiode, erAktivert=false),
                         )
                     }.toSet(),
                 innhentet = nyttGrunnlag?.innhentet ?: LocalDateTime.now(),
@@ -1473,9 +1468,7 @@ class Dtomapper(
         perioderInnkreving.sortedBy { it.fom }.map {
             PrivatAvtalePeriodeDto(
                 id = it.id,
-                periode =
-                no.nav.bidrag.behandling.dto.v2.behandling
-                    .DatoperiodeDto(it.fom, it.tom),
+                periode = DatoperiodeDto(it.periode),
                 beløp = it.beløp,
                 valutakode = it.valutakode,
                 samværsklasse = it.samværsklasse,
@@ -1534,9 +1527,7 @@ class Dtomapper(
         perioderInnkreving.sortedBy { it.fom }.map {
             PrivatAvtalePeriodeDto(
                 id = it.id,
-                periode =
-                no.nav.bidrag.behandling.dto.v2.behandling
-                    .DatoperiodeDto(it.fom, it.tom),
+                periode = DatoperiodeDto(it.periode),
                 beløp = it.beløp,
                 valutakode = it.valutakode,
                 samværsklasse = it.samværsklasse,
@@ -1683,6 +1674,7 @@ class Dtomapper(
                     .filter { it.periodeFra == null || it.periodeFra!! < behandling.finnBeregnTilDato() }
                     .any { p ->
                         val periodeBorHosBP =
+                            // TODO: Hva er det meningen at denne koden skal gjøre?
                             if (p.periodeFra!!.withDayOfMonth(1) == p.periodeTil?.withDayOfMonth(1)) {
                                 ÅrMånedsperiode(p.periodeFra!!.withDayOfMonth(1), p.periodeTil?.withDayOfMonth(1))
                             } else {
@@ -1758,8 +1750,7 @@ class Dtomapper(
 
     private data class Boperiode(
         val person: RelatertPersonGrunnlagDto,
-        val fom: LocalDate,
-        val til: LocalDate?,
+        val periode: Datoperiode
     )
 
     private fun Set<Grunnlag>.tilPeriodeAndreVoksneIHusstandenNy(erAktivert: Boolean = true): Set<PeriodeAndreVoksneIHusstanden> {
@@ -1792,7 +1783,7 @@ class Dtomapper(
             filtrerteAndreVoksne.flatMap { person ->
                 person.borISammeHusstandDtoListe
                     .filter { it.periodeFra != null && it.periodeFra!! <= behandling.finnBeregnTilDato() }
-                    .map { Boperiode(person, it.periodeFra!!, it.periodeTil) }
+                    .map { Boperiode(person, it.periode) }
             }
 
         val perioderMedAndreVoksne =
@@ -1821,14 +1812,14 @@ class Dtomapper(
     private fun List<Boperiode>.splittIkkeOverlappendePerioder(): List<Pair<Datoperiode, List<RelatertPersonGrunnlagDto>>> {
         if (isEmpty()) return emptyList()
 
-        val grenser = (map { it.fom } + mapNotNull { it.til?.plusDays(1) }).distinct().sorted()
+        val grenser = (map { it.periode.fom } + mapNotNull { it.periode.til }).distinct().sorted()
 
         return grenser.mapIndexedNotNull { index, fom ->
-            val til = grenser.getOrNull(index + 1)?.minusDays(1)
+            val til = grenser.getOrNull(index + 1)
             val personerIPerioden =
-                filter { it.fom <= (til ?: LocalDate.MAX) && (it.til == null || it.til >= fom) }
+                filter { it.periode.fom <= (til ?: LocalDate.MAX) && (it.periode.til == null || it.periode.til!! >= fom) }
                     .map { it.person }
-            personerIPerioden.takeIf { it.isNotEmpty() }?.let { Datoperiode(fom, til) to it }
+            personerIPerioden.takeIf { it.isNotEmpty() }?.let { (fom..<til) to it }
         }
     }
 
@@ -1859,12 +1850,12 @@ class Dtomapper(
                 komplettePerioder.add(
                     opprettTomPeriodeForAndreVoksneIHusstanden(
                         nestePeriodeFom,
-                        periode.periode.fom.minusDays(1),
+                        periode.periode.fom,
                     ),
                 )
             }
             komplettePerioder.add(periode)
-            nestePeriodeFom = periode.periode.til?.plusDays(1) ?: beregnTilDato.plusDays(1)
+            nestePeriodeFom = periode.periode.til ?: beregnTilDato
         }
 
         if (nestePeriodeFom <= beregnTilDato) {
@@ -1885,7 +1876,7 @@ class Dtomapper(
         if (justertTil != null && justertTil < justertFom) return null
 
         return copy(
-            periode = Datoperiode(justertFom, justertTil),
+            periode = justertFom..<justertTil,
         )
     }
 
@@ -1893,7 +1884,7 @@ class Dtomapper(
         periodeFom: LocalDate,
         periodeTil: LocalDate?,
     ) = PeriodeAndreVoksneIHusstanden(
-        periode = Datoperiode(periodeFom, periodeTil),
+        periode = periodeFom..<periodeTil,
         status = Bostatuskode.BOR_IKKE_MED_ANDRE_VOKSNE,
         totalAntallHusstandsmedlemmer = 0,
         husstandsmedlemmer = emptyList(),
@@ -1905,7 +1896,7 @@ class Dtomapper(
 
         return setOf(
             PeriodeAndreVoksneIHusstanden(
-                periode = Datoperiode(eldsteVirkningstidspunkt, beregnTilDato),
+                periode = eldsteVirkningstidspunkt..<beregnTilDato,
                 status = Bostatuskode.BOR_IKKE_MED_ANDRE_VOKSNE,
                 totalAntallHusstandsmedlemmer = 0,
                 husstandsmedlemmer = emptyList(),
@@ -1920,7 +1911,7 @@ class Dtomapper(
         ?.map {
             val periode = ÅrMånedsperiode(it.periodeFom!!, it.periodeTom)
             PeriodeAndreVoksneIHusstanden(
-                periode = Datoperiode(it.periodeFom!!, it.periodeTom),
+                periode = it.periode!!,
                 status = it.bostatus!!,
                 totalAntallHusstandsmedlemmer =
                 toSet()

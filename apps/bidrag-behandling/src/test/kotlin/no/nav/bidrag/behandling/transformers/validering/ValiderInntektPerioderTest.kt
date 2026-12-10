@@ -23,6 +23,9 @@ import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
 import no.nav.bidrag.domene.enums.inntekt.Inntektstype
 import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
+import no.nav.bidrag.domene.tid.rangeTo
+import no.nav.bidrag.domene.tid.til2tom
+import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.generer.testdata.person.genererFødselsnummer
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Nested
@@ -34,6 +37,21 @@ import java.time.YearMonth
 import kotlin.random.Random
 
 class ValiderInntektPerioderTest {
+    @Test
+    fun `skal slå sammen enkelt-dags overlapp når en periode er løpende`() {
+        val inntekter =
+            listOf(
+                opprettInntekt(ÅrMånedsperiode("2024-01" to "2024-02")),
+                opprettInntekt(ÅrMånedsperiode("2024-01" to "2024-03")),
+                opprettInntekt(ÅrMånedsperiode("2024-01" to null)),
+            )
+
+        val overlappendePerioder = inntekter.finnOverlappendePerioderInntekt()
+
+        overlappendePerioder.shouldHaveSize(1)
+        overlappendePerioder.single().idListe.shouldHaveSize(inntekter.size)
+    }
+
     @Nested
     inner class ValiderInntekter {
         @Test
@@ -51,35 +69,30 @@ class ValiderInntektPerioderTest {
             val inntekter =
                 setOf(
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        YearMonth.parse("2022-03"),
+                        ÅrMånedsperiode("2022-01" to "2022-03"),
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         taMed = true,
                         type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        YearMonth.parse("2022-03"),
+                        ÅrMånedsperiode("2022-01" to "2022-04"),
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         taMed = true,
                         type = Inntektsrapportering.KAPITALINNTEKT,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-04"),
-                        YearMonth.parse("2022-06"),
+                        ÅrMånedsperiode("2022-04" to "2022-07"),
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         taMed = false,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-04"),
-                        null,
+                        ÅrMånedsperiode("2022-04" to null),
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         taMed = true,
                         type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         gjelderBarn = opprettRolle(barn2Ident, Rolletype.BARN, behandling = behandling),
                         taMed = true,
@@ -107,15 +120,13 @@ class ValiderInntektPerioderTest {
             val inntekter =
                 setOf(
                     opprettInntekt(
-                        YearMonth.now().plusMonths(1),
-                        null,
+                        ÅrMånedsperiode(YearMonth.now().plusMonths(1) to null),
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         taMed = true,
                         type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         taMed = true,
                         type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
@@ -151,8 +162,7 @@ class ValiderInntektPerioderTest {
             val inntekter =
                 setOf(
                     opprettInntekt(
-                        YearMonth.now().plusMonths(3),
-                        null,
+                        ÅrMånedsperiode(YearMonth.now().plusMonths(3) to null),
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         taMed = true,
                         type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
@@ -188,15 +198,16 @@ class ValiderInntektPerioderTest {
             val inntekter =
                 setOf(
                     opprettInntekt(
-                        YearMonth.now().plusMonths(1),
-                        YearMonth.now().plusYears(1).minusMonths(1),
+                        ÅrMånedsperiode(
+                            YearMonth.now().plusMonths(1) to
+                                YearMonth.now().plusYears(1),
+                        ),
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         taMed = true,
                         type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
                     ),
                     opprettInntekt(
-                        YearMonth.now().plusYears(1),
-                        null,
+                        ÅrMånedsperiode(YearMonth.now().plusYears(1) to null),
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         taMed = true,
                         type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
@@ -223,20 +234,17 @@ class ValiderInntektPerioderTest {
             val inntekter =
                 setOf(
                     opprettInntekt(
-                        YearMonth.parse("2022-02"),
-                        YearMonth.parse("2022-03"),
+                        ÅrMånedsperiode("2022-02" to "2022-04"),
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         taMed = false,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-04"),
-                        YearMonth.parse("2022-06"),
+                        ÅrMånedsperiode("2022-04" to "2022-07"),
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         taMed = false,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-08"),
-                        YearMonth.parse("2022-09"),
+                        ÅrMånedsperiode("2022-08" to "2022-10"),
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         taMed = false,
                     ),
@@ -274,22 +282,19 @@ class ValiderInntektPerioderTest {
             val inntekter =
                 setOf(
                     opprettInntekt(
-                        virkningstidspunkt,
-                        null,
+                        ÅrMånedsperiode(virkningstidspunkt to null),
                         Inntektsrapportering.INNTEKTSOPPLYSNINGER_FRA_ARBEIDSGIVER,
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         taMed = true,
                     ),
                     opprettInntekt(
-                        virkningstidspunkt,
-                        null,
+                        ÅrMånedsperiode(virkningstidspunkt to null),
                         Inntektsrapportering.AINNTEKT,
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         taMed = false,
                     ),
                     opprettInntekt(
-                        virkningstidspunkt,
-                        null,
+                        ÅrMånedsperiode(virkningstidspunkt to null),
                         Inntektsrapportering.AINNTEKT,
                         rolle = opprettRolle(bpIdent, Rolletype.BIDRAGSPLIKTIG, behandling = behandling),
                         taMed = false,
@@ -332,18 +337,24 @@ class ValiderInntektPerioderTest {
             val behandling = oppretteBehandling()
             val inntekter =
                 setOf(
-                    opprettInntekt(virkningstidspunkt, null, rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling), taMed = true),
-                    opprettInntekt(virkningstidspunkt, null, rolle = opprettRolle(bpIdent, Rolletype.BIDRAGSPLIKTIG, behandling = behandling), taMed = true),
                     opprettInntekt(
-                        virkningstidspunkt,
-                        null,
+                        ÅrMånedsperiode(virkningstidspunkt to null),
+                        rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
+                        taMed = true,
+                    ),
+                    opprettInntekt(
+                        ÅrMånedsperiode(virkningstidspunkt to null),
+                        rolle = opprettRolle(bpIdent, Rolletype.BIDRAGSPLIKTIG, behandling = behandling),
+                        taMed = true,
+                    ),
+                    opprettInntekt(
+                        ÅrMånedsperiode(virkningstidspunkt to null),
                         Inntektsrapportering.AINNTEKT,
                         rolle = opprettRolle(barnIdent, Rolletype.BARN, behandling = behandling),
                         taMed = true,
                     ),
                     opprettInntekt(
-                        virkningstidspunkt,
-                        null,
+                        ÅrMånedsperiode(virkningstidspunkt to null),
                         Inntektsrapportering.AINNTEKT,
                         rolle = opprettRolle(barnIdent, Rolletype.BARN, behandling = behandling),
                         taMed = true,
@@ -389,16 +400,18 @@ class ValiderInntektPerioderTest {
             val behandling = oppretteBehandling()
             val inntekter =
                 setOf(
-                    opprettInntekt(YearMonth.parse("2022-01"), null, rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling), taMed = true),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        YearMonth.parse("2022-06"),
+                        ÅrMånedsperiode("2022-01" to null),
+                        rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
+                        taMed = true,
+                    ),
+                    opprettInntekt(
+                        ÅrMånedsperiode("2022-01" to "2022-07"),
                         rolle = opprettRolle(barnIdent, Rolletype.BARN, behandling = behandling),
                         taMed = true,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-08"),
-                        YearMonth.parse("2022-09"),
+                        ÅrMånedsperiode("2022-08" to "2022-10"),
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         taMed = false,
                     ),
@@ -429,8 +442,7 @@ class ValiderInntektPerioderTest {
             val inntekter =
                 setOf(
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         gjelderBarn = opprettRolle(barnIdent, Rolletype.BARN, behandling = behandling),
                         taMed = true,
@@ -438,8 +450,7 @@ class ValiderInntektPerioderTest {
                         inntektstyper = listOf(Inntektstype.BARNETILLEGG_PENSJON),
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         gjelderBarn = opprettRolle(barn2Ident, Rolletype.BARN, behandling = behandling),
                         taMed = true,
@@ -447,8 +458,7 @@ class ValiderInntektPerioderTest {
                         inntektstyper = listOf(Inntektstype.BARNETILLEGG_PENSJON),
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-05"),
-                        null,
+                        ÅrMånedsperiode("2022-05" to null),
                         rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                         gjelderBarn = opprettRolle(barn2Ident, Rolletype.BARN, behandling = behandling),
                         taMed = true,
@@ -486,13 +496,13 @@ class ValiderInntektPerioderTest {
             val bidragspliktig = opprettRolle("31233123", Rolletype.BIDRAGSPLIKTIG, behandling = behandling)
             behandling.roller.addAll(listOf(bidragspliktig, opprettRolle("21333123", Rolletype.BARN, behandling = behandling)))
             fun barnetilleggUtenSkattefaktor(vararg inntektstyper: Inntektstype) = opprettInntekt(
-                YearMonth.parse("2022-01"),
-                null,
+                ÅrMånedsperiode("2022-01" to null),
                 type = Inntektsrapportering.BARNETILLEGG,
                 inntektstyper = inntektstyper.toList(),
                 rolle = bidragspliktig,
                 behandling = behandling,
             ).also { inntekt -> inntekt.inntektsposter.forEach { it.skattefaktor = null } }
+
             fun manglerSkatteprosent(inntekt: Inntekt) = listOf(inntekt)
                 .mapValideringsfeilForYtelse(Inntektsrapportering.BARNETILLEGG, LocalDate.parse("2022-01-01"))
                 .firstOrNull()?.manglerSkatteprosent == true
@@ -510,9 +520,9 @@ class ValiderInntektPerioderTest {
         fun `skal finne hull i perioder`() {
             val inntekter =
                 listOf(
-                    opprettInntekt(YearMonth.parse("2022-02"), YearMonth.parse("2022-03")),
-                    opprettInntekt(YearMonth.parse("2022-04"), YearMonth.parse("2022-06")),
-                    opprettInntekt(YearMonth.parse("2022-08"), YearMonth.parse("2022-09")),
+                    opprettInntekt(ÅrMånedsperiode("2022-02" to "2022-04")),
+                    opprettInntekt(ÅrMånedsperiode("2022-04" to "2022-07")),
+                    opprettInntekt(ÅrMånedsperiode("2022-08" to "2022-10")),
                 )
 
             val hullPerioder = inntekter.finnHullIPerioder(LocalDate.parse("2022-01-01"))
@@ -532,10 +542,10 @@ class ValiderInntektPerioderTest {
         fun `skal finne hull i perioder scenarie 2`() {
             val inntekter =
                 listOf(
-                    opprettInntekt(YearMonth.parse("2022-01"), YearMonth.parse("2022-12")),
-                    opprettInntekt(YearMonth.parse("2023-12"), YearMonth.parse("2024-03")),
-                    opprettInntekt(YearMonth.parse("2023-03"), YearMonth.parse("2024-02")),
-                    opprettInntekt(YearMonth.parse("2023-12"), YearMonth.parse("2024-01")),
+                    opprettInntekt(ÅrMånedsperiode("2022-01" to "2023-01")),
+                    opprettInntekt(ÅrMånedsperiode("2023-12" to "2024-04")),
+                    opprettInntekt(ÅrMånedsperiode("2023-03" to "2024-03")),
+                    opprettInntekt(ÅrMånedsperiode("2023-12" to "2024-02")),
                 )
 
             val hullPerioder = inntekter.finnHullIPerioder(LocalDate.parse("2023-12-01")).toList()
@@ -549,10 +559,10 @@ class ValiderInntektPerioderTest {
         fun `skal finne hull i perioder scenarie 3`() {
             val inntekter =
                 listOf(
-                    opprettInntekt(YearMonth.parse("2022-01"), null),
-                    opprettInntekt(YearMonth.parse("2023-01"), YearMonth.parse("2023-02")),
-                    opprettInntekt(YearMonth.parse("2023-04"), YearMonth.parse("2023-08")),
-                    opprettInntekt(YearMonth.parse("2023-12"), YearMonth.parse("2024-01")),
+                    opprettInntekt(ÅrMånedsperiode("2022-01" to null)),
+                    opprettInntekt(ÅrMånedsperiode("2023-01" to "2023-03")),
+                    opprettInntekt(ÅrMånedsperiode("2023-04" to "2023-09")),
+                    opprettInntekt(ÅrMånedsperiode("2023-12" to "2024-02")),
                 )
 
             val hullPerioder = inntekter.finnHullIPerioder(LocalDate.parse("2023-12-01")).toList()
@@ -564,9 +574,9 @@ class ValiderInntektPerioderTest {
         fun `skal finne hull i perioder scenarie 4`() {
             val inntekter =
                 listOf(
-                    opprettInntekt(YearMonth.parse("2023-01"), YearMonth.parse("2023-02")),
-                    opprettInntekt(YearMonth.parse("2023-04"), YearMonth.parse("2023-08")),
-                    opprettInntekt(YearMonth.parse("2023-12"), YearMonth.parse("2024-01")),
+                    opprettInntekt(ÅrMånedsperiode("2023-01" to "2023-03")),
+                    opprettInntekt(ÅrMånedsperiode("2023-04" to "2023-09")),
+                    opprettInntekt(ÅrMånedsperiode("2023-12" to "2024-02")),
                 )
 
             val hullPerioder = inntekter.finnHullIPerioder(LocalDate.parse("2023-01-01")).toList()
@@ -586,11 +596,11 @@ class ValiderInntektPerioderTest {
         fun `skal finne hull i perioder scenarie 5`() {
             val inntekter =
                 listOf(
-                    opprettInntekt(YearMonth.parse("2022-01"), YearMonth.parse("2022-02")),
-                    opprettInntekt(YearMonth.parse("2022-05"), YearMonth.parse("2022-08")),
-                    opprettInntekt(YearMonth.parse("2023-01"), YearMonth.parse("2023-02")),
-                    opprettInntekt(YearMonth.parse("2023-03"), YearMonth.parse("2023-08")),
-                    opprettInntekt(YearMonth.parse("2023-08"), YearMonth.parse("2024-01")),
+                    opprettInntekt(ÅrMånedsperiode("2022-01" to "2022-03")),
+                    opprettInntekt(ÅrMånedsperiode("2022-05" to "2022-09")),
+                    opprettInntekt(ÅrMånedsperiode("2023-01" to "2023-03")),
+                    opprettInntekt(ÅrMånedsperiode("2023-03" to "2023-09")),
+                    opprettInntekt(ÅrMånedsperiode("2023-08" to "2024-02")),
                 )
 
             val hullPerioder = inntekter.finnHullIPerioder(LocalDate.parse("2023-01-01")).toList()
@@ -604,11 +614,11 @@ class ValiderInntektPerioderTest {
         fun `skal finne hull i perioder scenarie 6`() {
             val inntekter =
                 listOf(
-                    opprettInntekt(YearMonth.parse("2022-01"), YearMonth.parse("2023-05")),
-                    opprettInntekt(YearMonth.parse("2023-01"), YearMonth.parse("2023-02")),
-                    opprettInntekt(YearMonth.parse("2023-04"), YearMonth.parse("2023-08")),
-                    opprettInntekt(YearMonth.parse("2023-08"), YearMonth.parse("2023-09")),
-                    opprettInntekt(YearMonth.parse("2023-12"), YearMonth.parse("2024-01")),
+                    opprettInntekt(ÅrMånedsperiode("2022-01" to "2023-06")),
+                    opprettInntekt(ÅrMånedsperiode("2023-01" to "2023-03")),
+                    opprettInntekt(ÅrMånedsperiode("2023-04" to "2023-09")),
+                    opprettInntekt(ÅrMånedsperiode("2023-08" to "2023-10")),
+                    opprettInntekt(ÅrMånedsperiode("2023-12" to "2024-02")),
                 )
 
             val hullPerioder = inntekter.finnHullIPerioder(LocalDate.parse("2023-01-01")).toList()
@@ -625,11 +635,11 @@ class ValiderInntektPerioderTest {
         fun `skal finne hull i perioder scenarie 7`() {
             val inntekter =
                 listOf(
-                    opprettInntekt(YearMonth.parse("2022-01"), YearMonth.parse("2022-09")),
-                    opprettInntekt(YearMonth.parse("2022-07"), YearMonth.parse("2023-05")),
-                    opprettInntekt(YearMonth.parse("2023-03"), YearMonth.parse("2023-07")),
-                    opprettInntekt(YearMonth.parse("2023-09"), YearMonth.parse("2024-02")),
-                    opprettInntekt(YearMonth.parse("2023-10"), YearMonth.parse("2024-01")),
+                    opprettInntekt(ÅrMånedsperiode("2022-01" to "2022-10")),
+                    opprettInntekt(ÅrMånedsperiode("2022-07" to "2023-06")),
+                    opprettInntekt(ÅrMånedsperiode("2023-03" to "2023-08")),
+                    opprettInntekt(ÅrMånedsperiode("2023-09" to "2024-03")),
+                    opprettInntekt(ÅrMånedsperiode("2023-10" to "2024-02")),
                 )
 
             val hullPerioder = inntekter.finnHullIPerioder(LocalDate.parse("2022-01-01")).toList()
@@ -655,7 +665,7 @@ class ValiderInntektPerioderTest {
         fun `skal ikke finne hull i perioder hvis det bare finnes ett inntekt`() {
             val inntekter =
                 listOf(
-                    opprettInntekt(YearMonth.parse("2022-01"), null),
+                    opprettInntekt(ÅrMånedsperiode("2022-01" to null)),
                 )
 
             val hullPerioder = inntekter.finnHullIPerioder(LocalDate.parse("2023-01-01")).toList()
@@ -667,9 +677,9 @@ class ValiderInntektPerioderTest {
         fun `skal ikke finne hull i perioder når det er en periode med null datoTom`() {
             val inntekter =
                 listOf(
-                    opprettInntekt(YearMonth.parse("2022-01"), YearMonth.parse("2022-03")),
-                    opprettInntekt(YearMonth.parse("2022-08"), YearMonth.parse("2022-12")),
-                    opprettInntekt(YearMonth.parse("2022-04"), null),
+                    opprettInntekt(ÅrMånedsperiode("2022-01" to "2022-04")),
+                    opprettInntekt(ÅrMånedsperiode("2022-08" to "2023-01")),
+                    opprettInntekt(ÅrMånedsperiode("2022-04" to null)),
                 )
 
             val hullPerioder = inntekter.finnHullIPerioder(LocalDate.parse("2022-01-01"))
@@ -682,13 +692,11 @@ class ValiderInntektPerioderTest {
             val inntekter =
                 listOf(
                     opprettInntekt(
-                        YearMonth.parse("2022-02"),
-                        YearMonth.parse("2022-03"),
+                        ÅrMånedsperiode("2022-02" to "2022-04"),
                         type = Inntektsrapportering.BARNETILLEGG,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-06"),
-                        YearMonth.parse("2022-08"),
+                        ÅrMånedsperiode("2022-06" to "2022-09"),
                         type = Inntektsrapportering.BARNETILLEGG,
                     ),
                 )
@@ -707,23 +715,19 @@ class ValiderInntektPerioderTest {
             val inntekter =
                 listOf(
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        YearMonth.parse("2022-12"),
+                        ÅrMånedsperiode("2022-01" to "2023-01"),
                         type = Inntektsrapportering.AINNTEKT,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2023-01"),
-                        YearMonth.parse("2023-12"),
+                        ÅrMånedsperiode("2023-01" to "2024-01"),
                         type = Inntektsrapportering.AINNTEKT,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2023-03"),
-                        YearMonth.parse("2024-02"),
+                        ÅrMånedsperiode("2023-03" to "2024-03"),
                         type = Inntektsrapportering.AINNTEKT_BEREGNET_12MND,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2023-12"),
-                        YearMonth.parse("2024-02"),
+                        ÅrMånedsperiode("2023-12" to "2024-03"),
                         type = Inntektsrapportering.AINNTEKT_BEREGNET_3MND,
                     ),
                 )
@@ -750,33 +754,27 @@ class ValiderInntektPerioderTest {
             val inntekter =
                 listOf(
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.AINNTEKT,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.KAPITALINNTEKT,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.KAPITALINNTEKT,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.LIGNINGSINNTEKT,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.AINNTEKT_BEREGNET_12MND,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.AINNTEKT_BEREGNET_3MND,
                     ),
                 )
@@ -814,14 +812,12 @@ class ValiderInntektPerioderTest {
             val inntekter =
                 listOf(
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        YearMonth.parse("2022-05"),
+                        ÅrMånedsperiode("2022-01" to "2022-06"),
                         type = Inntektsrapportering.AINNTEKT_BEREGNET_12MND,
                         inntektstyper = listOf(Inntektstype.UTVIDET_BARNETRYGD),
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
                     ),
                 )
@@ -836,20 +832,17 @@ class ValiderInntektPerioderTest {
             val inntekter =
                 listOf(
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        YearMonth.parse("2022-05"),
+                        ÅrMånedsperiode("2022-01" to "2022-06"),
                         type = Inntektsrapportering.BARNETILLEGG,
                         inntektstyper = listOf(Inntektstype.BARNETILLEGG_PENSJON),
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.BARNETILLEGG,
                         inntektstyper = listOf(Inntektstype.BARNETILLEGG_PENSJON),
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.BARNETILLEGG,
                         inntektstyper = listOf(Inntektstype.BARNETILLEGG_AAP),
                     ),
@@ -874,26 +867,22 @@ class ValiderInntektPerioderTest {
             val inntekter =
                 listOf(
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        YearMonth.parse("2022-05"),
+                        ÅrMånedsperiode("2022-01" to "2022-06"),
                         type = Inntektsrapportering.BARNETILLEGG,
                         inntektstyper = listOf(Inntektstype.BARNETILLEGG_PENSJON),
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.BARNETILLEGG,
                         inntektstyper = listOf(Inntektstype.BARNETILLEGG_AAP),
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.BARNETILLEGG,
                         inntektstyper = listOf(Inntektstype.BARNETILLEGG_DNB),
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.BARNETILLEGG,
                         inntektstyper = listOf(Inntektstype.BARNETILLEGG_DAGPENGER),
                     ),
@@ -910,28 +899,23 @@ class ValiderInntektPerioderTest {
             val inntekter =
                 listOf(
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        YearMonth.parse("2022-05"),
+                        ÅrMånedsperiode("2022-01" to "2022-06"),
                         type = Inntektsrapportering.AINNTEKT_BEREGNET_12MND,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-03"),
-                        null,
+                        ÅrMånedsperiode("2022-03" to null),
                         type = Inntektsrapportering.AINNTEKT_BEREGNET_3MND,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-04"),
-                        null,
+                        ÅrMånedsperiode("2022-04" to null),
                         type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-08"),
-                        YearMonth.parse("2022-11"),
+                        ÅrMånedsperiode("2022-08" to "2022-12"),
                         type = Inntektsrapportering.KAPITALINNTEKT,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-09"),
-                        YearMonth.parse("2022-10"),
+                        ÅrMånedsperiode("2022-09" to "2022-11"),
                         type = Inntektsrapportering.KAPITALINNTEKT_EGNE_OPPLYSNINGER,
                     ),
                 )
@@ -968,18 +952,15 @@ class ValiderInntektPerioderTest {
             val inntekter =
                 listOf(
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.UTVIDET_BARNETRYGD,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.UTVIDET_BARNETRYGD,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.UTVIDET_BARNETRYGD,
                     ),
                 )
@@ -1004,23 +985,19 @@ class ValiderInntektPerioderTest {
             val inntekter =
                 listOf(
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.UTVIDET_BARNETRYGD,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.UTVIDET_BARNETRYGD,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-01"),
-                        null,
+                        ÅrMånedsperiode("2022-01" to null),
                         type = Inntektsrapportering.UTVIDET_BARNETRYGD,
                     ),
                     opprettInntekt(
-                        YearMonth.parse("2022-02"),
-                        null,
+                        ÅrMånedsperiode("2022-02" to null),
                         type = Inntektsrapportering.UTVIDET_BARNETRYGD,
                     ),
                 )
@@ -1056,15 +1033,13 @@ class ValiderInntektPerioderTest {
         val inntekter =
             setOf(
                 opprettInntekt(
-                    YearMonth.now().minusMonths(5),
-                    YearMonth.now().minusMonths(4),
+                    YearMonth.now().minusMonths(5)..YearMonth.now().minusMonths(4),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
                 ),
                 opprettInntekt(
-                    YearMonth.now().minusMonths(3),
-                    null,
+                    YearMonth.now().minusMonths(3)..null,
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
@@ -1100,15 +1075,13 @@ class ValiderInntektPerioderTest {
         val inntekter =
             setOf(
                 opprettInntekt(
-                    YearMonth.now().minusMonths(5),
-                    YearMonth.now().minusMonths(4),
+                    YearMonth.now().minusMonths(5)..YearMonth.now().minusMonths(4),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
                 ),
                 opprettInntekt(
-                    YearMonth.now().minusMonths(3),
-                    YearMonth.now(),
+                    YearMonth.now().minusMonths(3)..YearMonth.now(),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
@@ -1144,15 +1117,13 @@ class ValiderInntektPerioderTest {
         val inntekter =
             setOf(
                 opprettInntekt(
-                    YearMonth.now().minusMonths(6),
-                    YearMonth.now().minusMonths(5),
+                    YearMonth.now().minusMonths(6)..YearMonth.now().minusMonths(5),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
                 ),
                 opprettInntekt(
-                    YearMonth.now().minusMonths(4),
-                    YearMonth.now().minusMonths(3),
+                    YearMonth.now().minusMonths(4)..YearMonth.now().minusMonths(3),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
@@ -1178,15 +1149,13 @@ class ValiderInntektPerioderTest {
         val inntekter =
             setOf(
                 opprettInntekt(
-                    YearMonth.now().minusMonths(5),
-                    YearMonth.now().minusMonths(4),
+                    YearMonth.now().minusMonths(5)..YearMonth.now().minusMonths(4),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
                 ),
                 opprettInntekt(
-                    YearMonth.now().minusMonths(3),
-                    null,
+                    YearMonth.now().minusMonths(3)..null,
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
@@ -1213,15 +1182,13 @@ class ValiderInntektPerioderTest {
         val inntekter =
             setOf(
                 opprettInntekt(
-                    YearMonth.now().minusMonths(5),
-                    YearMonth.now().minusMonths(4),
+                    YearMonth.now().minusMonths(5)..YearMonth.now().minusMonths(4),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
                 ),
                 opprettInntekt(
-                    YearMonth.now().minusMonths(3),
-                    null,
+                    YearMonth.now().minusMonths(3)..null,
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     taMed = true,
                     type = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
@@ -1250,8 +1217,7 @@ class ValiderInntektPerioderTest {
         val inntekter =
             setOf(
                 opprettInntekt(
-                    YearMonth.now().minusMonths(5),
-                    YearMonth.now().minusMonths(4),
+                    YearMonth.now().minusMonths(5)..YearMonth.now().minusMonths(4),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     gjelderBarn = opprettRolle(barn3Ident, Rolletype.BARN, behandling = behandling),
                     taMed = true,
@@ -1259,8 +1225,7 @@ class ValiderInntektPerioderTest {
                     behandling = behandling,
                 ),
                 opprettInntekt(
-                    YearMonth.now().minusMonths(3),
-                    YearMonth.now().minusMonths(2),
+                    YearMonth.now().minusMonths(3)..YearMonth.now().minusMonths(2),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     gjelderBarn = opprettRolle(barn3Ident, Rolletype.BARN, behandling = behandling),
                     taMed = true,
@@ -1268,8 +1233,7 @@ class ValiderInntektPerioderTest {
                     behandling = behandling,
                 ),
                 opprettInntekt(
-                    YearMonth.now().minusMonths(5),
-                    YearMonth.now().minusMonths(4),
+                    YearMonth.now().minusMonths(5)..YearMonth.now().minusMonths(4),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     gjelderBarn = opprettRolle(barnIdent, Rolletype.BARN, behandling = behandling),
                     taMed = true,
@@ -1277,8 +1241,7 @@ class ValiderInntektPerioderTest {
                     behandling = behandling,
                 ),
                 opprettInntekt(
-                    YearMonth.now().minusMonths(3),
-                    null,
+                    YearMonth.now().minusMonths(3)..null,
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     gjelderBarn = opprettRolle(barnIdent, Rolletype.BARN, behandling = behandling),
                     taMed = true,
@@ -1286,8 +1249,7 @@ class ValiderInntektPerioderTest {
                     behandling = behandling,
                 ),
                 opprettInntekt(
-                    YearMonth.now().minusMonths(5),
-                    YearMonth.now().minusMonths(4),
+                    YearMonth.now().minusMonths(5)..YearMonth.now().minusMonths(4),
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     gjelderBarn = opprettRolle(barn2Ident, Rolletype.BARN, behandling = behandling),
                     taMed = true,
@@ -1295,8 +1257,7 @@ class ValiderInntektPerioderTest {
                     behandling = behandling,
                 ),
                 opprettInntekt(
-                    YearMonth.now().minusMonths(3),
-                    null,
+                    YearMonth.now().minusMonths(3)..null,
                     rolle = opprettRolle(bmIdent, Rolletype.BIDRAGSMOTTAKER, behandling = behandling),
                     gjelderBarn = opprettRolle(barn2Ident, Rolletype.BARN, behandling = behandling),
                     taMed = true,
@@ -1305,7 +1266,9 @@ class ValiderInntektPerioderTest {
                 ),
             )
 
-        val resultat = inntekter.mapValideringsfeilForYtelseSomGjelderBarn(Inntektsrapportering.BARNETILLEGG, YearMonth.now().minusMonths(5).atDay(1), roller).toList()
+        val resultat =
+            inntekter.mapValideringsfeilForYtelseSomGjelderBarn(Inntektsrapportering.BARNETILLEGG, YearMonth.now().minusMonths(5).atDay(1), roller)
+                .toList()
         resultat shouldHaveSize 1
         assertSoftly(resultat[0]) {
             hullIPerioder shouldHaveSize 0
@@ -1319,8 +1282,7 @@ class ValiderInntektPerioderTest {
         private val opphørsdato = LocalDate.parse("2024-06-01")
 
         private fun inntektSomSlutterFørOpphør(rolletype: Rolletype) = opprettInntekt(
-            YearMonth.parse("2024-01"),
-            YearMonth.parse("2024-03"),
+            ÅrMånedsperiode("2024-01" to "2024-04"),
             rolle = opprettRolle("12345", rolletype),
         )
 
@@ -1353,8 +1315,7 @@ fun opprettRolle(
 )
 
 fun opprettInntekt(
-    datoFom: YearMonth,
-    datoTom: YearMonth?,
+    periode: ÅrMånedsperiode,
     type: Inntektsrapportering = Inntektsrapportering.SAKSBEHANDLER_BEREGNET_INNTEKT,
     inntektstyper: List<Inntektstype> = emptyList(),
     rolle: Rolle = opprettRolle(behandling = oppretteBehandling(), data = testdataBM),
@@ -1362,8 +1323,8 @@ fun opprettInntekt(
     taMed: Boolean = true,
     behandling: Behandling = oppretteBehandling(),
 ) = Inntekt(
-    datoFom = datoFom.atDay(1),
-    datoTom = datoTom?.atEndOfMonth(),
+    datoFom = periode.fom.atDay(1),
+    datoTom = periode.til?.atDay(1)?.til2tom(),
     belop = BigDecimal.ONE,
     rolle = rolle,
     behandling = behandling,

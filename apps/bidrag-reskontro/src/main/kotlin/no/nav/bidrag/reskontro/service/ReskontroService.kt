@@ -6,6 +6,7 @@ import no.nav.bidrag.domene.ident.Organisasjonsnummer
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.domene.tid.Datoperiode
+import no.nav.bidrag.domene.tid.tom2til
 import no.nav.bidrag.reskontro.consumer.SkattReskontroConsumer
 import no.nav.bidrag.reskontro.dto.consumer.Bidragssak
 import no.nav.bidrag.reskontro.dto.consumer.ReskontroConsumerOutput
@@ -118,7 +119,7 @@ class ReskontroService(private val skattReskontroConsumer: SkattReskontroConsume
                         it.periodeSisteDatoFom?.let { fom ->
                             Datoperiode(
                                 LocalDateTime.parse(fom).toLocalDate(),
-                                it.periodeSisteDatoTom?.let { tom -> LocalDateTime.parse(tom).toLocalDate().plusDays(1) },
+                                it.periodeSisteDatoTom?.let { tom -> LocalDateTime.parse(tom).toLocalDate().tom2til() },
                             )
                         },
                         erStoppIUtbetaling = it.stoppUtbetaling == "J",
@@ -207,7 +208,7 @@ class ReskontroService(private val skattReskontroConsumer: SkattReskontroConsume
                         periode = it.periodeSisteDatoFom?.let { fom ->
                             Datoperiode(
                                 LocalDateTime.parse(fom).toLocalDate(),
-                                it.periodeSisteDatoTom?.let { tom -> LocalDateTime.parse(tom).toLocalDate().plusDays(1) },
+                                it.periodeSisteDatoTom?.let { tom -> LocalDateTime.parse(tom).toLocalDate().tom2til() },
                             )
                         },
                         barn = it.barnFodselsnr?.let { Personident(it) },

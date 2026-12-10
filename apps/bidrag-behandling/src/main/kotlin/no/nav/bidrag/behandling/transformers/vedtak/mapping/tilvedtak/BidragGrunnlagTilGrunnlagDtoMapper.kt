@@ -467,7 +467,7 @@ fun SkattegrunnlagGrunnlagDto.tilGrunnlagsobjekt(
     innhold =
     POJONode(
         InnhentetSkattegrunnlag(
-            periode = Datoperiode(periodeFra, periodeTil),
+            periode = periode,
             hentetTidspunkt = hentetTidspunkt,
             grunnlag =
             skattegrunnlagspostListe.map { post ->

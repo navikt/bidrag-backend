@@ -1,7 +1,6 @@
 package no.nav.bidrag.beregn.core.mapping
 
 import com.fasterxml.jackson.databind.node.POJONode
-import no.nav.bidrag.beregn.core.util.SjablonUtil.justerSjablonTomDato
 import no.nav.bidrag.commons.service.sjablon.Barnetilsyn
 import no.nav.bidrag.commons.service.sjablon.Bidragsevne
 import no.nav.bidrag.commons.service.sjablon.Forbruksutgifter
@@ -142,7 +141,7 @@ fun trinnvisSkattesatsTilGrunnlagsobjekt(periode: ÅrMånedsperiode, trinnliste:
 fun Sjablontall.tilGrunnlagsobjekt(sjablontallNavn: SjablonTallNavn): GrunnlagDto = sjablontallTilGrunnlagsobjekt(
     verdi = verdi!!,
     sjablontallNavn = sjablontallNavn,
-    periode = ÅrMånedsperiode(datoFom!!, justerSjablonTomDato(datoTom)),
+    periode = årmånedsperiode,
 )
 fun sjablontallTilGrunnlagsobjekt(periode: ÅrMånedsperiode, sjablontallNavn: SjablonTallNavn, verdi: BigDecimal): GrunnlagDto = GrunnlagDto(
     referanse = opprettSjablonreferanse(

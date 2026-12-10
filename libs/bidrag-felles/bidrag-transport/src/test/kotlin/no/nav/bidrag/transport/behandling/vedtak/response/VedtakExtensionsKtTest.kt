@@ -1,7 +1,6 @@
 package no.nav.bidrag.transport.behandling.vedtak.response
 
 import com.fasterxml.jackson.databind.node.POJONode
-import io.kotest.assertions.throwables.shouldNotThrow
 import io.kotest.matchers.shouldBe
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
@@ -20,6 +19,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.AldersjusteringDetalje
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.Person
 import no.nav.bidrag.transport.behandling.felles.grunnlag.VirkningstidspunktGrunnlag
+import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -141,7 +141,7 @@ class VedtakExtensionsKtTest {
                 vedtaksid = 1,
             )
 
-        vedtakDto.særbidragsperiode shouldBe Datoperiode(virkningstidspunkt.atDay(1), virkningstidspunkt.atEndOfMonth())
+        vedtakDto.særbidragsperiode shouldBe virkningstidspunkt.atDay(1)..virkningstidspunkt.atEndOfMonth()
     }
 
     @Test
@@ -187,7 +187,7 @@ class VedtakExtensionsKtTest {
                 type = Vedtakstype.FASTSETTELSE,
             )
 
-        vedtakDto.særbidragsperiode shouldBe Datoperiode(virkningstidspunkt.atDay(1), virkningstidspunkt.atEndOfMonth())
+        vedtakDto.særbidragsperiode shouldBe virkningstidspunkt.atDay(1)..virkningstidspunkt.atEndOfMonth()
     }
 
     @Test
@@ -271,7 +271,7 @@ class VedtakExtensionsKtTest {
 
         val stønadsendringDto = opprettStønadsendring(listOf(grunnlag.referanse))
 
-        shouldNotThrow<NoSuchElementException> { stønadsendringDto.finnSistePeriode() }
+        assertDoesNotThrow { stønadsendringDto.finnSistePeriode() }
     }
 }
 

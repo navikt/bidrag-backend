@@ -18,9 +18,9 @@ import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregn
 import no.nav.bidrag.behandling.transformers.vedtak.nullIfEmpty
 import no.nav.bidrag.domene.enums.diverse.Kilde
 import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
-import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
-import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.domene.tid.FomTomDatoperiodisertInklusiv
+import no.nav.bidrag.domene.tid.rangeTo
 import no.nav.bidrag.transport.felles.toYearMonth
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -67,7 +67,7 @@ open class Inntekt(
     )
     @JoinColumn(name = "gjelder_barn_rolle_id", nullable = true)
     open var gjelderBarnRolle: Rolle? = null,
-) {
+) : FomTomDatoperiodisertInklusiv {
     val gjelderIdent get() = (rolle?.ident ?: ident)!!
     val gjelderBarnIdent get() = gjelderBarnRolle?.ident ?: gjelderBarn
 
@@ -163,8 +163,11 @@ open class Inntekt(
     val datoFomEllerOpprinneligFom get() = datoFom ?: opprinneligFom
     val datoTomEllerOpprinneligFom get() = datoTom ?: opprinneligTom
 
-    val opprinneligPeriode get() = opprinneligFom?.let { ÅrMånedsperiode(it, opprinneligTom) }
-    val periode get() = datoFom?.let { ÅrMånedsperiode(it, datoTom) }
+    val opprinneligPeriode get() = opprinneligFom?.let { (it..opprinneligTom).toMånedsperiode() }
+    val periodeHvisAngitt get() = datoFom?.let { (it..datoTom).toMånedsperiode() }
+
+    override val fom get() = datoFom!!
+    override val tom get() = datoTom
 
     override fun toString(): String = try {
         "Inntekt($type, beløp=$belop, datoFom=$datoFom, " +

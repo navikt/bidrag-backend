@@ -1,7 +1,5 @@
 package no.nav.bidrag.domene.util
 
-import io.kotest.assertions.assertSoftly
-import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.shouldBe
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
@@ -21,6 +19,9 @@ import no.nav.bidrag.domene.enums.vedtak.BeregnTil
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.enums.vedtak.VirkningstidspunktÅrsakstype
+import org.junit.jupiter.api.Assertions.assertAll
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 
@@ -28,57 +29,43 @@ class VisningsnavnTest {
     @Test
     fun `Valider at alle kodeverdier for BeregnTil har visningsnavn`() {
         BeregnTil.entries.forEach {
-            withClue("${it.name} mangler visningsnavn") {
-                it.visningsnavn.intern.isNotEmpty() shouldBe true
-            }
+            assertTrue(it.visningsnavn.intern.isNotEmpty(), "${it.name} mangler visningsnavn")
         }
     }
 
     @Test
     fun `Valider at alle kodeverdier for Behandlingstype har visningsnavn`() {
         Behandlingstype.entries.forEach {
-            withClue("${it.name} mangler visningsnavn") {
-                it.visningsnavn.intern.isNotEmpty() shouldBe true
-            }
+            assertTrue(it.visningsnavn.intern.isNotEmpty(), "${it.name} mangler visningsnavn")
         }
     }
 
     @Test
     fun `Valider at alle kodeverdier for PrivatAvtaleType har visningsnavn`() {
         PrivatAvtaleType.entries.forEach {
-            withClue("${it.name} mangler visningsnavn") {
-                it.visningsnavn.intern.isNotEmpty() shouldBe true
-            }
+            assertTrue(it.visningsnavn.intern.isNotEmpty(), "${it.name} mangler visningsnavn")
         }
     }
 
     @Test
     fun `Valider at alle kodeverdier for Vedtakstype har visningsnavn`() {
         Vedtakstype.entries.forEach {
-            withClue("${it.name} mangler visningsnavn") {
-                it.visningsnavn.intern.isNotEmpty() shouldBe true
-            }
+            assertTrue(it.visningsnavn.intern.isNotEmpty(), "${it.name} mangler visningsnavn")
         }
     }
 
     @Test
     fun `Valider at alle kodeverdier for Samværsklasse har visningsnavn`() {
         Samværsklasse.entries.forEach {
-            withClue("${it.name} mangler visningsnavn") {
-                it.visningsnavn.intern.isNotEmpty() shouldBe true
-            }
+            assertTrue(it.visningsnavn.intern.isNotEmpty(), "${it.name} mangler visningsnavn")
         }
 
         SamværskalkulatorFerietype.entries.forEach {
-            withClue("${it.name} mangler visningsnavn") {
-                it.visningsnavn.intern.isNotEmpty() shouldBe true
-            }
+            assertTrue(it.visningsnavn.intern.isNotEmpty(), "${it.name} mangler visningsnavn")
         }
 
         SamværskalkulatorNetterFrekvens.entries.forEach {
-            withClue("${it.name} mangler visningsnavn") {
-                it.visningsnavn.intern.isNotEmpty() shouldBe true
-            }
+            assertTrue(it.visningsnavn.intern.isNotEmpty(), "${it.name} mangler visningsnavn")
         }
     }
 
@@ -94,27 +81,21 @@ class VisningsnavnTest {
     @Test
     fun `Valider at alle kodeverdier for SærbidragKategori har visningsnavn`() {
         Særbidragskategori.entries.forEach {
-            withClue("${it.name} mangler visningsnavn") {
-                it.visningsnavn.intern.isNotEmpty() shouldBe true
-            }
+            assertTrue(it.visningsnavn.intern.isNotEmpty(), "${it.name} mangler visningsnavn")
         }
     }
 
     @Test
     fun `Valider at alle kodeverdier for Engangsbeløptype har visningsnavn`() {
         Engangsbeløptype.entries.forEach {
-            withClue("${it.name} mangler visningsnavn") {
-                it.visningsnavn.intern.isNotEmpty() shouldBe true
-            }
+            assertTrue(it.visningsnavn.intern.isNotEmpty(), "${it.name} mangler visningsnavn")
         }
     }
 
     @Test
     fun `Valider at alle kodeverdier for Utgiftstype har visningsnavn`() {
         Utgiftstype.entries.forEach {
-            withClue("${it.name} mangler visningsnavn") {
-                it.visningsnavn.intern.isNotEmpty() shouldBe true
-            }
+            assertTrue(it.visningsnavn.intern.isNotEmpty(), "${it.name} mangler visningsnavn")
         }
     }
 
@@ -123,9 +104,7 @@ class VisningsnavnTest {
         @Test
         fun `Valider at alle kodeverdier har visningsnavn`() {
             Inntektstype.entries.forEach {
-                withClue("${it.name} mangler visningsnavn") {
-                    it.visningsnavn.intern.isNotEmpty() shouldBe true
-                }
+                assertTrue(it.visningsnavn.intern.isNotEmpty(), "${it.name} mangler visningsnavn")
             }
         }
     }
@@ -135,9 +114,7 @@ class VisningsnavnTest {
         @Test
         fun `Valider at alle kodeverdier har visningsnavn`() {
             VirkningstidspunktÅrsakstype.entries.forEach {
-                withClue("${it.name} mangler visningsnavn") {
-                    it.visningsnavn.intern.isNotEmpty() shouldBe true
-                }
+                assertTrue(it.visningsnavn.intern.isNotEmpty(), "${it.name} mangler visningsnavn")
             }
         }
     }
@@ -147,9 +124,7 @@ class VisningsnavnTest {
         @Test
         fun `Valider at alle kodeverdier har visningsnavn`() {
             Inntektsrapportering.entries.forEach {
-                withClue("${it.name} mangler visningsnavn") {
-                    it.visningsnavn.intern.isNotEmpty() shouldBe true
-                }
+                assertTrue(it.visningsnavn.intern.isNotEmpty(), "${it.name} mangler visningsnavn")
             }
         }
 
@@ -189,9 +164,7 @@ class VisningsnavnTest {
         @Test
         fun `Valider at alle kodeverdier har visningsnavn`() {
             Sivilstandskode.entries.forEach {
-                withClue("${it.name} mangler visningsnavn") {
-                    it.visningsnavn.intern.isNotEmpty() shouldBe true
-                }
+                assertTrue(it.visningsnavn.intern.isNotEmpty(), "${it.name} mangler visningsnavn")
             }
         }
 
@@ -209,55 +182,33 @@ class VisningsnavnTest {
         @Test
         fun `Valider at alle kodeverdier har visningsnavn`() {
             Bostatuskode.entries.forEach {
-                withClue("${it.name} mangler visningsnavn") {
-                    it.visningsnavn.intern.isNotEmpty() shouldBe true
-                }
+                assertTrue(it.visningsnavn.intern.isNotEmpty(), "${it.name} mangler visningsnavn")
             }
         }
 
         @Test
         fun `Skal hente visningsnavn for bostatus`() {
-            assertSoftly("Visningsnavn med forelder") {
-                val visningsnavn = Bostatuskode.MED_FORELDER.visningsnavn
+            val medForelder = Bostatuskode.MED_FORELDER.visningsnavn
+            val dokumentertSkolegang = Bostatuskode.DOKUMENTERT_SKOLEGANG.visningsnavn
+            val ikkeMedForelder = Bostatuskode.IKKE_MED_FORELDER.visningsnavn
+            val medVerge = Bostatuskode.MED_VERGE.visningsnavn
+            val alene = Bostatuskode.ALENE.visningsnavn
+            val deltBosted = Bostatuskode.DELT_BOSTED.visningsnavn
 
-                visningsnavn.intern shouldBe "Registrert på adresse"
-                visningsnavn.bruker[Språk.NB] shouldBe "Registrert på adresse"
-            }
-
-            assertSoftly("Visningsnavn med dokumentert skolegang") {
-                val visningsnavn = Bostatuskode.DOKUMENTERT_SKOLEGANG.visningsnavn
-
-                visningsnavn.intern shouldBe "Dokumentert skolegang"
-                visningsnavn.bruker[Språk.NB] shouldBe "Dokumentert skolegang"
-            }
-
-            assertSoftly("Visningsnavn med ikke med forelder") {
-                val visningsnavn = Bostatuskode.IKKE_MED_FORELDER.visningsnavn
-
-                visningsnavn.intern shouldBe "Ikke registrert på adresse"
-                visningsnavn.bruker[Språk.NB] shouldBe "Ikke registrert på adresse"
-            }
-
-            assertSoftly("Visningsnavn med verge") {
-                val visningsnavn = Bostatuskode.MED_VERGE.visningsnavn
-
-                visningsnavn.intern shouldBe "Bor med verge"
-                visningsnavn.bruker[Språk.NB] shouldBe "Bor med verge"
-            }
-
-            assertSoftly("Visningsnavn alene") {
-                val visningsnavn = Bostatuskode.ALENE.visningsnavn
-
-                visningsnavn.intern shouldBe "Bor alene"
-                visningsnavn.bruker[Språk.NB] shouldBe "Bor alene"
-            }
-
-            assertSoftly("Visningsnavn delt bosted") {
-                val visningsnavn = Bostatuskode.DELT_BOSTED.visningsnavn
-
-                visningsnavn.intern shouldBe "Delt bosted"
-                visningsnavn.bruker[Språk.NB] shouldBe "Delt bosted"
-            }
+            assertAll(
+                { assertEquals("Registrert på adresse", medForelder.intern) },
+                { assertEquals("Registrert på adresse", medForelder.bruker[Språk.NB]) },
+                { assertEquals("Dokumentert skolegang", dokumentertSkolegang.intern) },
+                { assertEquals("Dokumentert skolegang", dokumentertSkolegang.bruker[Språk.NB]) },
+                { assertEquals("Ikke registrert på adresse", ikkeMedForelder.intern) },
+                { assertEquals("Ikke registrert på adresse", ikkeMedForelder.bruker[Språk.NB]) },
+                { assertEquals("Bor med verge", medVerge.intern) },
+                { assertEquals("Bor med verge", medVerge.bruker[Språk.NB]) },
+                { assertEquals("Bor alene", alene.intern) },
+                { assertEquals("Bor alene", alene.bruker[Språk.NB]) },
+                { assertEquals("Delt bosted", deltBosted.intern) },
+                { assertEquals("Delt bosted", deltBosted.bruker[Språk.NB]) },
+            )
         }
     }
 
@@ -360,9 +311,7 @@ class VisningsnavnTest {
         @Test
         fun `Valider at alle kodeverdier har visningsnavn`() {
             Resultatkode.entries.forEach {
-                withClue("${it.name} mangler visningsnavn") {
-                    it.visningsnavn.intern.isNotEmpty() shouldBe true
-                }
+                assertTrue(it.visningsnavn.intern.isNotEmpty(), "${it.name} mangler visningsnavn")
             }
         }
 
