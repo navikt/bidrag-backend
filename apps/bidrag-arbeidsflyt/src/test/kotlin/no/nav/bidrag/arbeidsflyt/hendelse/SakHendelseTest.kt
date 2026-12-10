@@ -152,21 +152,24 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
     }
 
     @Test
-    fun `skal bevare sporingsdata mens flytting venter på aktivert funksjonsflagg`() {
+    fun `skal bevare en avbrutt flytting og sporingsdata når flagget slås av`() {
         val opprinneligSporing = Sporingsdata(
             correlationId = "første-hendelse",
             brukerident = "Z123456",
             saksbehandlersNavn = "Test Saksbehandler",
             enhetsnummer = "4806",
         )
-        val senereSporing = opprinneligSporing.copy(correlationId = "senere-hendelse")
+        stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(500)))
+        shouldThrow<HttpServerErrorException> { service.behandleHendelse(hendelse.copy(sporing = opprinneligSporing)) }
         disableUnleashFeature(UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE)
 
-        service.behandleHendelse(hendelse.copy(sporing = opprinneligSporing))
+        service.behandleHendelse(hendelse)
 
         lagretSak().sporing shouldBe opprinneligSporing
+        lagretSak().flytterFraEierfogder shouldBe setOf("4833")
+        stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(204)))
         enableUnleashFeature(UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE)
-        service.behandleHendelse(hendelse.copy(sporing = senereSporing))
+        service.behandleHendelse(hendelse)
 
         verify(
             1,
@@ -180,17 +183,30 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
     }
 
     @Test
-    fun `skal erstatte sporing når målenheten endres mens flytting er av`() {
+    fun `skal beholde avbrutt flytting når målenheten endres mens flagget er av`() {
         val førsteSporing = Sporingsdata(correlationId = "første-hendelse", brukerident = "Z123456", enhetsnummer = "4806")
+        val nySporing = førsteSporing.copy(correlationId = "ny-hendelse", enhetsnummer = "4802")
+        stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(500)))
+        shouldThrow<HttpServerErrorException> { service.behandleHendelse(hendelse.copy(sporing = førsteSporing)) }
         disableUnleashFeature(UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE)
-        service.behandleHendelse(hendelse.copy(sporing = førsteSporing))
         stubHentSak(sak.copy(eierfogd = Enhetsnummer("4802")))
 
-        service.behandleHendelse(hendelse)
+        service.behandleHendelse(hendelse.copy(sporing = nySporing))
 
         lagretSak().eierfogd shouldBe "4802"
         lagretSak().flytterFraEierfogder shouldBe setOf("4833", "4806")
-        lagretSak().sporing shouldBe null
+        lagretSak().sporing shouldBe nySporing
+        stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(204)))
+        enableUnleashFeature(UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE)
+
+        service.behandleHendelse(hendelse)
+
+        verify(
+            1,
+            postRequestedFor(urlEqualTo(FLYTT_URL))
+                .withRequestBody(matchingJsonPath("$.tilEnhet", equalTo("4802")))
+                .withRequestBody(matchingJsonPath("$.sporing.correlationId", equalTo("ny-hendelse"))),
+        )
     }
 
     @Nested
@@ -281,11 +297,23 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
 
             verify(0, postRequestedFor(urlEqualTo(FLYTT_URL)))
             lagretSak().eierfogd shouldBe "4806"
-            lagretSak().flytterFraEierfogder shouldBe setOf("4833")
+            lagretSak().flytterFraEierfogder shouldBe emptySet()
         }
 
         @Test
-        fun `skal samle fra-enheter mens flagget er av og flytte dem når flagget slås på`() {
+        fun `skal lagre ny sak uten ventende flytting når flagget er av`() {
+            testDataGenerator.sakRepository.deleteAll()
+            disableUnleashFeature(UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE)
+
+            service.behandleHendelse(hendelse)
+
+            lagretSak().eierfogd shouldBe "4806"
+            lagretSak().flytterFraEierfogder shouldBe emptySet()
+            verify(0, postRequestedFor(urlEqualTo(FLYTT_URL)))
+        }
+
+        @Test
+        fun `skal ikke etterflytte fra enheter som ble forlatt mens flagget var av`() {
             val enhetA = "4801"
             val enhetB = "4802"
             val enhetC = "4803"
@@ -304,8 +332,8 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
             stubHentSak(sak.copy(eierfogd = Enhetsnummer(enhetD)))
             service.behandleHendelse(hendelse)
 
-            val forventetForespørsel = """{"saksnummer":"1234567","fraEnheter":["$enhetA","$enhetB","$enhetC"],"tilEnhet":"$enhetD"}"""
-            val forventetOppgaveforespørsel = """{"saksnummer":"1234567","fraEnheter":["$enhetA","$enhetB","$enhetC"],"tilEnhet":"$enhetD","sporing":null}"""
+            val forventetForespørsel = """{"saksnummer":"1234567","fraEnheter":["$enhetC"],"tilEnhet":"$enhetD"}"""
+            val forventetOppgaveforespørsel = """{"saksnummer":"1234567","fraEnheter":["$enhetC"],"tilEnhet":"$enhetD","sporing":null}"""
             verify(
                 1,
                 postRequestedFor(urlEqualTo(FLYTT_BEHANDLINGER_URL))
@@ -448,6 +476,37 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
 
             testDataGenerator.hentDlKafka() shouldBe emptyList()
             verify(1, postRequestedFor(urlEqualTo(FLYTT_URL)))
+        }
+
+        @Test
+        fun `skal vente med avbrutt flytting i DLQ til flagget er på`() {
+            stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(500)))
+            shouldThrow<HttpServerErrorException> { service.behandleHendelse(hendelse) }
+            disableUnleashFeature(UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE)
+
+            scheduler.processMessages()
+
+            testDataGenerator.hentDlKafka().size shouldBe 1
+            verify(0, postRequestedFor(urlEqualTo(FLYTT_URL)))
+            stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(204)))
+            enableUnleashFeature(UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE)
+
+            scheduler.processMessages()
+
+            testDataGenerator.hentDlKafka() shouldBe emptyList()
+            verify(1, postRequestedFor(urlEqualTo(FLYTT_URL)))
+        }
+
+        @Test
+        fun `skal oppdatere eierfogd fra DLQ når flagget er av og ingen flytting venter`() {
+            disableUnleashFeature(UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE)
+
+            scheduler.processMessages()
+
+            testDataGenerator.hentDlKafka() shouldBe emptyList()
+            lagretSak().eierfogd shouldBe "4806"
+            lagretSak().flytterFraEierfogder shouldBe emptySet()
+            verify(0, postRequestedFor(urlEqualTo(FLYTT_URL)))
         }
 
         @Test
