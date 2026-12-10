@@ -5,7 +5,6 @@ import no.nav.bidrag.beregn.core.dto.SjablonResultatGrunnlagCore
 import no.nav.bidrag.beregn.core.exception.UgyldigInputException
 import no.nav.bidrag.beregn.core.mapping.mapTilGrunnlag
 import no.nav.bidrag.beregn.core.service.BeregnService
-import no.nav.bidrag.beregn.core.util.SjablonUtil.justerSjablonTomDato
 import no.nav.bidrag.beregn.særbidrag.ManglerVurderingAvRimeligÅInnvilgeException
 import no.nav.bidrag.beregn.særbidrag.core.bidragsevne.BidragsevneCore
 import no.nav.bidrag.beregn.særbidrag.core.bidragsevne.dto.BeregnBidragsevneGrunnlagCore
@@ -104,7 +103,7 @@ internal class BeregnSærbidragService(
     ): Resultatkode? = if (vedtakstype == Vedtakstype.FASTSETTELSE) {
         val forskuddssats = sjablonListe.sjablonSjablontallResponse
             .filter { it.typeSjablon == SjablonTallNavn.FORSKUDDSSATS_BELØP.id }
-            .first { beregningsperiode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
+            .first { it.årmånedsperiode overlapper beregningsperiode }
         if (delberegningUtgift.sumGodkjent < forskuddssats.verdi) Resultatkode.GODKJENT_BELØP_ER_LAVERE_ENN_FORSKUDDSSATS else null
     } else {
         null
@@ -169,7 +168,7 @@ internal class BeregnSærbidragService(
             }?.let {
                 val forskuddssats = sjablonListe.sjablonSjablontallResponse
                     .filter { it.typeSjablon == SjablonTallNavn.FORSKUDDSSATS_BELØP.id }
-                    .first { beregnGrunnlag.periode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
+                    .first { it.årmånedsperiode overlapper beregnGrunnlag.periode }
                 return lagResponsGodkjentBeløpUnderForskuddssats(beregnGrunnlag, forskuddssats)
             }
         }

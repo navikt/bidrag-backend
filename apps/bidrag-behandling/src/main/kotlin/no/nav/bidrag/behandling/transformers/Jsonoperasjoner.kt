@@ -24,21 +24,3 @@ class Jsonoperasjoner {
         inline fun <reified T> jsonTilObjekt(json: String) = commonObjectmapper.readValue<T>(json)
     }
 }
-
-object PeriodeDeserialiserer : JsonDeserializer<Periode<LocalDate>>() {
-    override fun deserialize(
-        p0: JsonParser?,
-        p1: DeserializationContext?,
-    ): Periode<LocalDate> {
-        val node = p0?.readValueAsTree<JsonNode>()
-
-        val fom = node?.get("fom")?.asText()?.let { LocalDate.parse(it) }
-        val tom = node?.get("til")?.asText()?.let { LocalDate.parse(it) }
-
-        if (fom == null) {
-            log.warn { "Fra-og-med-dato settes til 25 år tilbake i tid." }
-        }
-
-        return Datoperiode(fom ?: LocalDate.now().minusYears(25), tom)
-    }
-}

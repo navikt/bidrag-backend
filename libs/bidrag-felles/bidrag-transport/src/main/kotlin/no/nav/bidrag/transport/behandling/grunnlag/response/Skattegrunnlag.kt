@@ -1,6 +1,7 @@
 package no.nav.bidrag.transport.behandling.grunnlag.response
 
 import io.swagger.v3.oas.annotations.media.Schema
+import no.nav.bidrag.domene.tid.PeriodeFraPeriodeTilDatoperiodisert
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -9,9 +10,9 @@ data class SkattegrunnlagDto(
     @Schema(description = "Id til personen inntekten er rapportert for")
     val personId: String,
     @Schema(description = "Periode fra")
-    val periodeFra: LocalDate,
+    override val periodeFra: LocalDate,
     @Schema(description = "Periode frem til")
-    val periodeTil: LocalDate,
+    override val periodeTil: LocalDate,
     @Schema(description = "Angir om en inntektsopplysning er aktiv")
     val aktiv: Boolean,
     @Schema(description = "Tidspunkt inntekten taes i bruk")
@@ -22,18 +23,18 @@ data class SkattegrunnlagDto(
     val hentetTidspunkt: LocalDateTime,
     @Schema(description = "Liste over poster med skattegrunnlag")
     val skattegrunnlagListe: List<SkattegrunnlagspostDto>,
-)
+) : PeriodeFraPeriodeTilDatoperiodisert
 
 data class SkattegrunnlagGrunnlagDto(
     @Schema(description = "Id til personen inntekten er rapportert for")
     val personId: String,
     @Schema(description = "Periode fra")
-    val periodeFra: LocalDate,
+    override val periodeFra: LocalDate,
     @Schema(description = "Periode frem til")
-    val periodeTil: LocalDate,
+    override val periodeTil: LocalDate,
     @Schema(description = "Liste over poster med skattegrunnlag")
     val skattegrunnlagspostListe: List<SkattegrunnlagspostDto>,
-)
+) : PeriodeFraPeriodeTilDatoperiodisert
 
 data class SkattegrunnlagspostDto(
     @Schema(description = "Type skattegrunnlag: Ordinær eller Svalbard")
@@ -48,8 +49,8 @@ data class SkattegrunnlagspostDto(
     val beløp: BigDecimal = belop,
     @Schema(
         description =
-        "Tekniske navnet på inntektsposten. Er samme verdi som \"Summert skattegrunnlag\"" +
-            " fra NAV kodeverk ( https://kodeverk-web.dev.adeo.no/kodeverksoversikt/kodeverk/Summert%20skattegrunnlag )",
+            "Tekniske navnet på inntektsposten. Er samme verdi som \"Summert skattegrunnlag\"" +
+                    " fra NAV kodeverk ( https://kodeverk-web.dev.adeo.no/kodeverksoversikt/kodeverk/Summert%20skattegrunnlag )",
     )
     val kode: String = inntektType,
 )

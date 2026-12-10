@@ -1420,7 +1420,7 @@ private fun Inntekt.tilNotatInntektDto() = NotatInntektDto(
         BigDecimal.ZERO,
     ),
     // Kapitalinntekt kan ha negativ verdi. Dette skal ikke vises i frontend
-    periode = periode,
+    periode = periodeHvisAngitt,
     opprinneligPeriode =
     opprinneligFom?.let {
         ÅrMånedsperiode(

@@ -648,16 +648,14 @@ class BeregningService(
                     pa.rolle!!.mapTilResultatBarn(),
                     opphørsdato = pa.rolle!!.opphørsdato?.toYearMonth(),
                     beregningInnkrevingsgrunnlag = true,
-                    `løperBidrag` = pa.rolle?.let { behandling.finnesLøpendeBidragForRolle(it) } == true,
+                    løperBidrag = pa.rolle?.let { behandling.finnesLøpendeBidragForRolle(it) } == true,
                     resultat =
                     BeregnetBarnebidragResultat(
                         beregnetBarnebidragPeriodeListe =
                         perioder.first
                             .filter {
                                 it.periode.til == null ||
-                                    it.periode.overlapper(
-                                        ÅrMånedsperiode(pa.rolle!!.virkningstidspunkt!!, pa.rolle!!.opphørsdato),
-                                    )
+                                    it overlapper ÅrMånedsperiode(pa.rolle!!.virkningstidspunkt!!, pa.rolle!!.opphørsdato)
                             }.map {
                                 it.copy(
                                     periode =

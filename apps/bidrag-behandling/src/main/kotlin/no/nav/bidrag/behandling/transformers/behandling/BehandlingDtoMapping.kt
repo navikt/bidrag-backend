@@ -666,7 +666,7 @@ fun Map<Grunnlagsdatatype, GrunnlagFeilDto?>.tilGrunnlagsinnhentingsfeil(behandl
                 ?: behandling.bidragsmottaker!!.tilDto(),
             feilmelding = feil.value?.feilmelding ?: "Uspesifisert feil oppstod ved innhenting av grunnlag",
             grunnlagsdatatype = feil.key,
-            periode = feil.value?.periodeFra?.let { Datoperiode(feil.value?.periodeFra!!, feil.value?.periodeTil) },
+            periode = feil.value?.datoperiode,
         )
     }.toSet()
 

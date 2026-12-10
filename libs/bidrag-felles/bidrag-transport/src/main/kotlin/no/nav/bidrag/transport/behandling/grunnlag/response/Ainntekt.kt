@@ -1,6 +1,7 @@
 package no.nav.bidrag.transport.behandling.grunnlag.response
 
 import io.swagger.v3.oas.annotations.media.Schema
+import no.nav.bidrag.domene.tid.PeriodeFraPeriodeTilDatoperiodisert
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -28,12 +29,12 @@ data class AinntektGrunnlagDto(
     @Schema(description = "Id til personen inntekten er rapportert for")
     val personId: String,
     @Schema(description = "Periode fra-dato")
-    val periodeFra: LocalDate,
+    override val periodeFra: LocalDate,
     @Schema(description = "Periode til-dato")
-    val periodeTil: LocalDate,
+    override val periodeTil: LocalDate,
     @Schema(description = "Liste over poster for innhentede inntektsposter")
     val ainntektspostListe: List<AinntektspostDto>,
-)
+) : PeriodeFraPeriodeTilDatoperiodisert
 
 data class AinntektspostDto(
     @Schema(description = "Perioden innteksposten er utbetalt YYYYMM")

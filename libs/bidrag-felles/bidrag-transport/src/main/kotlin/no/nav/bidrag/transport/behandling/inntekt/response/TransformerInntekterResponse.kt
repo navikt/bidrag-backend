@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema
 import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
 import no.nav.bidrag.domene.enums.inntekt.Inntektstype
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.domene.tid.ÅrMånedsperiodisert
 import no.nav.bidrag.transport.behandling.felles.grunnlag.Grunnlagsreferanse
 import java.math.BigDecimal
 import java.time.YearMonth
@@ -33,13 +34,13 @@ data class SummertÅrsinntekt(
     @Schema(description = "Summert inntekt for perioden, omgjort til årsinntekt", example = "600000")
     val sumInntekt: BigDecimal,
     @Schema(description = "Perioden inntekten gjelder for (fom-til)")
-    val periode: ÅrMånedsperiode,
+    override val periode: ÅrMånedsperiode,
     @Schema(description = "Id til barnet inntekten mottas for, brukes for kontantstøtte og barnetillegg")
     val gjelderBarnPersonId: String = "",
     @Schema(description = "Liste over inntektsposter (generisk, avhengig av type) som utgjør grunnlaget for summert inntekt")
     val inntektPostListe: List<InntektPost> = emptyList(),
     val grunnlagsreferanseListe: List<Grunnlagsreferanse> = emptyList(),
-)
+) : ÅrMånedsperiodisert
 
 data class InntektPost(
     @Schema(description = "Kode for inntektspost", example = "bonus")

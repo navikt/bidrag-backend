@@ -60,6 +60,8 @@ import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.tid.Datoperiode
+import no.nav.bidrag.domene.tid.DatoperiodeInklusivDto
+import no.nav.bidrag.domene.tid.rangeUntil
 import no.nav.bidrag.transport.behandling.felles.grunnlag.NotatGrunnlag
 import no.nav.bidrag.transport.felles.ifTrue
 import org.springframework.http.HttpStatus
@@ -72,8 +74,8 @@ private val log = KotlinLogging.logger {}
 fun Behandling.kanSkriveVurderingAvSkolegangAlle() = søknadsbarn.any { kanSkriveVurderingAvSkolegang(it) }
 
 fun Behandling.kanSkriveVurderingAvSkolegang(rolle: Rolle) = (rolle.stønadstype ?: stonadstype) == Stønadstype.BIDRAG18AAR &&
-    vedtakstype != Vedtakstype.OPPHØR &&
-    (rolle.avslag == null || listOf(Resultatkode.IKKE_DOKUMENTERT_SKOLEGANG).contains(rolle.avslag))
+        vedtakstype != Vedtakstype.OPPHØR &&
+        (rolle.avslag == null || listOf(Resultatkode.IKKE_DOKUMENTERT_SKOLEGANG).contains(rolle.avslag))
 
 fun OppdaterOpphørsdatoRequestDto.valider(behandling: Behandling) {
     if (opphørsdato == null) return
@@ -309,7 +311,7 @@ fun OppdatereUtgift.validerUtgiftspost(behandling: Behandling): List<String> {
         if (type?.tilUtgiftstype()?.kategori != Særbidragskategori.KONFIRMASJON) {
             feilliste.add(
                 "Type $type er ikke gyldig for" +
-                    " behandling med kategori ${Særbidragskategori.KONFIRMASJON}",
+                        " behandling med kategori ${Særbidragskategori.KONFIRMASJON}",
             )
         }
     }
@@ -423,7 +425,7 @@ fun Behandling.manglerPrivatAvtaleBegrunnelseAndreBarn(): Boolean {
     val notatPrivatAvtaleAndreBarn =
         notater.find {
             it.type == NotatGrunnlag.NotatType.PRIVAT_AVTALE &&
-                it.rolle.ident == bidragspliktig?.ident
+                    it.rolle.ident == bidragspliktig?.ident
         }
     return privatAvtale.any { it.rolle == null } && notatPrivatAvtaleAndreBarn == null
 }
@@ -432,7 +434,7 @@ fun PrivatAvtale.validerePrivatAvtale(): PrivatAvtaleValideringsfeilDto {
     val notatPrivatAvtale =
         behandling.notater.find {
             it.type == NotatGrunnlag.NotatType.PRIVAT_AVTALE &&
-                if (rolle == null) it.rolle.ident == behandling.bidragspliktig?.ident else rolle?.erSammeRolle(it.rolle) == true
+                    if (rolle == null) it.rolle.ident == behandling.bidragspliktig?.ident else rolle?.erSammeRolle(it.rolle) == true
         }
     return PrivatAvtaleValideringsfeilDto(
         privatAvtaleId = id!!,
@@ -440,58 +442,49 @@ fun PrivatAvtale.validerePrivatAvtale(): PrivatAvtaleValideringsfeilDto {
         manglerAvtaledato = utledetAvtaledato == null,
         manglerAvtaletype = avtaleType == null,
         perioderOverlapperMedLøpendeBidrag =
-        if (behandling.erInnkreving) {
-            emptySet()
-        } else if (rolle != null) {
-            behandling.finnPerioderSomOverlapperMedLøpendeBidrag(
-                perioder.map {
-                    it.tilDatoperiode()
-                },
-                rolle!!,
-            )
-        } else if (personIdent != null) {
-            behandling
-                .finnPerioderSomOverlapperMedLøpendeBidragForAndreBarn(
-                    perioder.map {
-                        it.tilDatoperiode()
-                    },
+            if (behandling.erInnkreving) {
+                emptySet()
+            } else if (rolle != null) {
+                behandling.finnPerioderSomOverlapperMedLøpendeBidrag(
+                    perioder.map { it.periode },
+                    rolle!!,
+                )
+            } else if (personIdent != null) {
+                behandling.finnPerioderSomOverlapperMedLøpendeBidragForAndreBarn(
+                    perioder.map { it.periode },
                     personIdent!!,
                     stønadstype ?: Stønadstype.BIDRAG,
                 )
-        } else {
-            emptySet()
-        },
+            } else {
+                emptySet()
+            },
         ingenLøpendePeriode =
-        when {
-            perioderInnkreving.isEmpty() -> true
-            else -> false
-        },
+            when {
+                perioderInnkreving.isEmpty() -> true
+                else -> false
+            },
         manglerBegrunnelse = if (rolle == null) false else !behandling.erKlageEllerOmgjøring && notatPrivatAvtale?.innhold.isNullOrEmpty(),
         finnesPerioderFør18Årsdag =
-        if (stønadstype == Stønadstype.BIDRAG18AAR) {
-            val minDato = personFødselsdato.tilDato18årsBidrag()
-            perioder.any {
-                it.fom.isBefore(minDato)
-            }
-        } else {
-            false
-        },
+            if (stønadstype == Stønadstype.BIDRAG18AAR) {
+                val minDato = personFødselsdato.tilDato18årsBidrag()
+                perioder.any {
+                    it.fom.isBefore(minDato)
+                }
+            } else {
+                false
+            },
         finnesPerioderEtter18Årsdag =
-        if (stønadstype == Stønadstype.BIDRAG) {
-            val maksDato = personFødselsdato.tilDato18årsBidrag()
-            perioder.any {
-                it.fom >= maksDato || (it.tom != null && it.tom!! > maksDato)
-            }
-        } else {
-            false
-        },
-        måVelgeVedtakHvisAvtaletypeErVedtakFraNav =
-        behandling.erInnkreving && avtaleType == PrivatAvtaleType.VEDTAK_FRA_NAV && valgtVedtakFraNav == null,
-        overlappendePerioder =
-        if (avtaleType != PrivatAvtaleType.VEDTAK_FRA_NAV) {
-            perioder
-                .map { Pair(it.id!!, it.tilDatoperiode()) }
-                .finnOverlappendePerioder()
+            if (stønadstype == Stønadstype.BIDRAG) {
+                val maksDato = personFødselsdato.tilDato18årsBidrag()
+                perioder.any {
+                    it.fom >= maksDato || (it.tom != null && it.tom!! > maksDato)
+                }
+            } else {
+                false
+            },
+        måVelgeVedtakHvisAvtaletypeErVedtakFraNav = behandling.erInnkreving && avtaleType == PrivatAvtaleType.VEDTAK_FRA_NAV && valgtVedtakFraNav == null,
+        overlappendePerioder = if (avtaleType != PrivatAvtaleType.VEDTAK_FRA_NAV) {
+            perioder.map { Pair(it.id!!, it.periode) }.finnOverlappendePerioder()
         } else {
             emptySet()
         },
@@ -499,10 +492,7 @@ fun PrivatAvtale.validerePrivatAvtale(): PrivatAvtaleValideringsfeilDto {
 }
 
 fun Husstandsmedlem.validereAndreVoksneIHusstanden(virkniningstidspunkt: LocalDate): AndreVoksneIHusstandenPeriodeseringsfeil {
-    val hullIPerioder =
-        this.perioder
-            .map { it.tilDatoperiode() }
-            .finnHullIPerioder(virkniningstidspunkt, behandling.globalOpphørsdato)
+    val hullIPerioder = this.perioder.map { it.periode }.finnHullIPerioder(virkniningstidspunkt, behandling.globalOpphørsdato)
     return AndreVoksneIHusstandenPeriodeseringsfeil(
         hullIPerioder,
         overlappendePerioder = this.perioder.finneOverlappendeBostatusperioder(),
@@ -520,19 +510,14 @@ fun Husstandsmedlem.validereBoforhold(
     val opphørsdato = rolle?.finnOpphørsdatoBoforhold()
 
     val hullIPerioder =
-        this.perioder
-            .map { it.tilDatoperiode() }
-            .finnHullIPerioder(maxOf(beregnFraDato, this.fødselsdato ?: this.rolle!!.fødselsdato), opphørsdato)
+        this.perioder.map { it.periode }.finnHullIPerioder(maxOf(beregnFraDato, this.fødselsdato ?: this.rolle!!.fødselsdato), opphørsdato)
     if (validerePerioder) {
         valideringsfeil.add(
             BoforholdPeriodeseringsfeil(
                 this,
                 hullIPerioder,
                 overlappendePerioder = this.perioder.finneOverlappendeBostatusperioder(),
-                ugyldigSluttperiode =
-                this.perioder
-                    .map { it.tilDatoperiode() }
-                    .ugyldigSluttperiode(opphørsdato),
+                ugyldigSluttperiode = this.perioder.map { it.periode }.ugyldigSluttperiode(opphørsdato),
                 manglerPerioder = this.perioder.isEmpty(),
                 fremtidigPeriode = this.inneholderFremtidigeBoforholdsperioder(),
             ),
@@ -555,8 +540,7 @@ fun Set<Husstandsmedlem>.validerBoforhold(virkniningstidspunkt: LocalDate): Set<
                 valideringsfeil.add(
                     BoforholdPeriodeseringsfeil(
                         manglerPerioder = true,
-                        husstandsmedlem =
-                        Husstandsmedlem(
+                        husstandsmedlem = Husstandsmedlem(
                             b,
                             fødselsdato = rolle.fødselsdato,
                             navn = rolle.navn,
@@ -574,7 +558,7 @@ fun Set<Husstandsmedlem>.validerBoforhold(virkniningstidspunkt: LocalDate): Set<
 fun Set<Sivilstand>.validereSivilstand(virkningstidspunkt: LocalDate): SivilstandPeriodeseringsfeil {
     val kanIkkeVæreSenereEnnDato = maxOf(LocalDate.now().withDayOfMonth(1), virkningstidspunkt.withDayOfMonth(1))
     return SivilstandPeriodeseringsfeil(
-        map { it.tilDatoperiode() }.finnHullIPerioder(virkningstidspunkt),
+        map { it.periode }.finnHullIPerioder(virkningstidspunkt),
         fremtidigPeriode = any { it.datoFom.isAfter(kanIkkeVæreSenereEnnDato) },
         manglerPerioder = isEmpty(),
         overlappendePerioder = finnSivilstandOverlappendePerioder(),
@@ -594,11 +578,8 @@ fun Behandling.finnPerioderSomOverlapperMedLøpendeBidragForAndreBarn(
             ?.periodeListe ?: emptyList()
     return perioder
         .sortedBy { it.fom }
-        .filter {
-            løpendeBidrag.any { lb ->
-                it.overlapper(Datoperiode(lb.periode.fom, lb.periode.til))
-            }
-        }.map {
+        .filter { løpendeBidrag.any { lb -> it overlapper lb.periode.toDatoperiode() } }
+        .map {
             // Valideringsresponsen bruker inklusiv tom-dato, selv om perioden internt har eksklusiv til.
             it.copy(til = it.til?.minusDays(1))
         }.toSet()
@@ -612,64 +593,42 @@ fun Behandling.finnPerioderSomOverlapperMedLøpendeBidrag(
     return perioder
         .sortedBy { it.fom }
         .filter {
-            løpendeBidrag.any { lb ->
-                it.overlapper(Datoperiode(lb.fom, lb.til))
-            }
+            løpendeBidrag.any { lb -> it overlapper lb.toDatoperiode() }
         }.map {
             // Valideringsresponsen bruker inklusiv tom-dato, selv om perioden internt har eksklusiv til.
             it.copy(til = it.til?.minusDays(1))
         }.toSet()
 }
 
-fun List<Pair<Long, Datoperiode>>.finnOverlappendePerioder(): Set<no.nav.bidrag.behandling.dto.v2.felles.OverlappendePeriode> = sortedBy { it.second.fom }
-    .flatMapIndexed { index, periode ->
-        sortedBy { it.second.fom }
-            .drop(index + 1)
-            .filter { nestePeriode ->
-                nestePeriode.second.overlapper(periode.second)
-            }.map { nesteBostatusperiode ->
+fun List<Pair<Long, Datoperiode>>.finnOverlappendePerioder(): Set<no.nav.bidrag.behandling.dto.v2.felles.OverlappendePeriode> =
+    sortedBy { it.second.fom }
+        .zipWithNext { periode, nestePeriode ->
+            (periode.second snitt nestePeriode.second)?.let {
                 no.nav.bidrag.behandling.dto.v2.felles.OverlappendePeriode(
-                    Datoperiode(
-                        maxOf(periode.second.fom, nesteBostatusperiode.second.fom),
-                        // Frontenden forventer inklusiv tom-dato i DTO-en, mens Datoperiode bruker eksklusiv til.
-                        minOfNullable(periode.second.til, nesteBostatusperiode.second.til)?.minusDays(1),
-                    ),
-                    mutableSetOf(periode.first, nesteBostatusperiode.first),
+                    DatoperiodeInklusivDto(it),
+                    mutableSetOf(periode.first, nestePeriode.first),
                 )
             }
-    }.toSet()
+        }
+        .filterNotNull()
+        .toSet()
 
-private fun Set<Sivilstand>.finnSivilstandOverlappendePerioder() = sortedBy { it.datoFom }.flatMapIndexed { index, sivilstand ->
-    sortedBy { it.datoFom }.drop(index + 1).mapNotNull { nesteSivilstand ->
-        if (sivilstand.tilDatoperiode().overlapper(nesteSivilstand.tilDatoperiode())) {
+private fun Set<Sivilstand>.finnSivilstandOverlappendePerioder() = sortedBy { it.datoFom }
+    .zipWithNext { periode, nestePeriode ->
+        (periode.periode snitt nestePeriode.periode)?.let {
             SivilstandOverlappendePeriode(
-                Datoperiode(
-                    maxOf(sivilstand.datoFom, nesteSivilstand.datoFom),
-                    minOfNullable(sivilstand.datoTom, nesteSivilstand.datoTom),
-                ),
-                setOf(sivilstand.sivilstand, nesteSivilstand.sivilstand),
+                DatoperiodeInklusivDto(it),
+                setOf(periode.sivilstand, nestePeriode.sivilstand),
             )
-        } else {
-            null
         }
     }
-}
+    .filterNotNull()
 
-private fun Set<Bostatusperiode>.finneOverlappendeBostatusperioder() = sortedBy { it.datoFom }.flatMapIndexed { index, bostatusperiode ->
-    sortedBy { it.datoFom }
-        .drop(index + 1)
-        .filter { nesteHusstandsperiode ->
-            nesteHusstandsperiode.tilDatoperiode().overlapper(bostatusperiode.tilDatoperiode())
-        }.map { nesteBostatusperiode ->
-            OverlappendeBostatusperiode(
-                Datoperiode(
-                    maxOf(bostatusperiode.datoFom!!, nesteBostatusperiode.datoFom!!),
-                    minOfNullable(bostatusperiode.datoTom, nesteBostatusperiode.datoTom),
-                ),
-                setOf(bostatusperiode.bostatus, nesteBostatusperiode.bostatus),
-            )
-        }
-}
+private fun Set<Bostatusperiode>.finneOverlappendeBostatusperioder() = sortedBy { it.datoFom }
+    .zipWithNext { periode, nestePeriode ->
+        (periode.periode snitt nestePeriode.periode)
+            ?.let { OverlappendeBostatusperiode(it, setOf(periode.bostatus, nestePeriode.bostatus)) }
+    }.filterNotNull()
 
 fun List<Datoperiode>.ugyldigSluttperiode(
     opphørsdato: LocalDate? = null,
@@ -690,7 +649,7 @@ fun List<Datoperiode>.finnHullIPerioder(
     val perioderSomSkalSjekkes = sortedBy { it.fom }
     val førstePeriode = perioderSomSkalSjekkes.firstOrNull()
     if (førstePeriode != null && virkniningstidspunkt.isBefore(førstePeriode.fom)) {
-        hullPerioder.add(Datoperiode(virkniningstidspunkt, førstePeriode.fom))
+        hullPerioder.add(virkniningstidspunkt..<førstePeriode.fom)
     }
     var senesteTilPeriode = førstePeriode?.til ?: LocalDate.MAX
     perioderSomSkalSjekkes.forEachIndexed { index, periode ->
@@ -736,20 +695,14 @@ fun List<Inntekt>.finnHullIPerioder(
     virkniningstidspunkt: LocalDate,
     opphørsdato: LocalDate? = null,
 ): List<Datoperiode> {
-    val perioderSomSkalSjekkes =
-        filter { it.taMed && !it.kanHaHullIPerioder() }
-            .sortedBy { it.datoFom }
-            .map { it.tilDatoperiode() }
+    val perioderSomSkalSjekkes = filter { it.taMed && !it.kanHaHullIPerioder() }.sortedBy { it.datoFom }.map { it.periode }
     return perioderSomSkalSjekkes.finnHullIPerioder(virkniningstidspunkt, opphørsdato)
 }
 
 @JvmName("harUgyldigSluttperiode")
 fun List<Inntekt>.harUgyldigSluttperiode(opphørsdato: LocalDate?): Boolean {
     val perioderSomSkalSjekkes =
-        filter { it.taMed }
-            .filter { !årsinntekterYtelser.contains(it.type) }
-            .sortedBy { it.datoFom }
-            .map { it.tilDatoperiode() }
+        filter { it.taMed }.filter { !årsinntekterYtelser.contains(it.type) }.sortedBy { it.datoFom }.map { it.periode }
     // Inntekter til barn trenger ikke å bli definert for hele beregningsperioden
     return perioderSomSkalSjekkes.ugyldigSluttperiode(opphørsdato, all { it.kanHaHullIPerioder() || it.gjelderRolle?.erBarn == true })
 }
@@ -772,14 +725,13 @@ val Inntekt.inntektstypeListe
 fun Inntekt.validerOverlapperMedInntekt(sammenlignMedInntekt: Inntekt): OverlappendePeriode? {
     val inntektsposterSomOverlapper = inntektstypeListe.filter { sammenlignMedInntekt.inntektstypeListe.contains(it) }
     val kanOverlappe = inntektsposterSomOverlapper.isEmpty()
-    val inntektPeriode = tilDatoperiode()
-    val sammenlignMedInntektPeriode = sammenlignMedInntekt.tilDatoperiode()
-    val perioderOverlapper = inntektPeriode.overlapper(sammenlignMedInntektPeriode) && !kanOverlappe
-    if (perioderOverlapper) {
+    val inntektPeriode = periode
+    val sammenlignMedInntektPeriode = sammenlignMedInntekt.periode
+    if (inntektPeriode overlapper sammenlignMedInntektPeriode && !kanOverlappe) {
         val datoFom = maxOf(sammenlignMedInntekt.datoFom!!, datoFom!!)
         val senesteDatoTom = minOfNullable(datoTom, sammenlignMedInntekt.datoTom)
         return OverlappendePeriode(
-            Datoperiode(datoFom, senesteDatoTom),
+            DatoperiodeInklusivDto(datoFom, senesteDatoTom),
             mutableSetOf(id!!, sammenlignMedInntekt.id!!),
             mutableSetOf(type, sammenlignMedInntekt.type),
             inntektsposterSomOverlapper.toMutableSet(),
@@ -888,7 +840,7 @@ fun OppdatereHusstandsmedlem.validere(behandling: Behandling) {
             } else if (husstandsmedlem.id != bostatusperiode.husstandsmedlem.id) {
                 ressursIkkeTilknyttetBehandling(
                     "Bostatusperiode ${periode.idPeriode} er ikke tilknyttet husstandsmedlem ${husstandsmedlem.id}" +
-                        " i behandling ${behandling.id}.",
+                            " i behandling ${behandling.id}.",
                 )
             }
         }
@@ -901,12 +853,12 @@ fun OppdatereHusstandsmedlem.validere(behandling: Behandling) {
         } else if (husstandsmedlemsperiode.husstandsmedlem.perioder.none { it.id != id }) {
             ressursIkkeTilknyttetBehandling(
                 "Kan ikke slette alle perioder " +
-                    "fra husstandsmedlem ${husstandsmedlemsperiode.husstandsmedlem.id} i behandling ${behandling.id}.",
+                        "fra husstandsmedlem ${husstandsmedlemsperiode.husstandsmedlem.id} i behandling ${behandling.id}.",
             )
         } else if (behandling.id != husstandsmedlemsperiode.husstandsmedlem.behandling.id) {
             ressursIkkeTilknyttetBehandling(
                 "Husstandsmedlemperiode $id hører ikke til behandling med id" +
-                    "${behandling.id}.",
+                        "${behandling.id}.",
             )
         }
     }
@@ -918,12 +870,12 @@ fun OppdatereHusstandsmedlem.validere(behandling: Behandling) {
         } else if (Kilde.OFFENTLIG == husstandsmedlem.kilde) {
             ressursHarFeilKildeException(
                 "Husstandsmedlem med id ${husstandsmedlem.id} i behandling ${husstandsmedlem.behandling.id} " +
-                    "kommer fra offentlige registre, og kan derfor ikke slettes.",
+                        "kommer fra offentlige registre, og kan derfor ikke slettes.",
             )
         } else if (behandling.id != husstandsmedlem.behandling.id) {
             ressursIkkeTilknyttetBehandling(
                 "Husstandsmedlem $id hører ikke til behandling med id" +
-                    "${behandling.id}.",
+                        "${behandling.id}.",
             )
         }
     }
@@ -937,7 +889,7 @@ fun OppdatereHusstandsmedlem.validere(behandling: Behandling) {
         } else if (behandling.id != husstandsmedlem.behandling.id) {
             ressursIkkeTilknyttetBehandling(
                 "Husstandsmedlem $id hører ikke til behandling med id" +
-                    "${behandling.id}.",
+                        "${behandling.id}.",
             )
         }
     }
@@ -951,7 +903,7 @@ fun OppdatereHusstandsmedlem.validere(behandling: Behandling) {
         } else if (behandling.id != husstandsmedlem.behandling.id) {
             ressursIkkeTilknyttetBehandling(
                 "Husstandsmedlem $id hører ikke til behandling med id" +
-                    "${behandling.id}.",
+                        "${behandling.id}.",
             )
         }
     }
@@ -962,7 +914,7 @@ fun OppdatereAndreVoksneIHusstanden.validere(behandling: Behandling) {
         throw HttpClientErrorException(
             HttpStatus.BAD_REQUEST,
             "Ugyldig behandlingstype for oppdatering av andre voksne i husstanden: ${behandling.tilType()} " +
-                "(behandlingsid: ${behandling.id}). Behandlingstype må være SÆRBIDRAG.",
+                    "(behandlingsid: ${behandling.id}). Behandlingstype må være SÆRBIDRAG.",
         )
     }
 
@@ -987,7 +939,7 @@ fun OppdatereAndreVoksneIHusstanden.validere(behandling: Behandling) {
                 throw HttpClientErrorException(
                     HttpStatus.NOT_FOUND,
                     "Fant ikke oppgitt bor-med-andre-voksne-periode (id $periodeid) i ${behandling.id}. Ingen endring" +
-                        " å utføre.",
+                            " å utføre.",
                 )
             }
         }
@@ -999,7 +951,7 @@ fun OppdatereAndreVoksneIHusstanden.validere(behandling: Behandling) {
             throw HttpClientErrorException(
                 HttpStatus.NOT_FOUND,
                 "Fant ikke oppgitt bor-med-andre-voksne-periode (periodeid $sletteId). Sletter ingen perioder fra " +
-                    "behandling ${behandling.id}.",
+                        "behandling ${behandling.id}.",
             )
         }
     }
@@ -1042,12 +994,6 @@ fun OppdatereManuellInntekt.validerHarInnteksttype(feilliste: MutableList<String
     }
 }
 
-fun Sivilstand.tilDatoperiode() = Datoperiode(datoFom, datoTom?.plusDays(1))
-
-fun Bostatusperiode.tilDatoperiode() = Datoperiode(datoFom!!, datoTom?.plusDays(1))
-
-fun Inntekt.tilDatoperiode() = Datoperiode(datoFom!!, datoTom?.plusDays(1))
-
 fun finnSenesteDato(
     dato1: LocalDate?,
     dato2: LocalDate?,
@@ -1078,22 +1024,14 @@ private fun Set<OverlappendePeriode>.mergePerioder(): Set<OverlappendePeriode> {
     val sammenstiltePerioder = mutableListOf<OverlappendePeriode>()
     val sortertePerioder = sortedBy { it.periode.fom }
     sortertePerioder.forEachIndexed { index, overlappendePeriode ->
-        val annenOverlappendePeriode =
-            sortertePerioder.drop(index + 1).find { periode ->
-                val periodeJustertTil =
-                    Datoperiode(periode.periode.fom, periode.periode.til?.plusDays(1))
-                val overlappendePeriodeJustertTil =
-                    Datoperiode(overlappendePeriode.periode.fom, overlappendePeriode.periode.til?.plusDays(1))
-                periodeJustertTil.overlapper(overlappendePeriodeJustertTil) &&
-                    periode.rapporteringTyper.any {
-                        overlappendePeriode.rapporteringTyper.contains(it)
-                    }
-            }
+        val annenOverlappendePeriode = sortertePerioder.drop(index + 1).find { periode ->
+            periode.periode overlapper overlappendePeriode.periode
+                    && periode.rapporteringTyper.any { it in overlappendePeriode.rapporteringTyper }
+        }
 
-        val sammenstiltePerioderSomInneholderOverlappende =
-            sammenstiltePerioder.find { periode ->
-                periode.idListe.any { overlappendePeriode.idListe.contains(it) }
-            }
+        val sammenstiltePerioderSomInneholderOverlappende = sammenstiltePerioder.find { periode ->
+            periode.idListe.any { it in overlappendePeriode.idListe }
+        }
         if (annenOverlappendePeriode != null) {
             if (sammenstiltePerioderSomInneholderOverlappende != null) {
                 sammenstiltePerioder.remove(sammenstiltePerioderSomInneholderOverlappende)
@@ -1116,8 +1054,7 @@ private fun Set<OverlappendePeriode>.mergePerioder(): Set<OverlappendePeriode> {
                                 sammenstiltePerioderSomInneholderOverlappende.inntektstyper
                             ).sorted()
                             .toMutableSet(),
-                        periode =
-                        Datoperiode(
+                        periode = DatoperiodeInklusivDto(
                             minOf(
                                 annenOverlappendePeriode.periode.fom,
                                 overlappendePeriode.periode.fom,
@@ -1134,8 +1071,7 @@ private fun Set<OverlappendePeriode>.mergePerioder(): Set<OverlappendePeriode> {
             } else {
                 sammenstiltePerioder.add(
                     annenOverlappendePeriode.copy(
-                        periode =
-                        Datoperiode(
+                        periode = DatoperiodeInklusivDto(
                             minOf(annenOverlappendePeriode.periode.fom, overlappendePeriode.periode.fom),
                             finnSenesteDato(annenOverlappendePeriode.periode.til, overlappendePeriode.periode.til),
                         ),
@@ -1169,8 +1105,8 @@ private fun Husstandsmedlem.inneholderFremtidigeBoforholdsperioder(): Boolean {
             (
                 it.datoTom != null &&
                     it.datoTom!!.isAfter(
-                        kanIkkeVæreSenereEnnDato.plusMonths(1).minusDays(1),
-                    )
+                    kanIkkeVæreSenereEnnDato.plusMonths(1).minusDays(1),
+                )
                 )
     }
 }

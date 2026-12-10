@@ -503,19 +503,15 @@ fun Grunnlagsdatatype.inneholder(type: Inntektsrapportering) = when (this) {
 
 fun Inntekt.erDetSammeSom(grunnlag: SummertÅrsinntekt): Boolean {
     if (opprinneligPeriode == null || type != grunnlag.inntektRapportering) return false
-    val opprinneligPeriodeEksklusiv =
-        opprinneligPeriode!!.copy(til = opprinneligPeriode!!.til?.plusMonths(1))
-    val grunnlagPeriodeEksklusiv =
-        grunnlag.periode.copy(til = grunnlag.periode.til?.plusMonths(1))
-    return if (eksplisitteYtelser.contains(type)) {
-        opprinneligPeriodeEksklusiv.inneholder(grunnlagPeriodeEksklusiv) &&
+    return if (type in eksplisitteYtelser) {
+        grunnlag inneholder opprinneligPeriode!! &&
             gjelderBarnIdent.trimToNull() == grunnlag.gjelderBarnPersonId.trimToNull()
-    } else if (ainntekt12Og3Måneder.contains(type)) {
+    } else if (type in ainntekt12Og3Måneder) {
         grunnlag.inntektRapportering == type
-    } else if (ainntekt12Og3MånederFraOpprinneligVedtakstidspunkt.contains(type)) {
+    } else if (type in ainntekt12Og3MånederFraOpprinneligVedtakstidspunkt) {
         grunnlag.inntektRapportering == type && opprinneligPeriode!! == grunnlag.periode
     } else {
-        opprinneligPeriodeEksklusiv.inneholder(grunnlagPeriodeEksklusiv)
+        grunnlag inneholder opprinneligPeriode!!
     }
 }
 

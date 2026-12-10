@@ -1307,7 +1307,7 @@ class ForholdsmessigFordelingService(
                     val periodeLøperBidrag = behandling.finnPeriodeLøperBidrag(it)
                     val periodeBeregning = ÅrMånedsperiode(behandling.eldsteVirkningstidspunkt.toYearMonth(), it.opphørsdato?.toYearMonth())
                     periodeLøperBidrag != null && periodeLøperBidrag.fom < it.virkningstidspunktRolle.toYearMonth() &&
-                        periodeLøperBidrag.overlapper(periodeBeregning)
+                        periodeLøperBidrag overlapper periodeBeregning
                 }
         val behandlesAvEnhet = kravhaverService.finnEnhetForBarnIBehandling(behandling, opprettetAvEnhet)
 

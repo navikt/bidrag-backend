@@ -1,7 +1,6 @@
 package no.nav.bidrag.behandling.transformers.underhold
 
 import no.nav.bidrag.behandling.Ressurstype
-import no.nav.bidrag.behandling.bådeDagsatsOgMånedsbeløpAngittException
 import no.nav.bidrag.behandling.database.datamodell.Barnetilsyn
 import no.nav.bidrag.behandling.database.datamodell.Behandling
 import no.nav.bidrag.behandling.database.datamodell.FaktiskTilsynsutgift
@@ -196,8 +195,7 @@ fun List<DatoperiodeDto>.finneOverlappendePerioder(): List<OverlappendePeriode> 
         val overlappendePerioder: MutableList<DatoperiodeDto> = mutableListOf()
         sortedBy { it.fom }.drop(index + 1).forEachIndexed { indexNestePeriode, nestePeriode ->
             if (allePerioderSomOverlapper.contains(nestePeriode)) return@forEachIndexed
-            val overlapper = nestePeriode.tilDatoperiode().overlapper(gjeldendePeriode.tilDatoperiode())
-            if (overlapper) {
+            if (nestePeriode overlapper gjeldendePeriode) {
                 allePerioderSomOverlapper.add(nestePeriode)
                 overlappendePerioder.add(nestePeriode)
             }

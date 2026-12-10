@@ -284,7 +284,7 @@ private fun PrivatAvtale.perioderMedBidrag(): List<ÅrMånedsperiode> = valgtVed
     ?.perioder
     ?.filter { it.beløp != null }
     ?.map { it.periode }
-    ?: perioderInnkreving.map { it.tilÅrMånedsperiode() }
+    ?: perioderInnkreving.map { it.årmånedsperiode }
 
 fun Behandling.finnBeregnTilDatoBehandling(
     søknadsbarnRolle: Rolle? = null,
@@ -708,7 +708,7 @@ class VedtakGrunnlagMapper(
                         val innkrevingstype = søknadsbarnRolle.innkrevingstype ?: behandling.innkrevingstype
                         val skalInnkreves =
                             innkrevingstype == Innkrevingstype.MED_INNKREVING || etterfølgendeVedtak != null ||
-                                (innkrevesFraPeriode != null && innkrevesFraPeriode.overlapper(beregningsperiode))
+                                (innkrevesFraPeriode != null && innkrevesFraPeriode overlapper beregningsperiode)
                         OmgjøringOrkestratorGrunnlag(
                             stønad = behandling.tilStønadsid(søknadsbarnRolle),
                             påklagetVedtakId = behandling.omgjøringsdetaljer?.omgjørVedtakId!!,

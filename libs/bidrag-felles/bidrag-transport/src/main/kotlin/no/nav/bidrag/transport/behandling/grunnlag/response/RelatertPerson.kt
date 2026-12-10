@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.annotation.JsonProperty
 import io.swagger.v3.oas.annotations.media.Schema
 import no.nav.bidrag.domene.enums.person.Familierelasjon
+import no.nav.bidrag.domene.tid.FomTomDatoperiodisertInklusiv
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -64,5 +65,9 @@ data class BorISammeHusstandDto(
     @Schema(description = "Personen bor i samme husstand som BM/BP fra- og med måned")
     val periodeFra: LocalDate?,
     @Schema(description = "Personen bor i samme husstand som BM/BP til- og med måned")
+    @Deprecated("Feltet er ikke til, det er tom")
     val periodeTil: LocalDate?,
-)
+) : FomTomDatoperiodisertInklusiv {
+    override val fom get() = periodeFra!!
+    override val tom get() = periodeTil
+}

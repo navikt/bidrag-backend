@@ -12,6 +12,7 @@ import no.nav.bidrag.domene.enums.diverse.InntektBeløpstype
 import no.nav.bidrag.domene.enums.diverse.Kilde
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.ident.Personident
+import no.nav.bidrag.domene.tid.DatoperiodeDto
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -267,9 +268,4 @@ data class StønadTilBarnetilsynDto(
     val skolealder: Skolealder? = null,
     val tilsynstype: Tilsynstype? = null,
     val kilde: Kilde = Kilde.MANUELL,
-)
-
-data class DatoperiodeDto(
-    val fom: LocalDate,
-    val tom: LocalDate? = null,
 )

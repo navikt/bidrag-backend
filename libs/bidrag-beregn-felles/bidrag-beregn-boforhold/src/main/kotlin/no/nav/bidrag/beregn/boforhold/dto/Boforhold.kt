@@ -5,6 +5,7 @@ import no.nav.bidrag.domene.enums.diverse.Kilde
 import no.nav.bidrag.domene.enums.diverse.TypeEndring
 import no.nav.bidrag.domene.enums.person.Bostatuskode
 import no.nav.bidrag.domene.enums.person.Familierelasjon
+import no.nav.bidrag.domene.tid.FomTomDatoperiodisertInklusiv
 import java.time.LocalDate
 
 data class BoforholdBarnRequest(
@@ -55,7 +56,10 @@ data class Husstandsmedlemmer(
     val borISammeHusstandListe: List<Bostatus>,
 )
 
-data class Bostatus(val periodeFom: LocalDate?, val periodeTom: LocalDate?, val bostatus: Bostatuskode?, val kilde: Kilde)
+data class Bostatus(val periodeFom: LocalDate?, val periodeTom: LocalDate?, val bostatus: Bostatuskode?, val kilde: Kilde) : FomTomDatoperiodisertInklusiv {
+    override val fom get() = periodeFom!!
+    override val tom get() = periodeTom
+}
 
 data class EndreBostatus(
     val typeEndring: TypeEndring,
