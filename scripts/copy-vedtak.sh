@@ -282,7 +282,7 @@ fi
 
 TMPDIR="$(mktemp -d)"
 chmod 700 "$TMPDIR"
-trap 'rm -rf "$TMPDIR"' EXIT
+setup_copy_cleanup "$TMPDIR"
 
 # Helper: always execute against source in strict read-only mode
 psql_source() {
@@ -728,6 +728,7 @@ process_vedtak_batch() {
     local row_count="$4"
     local batch_ids_file="${5:-}"
     local t_start=$SECONDS
+    local meta_file="$TMPDIR/meta_${batch_num}.tsv"
     local batch_dir="$TMPDIR/b_${batch_num}"
     mkdir -p "$batch_dir"
 
@@ -740,6 +741,7 @@ process_vedtak_batch() {
         if [[ "$row_count" -eq 0 ]]; then
             printf '0\t0\t0\t0\t0\t0\t0\t0\n' > "$TMPDIR/stats_${batch_num}.tsv"
             rm -rf "$batch_dir"
+            progress_write_meta "$meta_file" "empty" "$batch_num" "$((SECONDS - t_start))" ""
             return 0
         fi
         if [[ "$TARGET_IS_EMPTY" == "true" ]]; then
@@ -751,7 +753,7 @@ process_vedtak_batch() {
                 if [[ "$tgt_in_range" -ge "$row_count" ]]; then
                     printf '%s\t0\t%s\t0\t0\t0\t0\t0\n' "$row_count" "$row_count" > "$TMPDIR/stats_${batch_num}.tsv"
                     rm -rf "$batch_dir"
-                    echo "  [Batch ${batch_num}/${TOTAL_BATCHES}] Skipped ${row_count} vedtak (${first_id}..${last_id}, already in target)."
+                    progress_write_meta "$meta_file" "skipped" "$batch_num" "$((SECONDS - t_start))" "skipped (${row_count} vedtak already in target)"
                     return 0
                 fi
             fi
@@ -763,10 +765,9 @@ process_vedtak_batch() {
     fi
 
     if [[ "$can_stream" == "true" ]]; then
-        echo "  [Batch ${batch_num}/${TOTAL_BATCHES}] Streaming ${row_count} vedtak (${first_id}..${last_id})..."
         if stream_vedtak_batch "$batch_num" "$first_id" "$last_id" "$row_count" "$batch_dir" "$v_where" 2>"$batch_dir/stream_err.log"; then
             rm -rf "$batch_dir"
-            echo "  [Batch ${batch_num}/${TOTAL_BATCHES}] Done in $((SECONDS - t_start))s [stream]."
+            progress_write_meta "$meta_file" "active" "$batch_num" "$((SECONDS - t_start))" "[stream] (${row_count} vedtak)"
             return 0
         fi
         if grep -q "duplicate key value violates unique constraint" "$batch_dir/stream_err.log"; then
@@ -780,7 +781,10 @@ process_vedtak_batch() {
         fi
     fi
 
-    echo "  [Batch ${batch_num}/${TOTAL_BATCHES}] Exporting & remapping ${row_count} vedtak (vedtaksid ${first_id}..${last_id})..."
+    local t
+    for t in vedtak stonadsendring periode grunnlag engangsbelop behandlingsreferanse periodegrunnlag stonadsendringgrunnlag engangsbelopgrunnlag; do
+        mkfifo "$batch_dir/${t}.fifo"
+    done
 
     if [[ "$COPY_ALL" == "true" ]]; then
         cat > "$batch_dir/export_source.sql" <<EOF
@@ -788,15 +792,15 @@ BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL max_parallel_workers_per_gather = 0;
 SET LOCAL work_mem = '16MB';
 
-\copy (SELECT v.vedtaksid, v.kilde, v.type, v.opprettet_av, v.opprettet_av_navn, v.kildeapplikasjon, v.vedtakstidspunkt, v.unik_referanse, v.enhetsnummer, v.innkreving_utsatt_til_dato, v.fastsatt_i_land, v.opprettet_tidspunkt FROM vedtak v WHERE ${v_where}) TO '$batch_dir/vedtak.csv' WITH (FORMAT csv)
-\copy (SELECT s.stønadsendringsid, s.vedtaksid, s.type, s.sak, s.skyldner, s.kravhaver, s.mottaker, s.første_indeksreguleringsår, s.innkreving, s.beslutning, s.omgjør_vedtak_id, s.ekstern_referanse, s.siste_vedtaksid FROM stønadsendring s JOIN vedtak v ON v.vedtaksid = s.vedtaksid WHERE s.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/stonadsendring.csv' WITH (FORMAT csv)
-\copy (SELECT p.periodeid, p.stønadsendringsid, p.fom, p.til, p.beløp, p.valutakode, p.resultatkode, p.delytelse_id FROM periode p JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid JOIN vedtak v ON v.vedtaksid = s.vedtaksid WHERE s.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/periode.csv' WITH (FORMAT csv)
-\copy (SELECT g.grunnlagsid, g.vedtaksid, g.referanse, g.type, g.innhold, g.gjelder_referanse, g.gjelder_barn_referanse, g.grunnlagsreferanse_liste FROM grunnlag g JOIN vedtak v ON v.vedtaksid = g.vedtaksid WHERE g.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/grunnlag.csv' WITH (FORMAT csv)
-\copy (SELECT eb.engangsbeløpsid, eb.vedtaksid, eb.type, eb.sak, eb.skyldner, eb.kravhaver, eb.mottaker, eb.beløp, eb.betalt_beløp, eb.valutakode, eb.resultatkode, eb.innkreving, eb.beslutning, eb.omgjør_vedtak_id, eb.referanse, eb.delytelse_id, eb.ekstern_referanse FROM engangsbeløp eb JOIN vedtak v ON v.vedtaksid = eb.vedtaksid WHERE eb.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/engangsbelop.csv' WITH (FORMAT csv)
-\copy (SELECT b.behandlingsreferanseid, b.vedtaksid, b.kilde, b.referanse FROM behandlingsreferanse b JOIN vedtak v ON v.vedtaksid = b.vedtaksid WHERE b.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/behandlingsreferanse.csv' WITH (FORMAT csv)
-\copy (SELECT pg.periodeid, pg.grunnlagsid FROM periodegrunnlag pg JOIN periode p ON p.periodeid = pg.periodeid JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid JOIN vedtak v ON v.vedtaksid = s.vedtaksid WHERE s.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/periodegrunnlag.csv' WITH (FORMAT csv)
-\copy (SELECT sg.stønadsendringsid, sg.grunnlagsid FROM stønadsendringgrunnlag sg JOIN stønadsendring s ON s.stønadsendringsid = sg.stønadsendringsid JOIN vedtak v ON v.vedtaksid = s.vedtaksid WHERE s.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/stonadsendringgrunnlag.csv' WITH (FORMAT csv)
-\copy (SELECT eg.engangsbeløpsid, eg.grunnlagsid FROM engangsbeløpgrunnlag eg JOIN engangsbeløp eb ON eb.engangsbeløpsid = eg.engangsbeløpsid JOIN vedtak v ON v.vedtaksid = eb.vedtaksid WHERE eb.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/engangsbelopgrunnlag.csv' WITH (FORMAT csv)
+\copy (SELECT v.vedtaksid, v.kilde, v.type, v.opprettet_av, v.opprettet_av_navn, v.kildeapplikasjon, v.vedtakstidspunkt, v.unik_referanse, v.enhetsnummer, v.innkreving_utsatt_til_dato, v.fastsatt_i_land, v.opprettet_tidspunkt FROM vedtak v WHERE ${v_where}) TO '$batch_dir/vedtak.fifo' WITH (FORMAT csv)
+\copy (SELECT s.stønadsendringsid, s.vedtaksid, s.type, s.sak, s.skyldner, s.kravhaver, s.mottaker, s.første_indeksreguleringsår, s.innkreving, s.beslutning, s.omgjør_vedtak_id, s.ekstern_referanse, s.siste_vedtaksid FROM stønadsendring s JOIN vedtak v ON v.vedtaksid = s.vedtaksid WHERE s.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/stonadsendring.fifo' WITH (FORMAT csv)
+\copy (SELECT p.periodeid, p.stønadsendringsid, p.fom, p.til, p.beløp, p.valutakode, p.resultatkode, p.delytelse_id FROM periode p JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid JOIN vedtak v ON v.vedtaksid = s.vedtaksid WHERE s.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/periode.fifo' WITH (FORMAT csv)
+\copy (SELECT g.grunnlagsid, g.vedtaksid, g.referanse, g.type, g.innhold, g.gjelder_referanse, g.gjelder_barn_referanse, g.grunnlagsreferanse_liste FROM grunnlag g JOIN vedtak v ON v.vedtaksid = g.vedtaksid WHERE g.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/grunnlag.fifo' WITH (FORMAT csv)
+\copy (SELECT eb.engangsbeløpsid, eb.vedtaksid, eb.type, eb.sak, eb.skyldner, eb.kravhaver, eb.mottaker, eb.beløp, eb.betalt_beløp, eb.valutakode, eb.resultatkode, eb.innkreving, eb.beslutning, eb.omgjør_vedtak_id, eb.referanse, eb.delytelse_id, eb.ekstern_referanse FROM engangsbeløp eb JOIN vedtak v ON v.vedtaksid = eb.vedtaksid WHERE eb.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/engangsbelop.fifo' WITH (FORMAT csv)
+\copy (SELECT b.behandlingsreferanseid, b.vedtaksid, b.kilde, b.referanse FROM behandlingsreferanse b JOIN vedtak v ON v.vedtaksid = b.vedtaksid WHERE b.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/behandlingsreferanse.fifo' WITH (FORMAT csv)
+\copy (SELECT pg.periodeid, pg.grunnlagsid FROM periodegrunnlag pg JOIN periode p ON p.periodeid = pg.periodeid JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid JOIN vedtak v ON v.vedtaksid = s.vedtaksid WHERE s.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/periodegrunnlag.fifo' WITH (FORMAT csv)
+\copy (SELECT sg.stønadsendringsid, sg.grunnlagsid FROM stønadsendringgrunnlag sg JOIN stønadsendring s ON s.stønadsendringsid = sg.stønadsendringsid JOIN vedtak v ON v.vedtaksid = s.vedtaksid WHERE s.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/stonadsendringgrunnlag.fifo' WITH (FORMAT csv)
+\copy (SELECT eg.engangsbeløpsid, eg.grunnlagsid FROM engangsbeløpgrunnlag eg JOIN engangsbeløp eb ON eb.engangsbeløpsid = eg.engangsbeløpsid JOIN vedtak v ON v.vedtaksid = eb.vedtaksid WHERE eb.vedtaksid BETWEEN ${first_id} AND ${last_id} AND ${v_where}) TO '$batch_dir/engangsbelopgrunnlag.fifo' WITH (FORMAT csv)
 
 ROLLBACK;
 EOF
@@ -806,24 +810,19 @@ EOF
         cat > "$batch_dir/export_source.sql" <<EOF
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 
-\copy (SELECT v.vedtaksid, v.kilde, v.type, v.opprettet_av, v.opprettet_av_navn, v.kildeapplikasjon, v.vedtakstidspunkt, v.unik_referanse, v.enhetsnummer, v.innkreving_utsatt_til_dato, v.fastsatt_i_land, v.opprettet_tidspunkt FROM vedtak v WHERE v.vedtaksid IN (${batch_ids})) TO '$batch_dir/vedtak.csv' WITH (FORMAT csv)
-\copy (SELECT s.stønadsendringsid, s.vedtaksid, s.type, s.sak, s.skyldner, s.kravhaver, s.mottaker, s.første_indeksreguleringsår, s.innkreving, s.beslutning, s.omgjør_vedtak_id, s.ekstern_referanse, s.siste_vedtaksid FROM stønadsendring s WHERE s.vedtaksid IN (${batch_ids})) TO '$batch_dir/stonadsendring.csv' WITH (FORMAT csv)
-\copy (SELECT p.periodeid, p.stønadsendringsid, p.fom, p.til, p.beløp, p.valutakode, p.resultatkode, p.delytelse_id FROM periode p JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid WHERE s.vedtaksid IN (${batch_ids})) TO '$batch_dir/periode.csv' WITH (FORMAT csv)
-\copy (SELECT g.grunnlagsid, g.vedtaksid, g.referanse, g.type, g.innhold, g.gjelder_referanse, g.gjelder_barn_referanse, g.grunnlagsreferanse_liste FROM grunnlag g WHERE g.vedtaksid IN (${batch_ids})) TO '$batch_dir/grunnlag.csv' WITH (FORMAT csv)
-\copy (SELECT eb.engangsbeløpsid, eb.vedtaksid, eb.type, eb.sak, eb.skyldner, eb.kravhaver, eb.mottaker, eb.beløp, eb.betalt_beløp, eb.valutakode, eb.resultatkode, eb.innkreving, eb.beslutning, eb.omgjør_vedtak_id, eb.referanse, eb.delytelse_id, eb.ekstern_referanse FROM engangsbeløp eb WHERE eb.vedtaksid IN (${batch_ids})) TO '$batch_dir/engangsbelop.csv' WITH (FORMAT csv)
-\copy (SELECT b.behandlingsreferanseid, b.vedtaksid, b.kilde, b.referanse FROM behandlingsreferanse b WHERE b.vedtaksid IN (${batch_ids})) TO '$batch_dir/behandlingsreferanse.csv' WITH (FORMAT csv)
-\copy (SELECT pg.periodeid, pg.grunnlagsid FROM periodegrunnlag pg JOIN periode p ON p.periodeid = pg.periodeid JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid WHERE s.vedtaksid IN (${batch_ids})) TO '$batch_dir/periodegrunnlag.csv' WITH (FORMAT csv)
-\copy (SELECT sg.stønadsendringsid, sg.grunnlagsid FROM stønadsendringgrunnlag sg JOIN stønadsendring s ON s.stønadsendringsid = sg.stønadsendringsid WHERE s.vedtaksid IN (${batch_ids})) TO '$batch_dir/stonadsendringgrunnlag.csv' WITH (FORMAT csv)
-\copy (SELECT eg.engangsbeløpsid, eg.grunnlagsid FROM engangsbeløpgrunnlag eg JOIN engangsbeløp eb ON eb.engangsbeløpsid = eg.engangsbeløpsid WHERE eb.vedtaksid IN (${batch_ids})) TO '$batch_dir/engangsbelopgrunnlag.csv' WITH (FORMAT csv)
+\copy (SELECT v.vedtaksid, v.kilde, v.type, v.opprettet_av, v.opprettet_av_navn, v.kildeapplikasjon, v.vedtakstidspunkt, v.unik_referanse, v.enhetsnummer, v.innkreving_utsatt_til_dato, v.fastsatt_i_land, v.opprettet_tidspunkt FROM vedtak v WHERE v.vedtaksid IN (${batch_ids})) TO '$batch_dir/vedtak.fifo' WITH (FORMAT csv)
+\copy (SELECT s.stønadsendringsid, s.vedtaksid, s.type, s.sak, s.skyldner, s.kravhaver, s.mottaker, s.første_indeksreguleringsår, s.innkreving, s.beslutning, s.omgjør_vedtak_id, s.ekstern_referanse, s.siste_vedtaksid FROM stønadsendring s WHERE s.vedtaksid IN (${batch_ids})) TO '$batch_dir/stonadsendring.fifo' WITH (FORMAT csv)
+\copy (SELECT p.periodeid, p.stønadsendringsid, p.fom, p.til, p.beløp, p.valutakode, p.resultatkode, p.delytelse_id FROM periode p JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid WHERE s.vedtaksid IN (${batch_ids})) TO '$batch_dir/periode.fifo' WITH (FORMAT csv)
+\copy (SELECT g.grunnlagsid, g.vedtaksid, g.referanse, g.type, g.innhold, g.gjelder_referanse, g.gjelder_barn_referanse, g.grunnlagsreferanse_liste FROM grunnlag g WHERE g.vedtaksid IN (${batch_ids})) TO '$batch_dir/grunnlag.fifo' WITH (FORMAT csv)
+\copy (SELECT eb.engangsbeløpsid, eb.vedtaksid, eb.type, eb.sak, eb.skyldner, eb.kravhaver, eb.mottaker, eb.beløp, eb.betalt_beløp, eb.valutakode, eb.resultatkode, eb.innkreving, eb.beslutning, eb.omgjør_vedtak_id, eb.referanse, eb.delytelse_id, eb.ekstern_referanse FROM engangsbeløp eb WHERE eb.vedtaksid IN (${batch_ids})) TO '$batch_dir/engangsbelop.fifo' WITH (FORMAT csv)
+\copy (SELECT b.behandlingsreferanseid, b.vedtaksid, b.kilde, b.referanse FROM behandlingsreferanse b WHERE b.vedtaksid IN (${batch_ids})) TO '$batch_dir/behandlingsreferanse.fifo' WITH (FORMAT csv)
+\copy (SELECT pg.periodeid, pg.grunnlagsid FROM periodegrunnlag pg JOIN periode p ON p.periodeid = pg.periodeid JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid WHERE s.vedtaksid IN (${batch_ids})) TO '$batch_dir/periodegrunnlag.fifo' WITH (FORMAT csv)
+\copy (SELECT sg.stønadsendringsid, sg.grunnlagsid FROM stønadsendringgrunnlag sg JOIN stønadsendring s ON s.stønadsendringsid = sg.stønadsendringsid WHERE s.vedtaksid IN (${batch_ids})) TO '$batch_dir/stonadsendringgrunnlag.fifo' WITH (FORMAT csv)
+\copy (SELECT eg.engangsbeløpsid, eg.grunnlagsid FROM engangsbeløpgrunnlag eg JOIN engangsbeløp eb ON eb.engangsbeløpsid = eg.engangsbeløpsid WHERE eb.vedtaksid IN (${batch_ids})) TO '$batch_dir/engangsbelopgrunnlag.fifo' WITH (FORMAT csv)
 
 ROLLBACK;
 EOF
     fi
-
-    local t_exp_start=$SECONDS
-    psql_source -q -f "$batch_dir/export_source.sql"
-    local t_exp=$((SECONDS - t_exp_start))
-    local t_imp_start=$SECONDS
 
     cat > "$batch_dir/import_target.sql" <<EOF
 BEGIN;
@@ -938,15 +937,15 @@ CREATE TEMP TABLE _stg_engangsbelopgrunnlag (
     old_grunnlagsid integer
 ) ON COMMIT DROP;
 
-\copy _stg_vedtak FROM '$batch_dir/vedtak.csv' WITH (FORMAT csv)
-\copy _stg_stonadsendring FROM '$batch_dir/stonadsendring.csv' WITH (FORMAT csv)
-\copy _stg_periode FROM '$batch_dir/periode.csv' WITH (FORMAT csv)
-\copy _stg_grunnlag FROM '$batch_dir/grunnlag.csv' WITH (FORMAT csv)
-\copy _stg_engangsbelop FROM '$batch_dir/engangsbelop.csv' WITH (FORMAT csv)
-\copy _stg_behandlingsreferanse FROM '$batch_dir/behandlingsreferanse.csv' WITH (FORMAT csv)
-\copy _stg_periodegrunnlag FROM '$batch_dir/periodegrunnlag.csv' WITH (FORMAT csv)
-\copy _stg_stonadsendringgrunnlag FROM '$batch_dir/stonadsendringgrunnlag.csv' WITH (FORMAT csv)
-\copy _stg_engangsbelopgrunnlag FROM '$batch_dir/engangsbelopgrunnlag.csv' WITH (FORMAT csv)
+\copy _stg_vedtak FROM '$batch_dir/vedtak.fifo' WITH (FORMAT csv)
+\copy _stg_stonadsendring FROM '$batch_dir/stonadsendring.fifo' WITH (FORMAT csv)
+\copy _stg_periode FROM '$batch_dir/periode.fifo' WITH (FORMAT csv)
+\copy _stg_grunnlag FROM '$batch_dir/grunnlag.fifo' WITH (FORMAT csv)
+\copy _stg_engangsbelop FROM '$batch_dir/engangsbelop.fifo' WITH (FORMAT csv)
+\copy _stg_behandlingsreferanse FROM '$batch_dir/behandlingsreferanse.fifo' WITH (FORMAT csv)
+\copy _stg_periodegrunnlag FROM '$batch_dir/periodegrunnlag.fifo' WITH (FORMAT csv)
+\copy _stg_stonadsendringgrunnlag FROM '$batch_dir/stonadsendringgrunnlag.fifo' WITH (FORMAT csv)
+\copy _stg_engangsbelopgrunnlag FROM '$batch_dir/engangsbelopgrunnlag.fifo' WITH (FORMAT csv)
 
 -- Defense-in-depth: double-check staging contains no restricted enhet
 DELETE FROM _stg_vedtak WHERE TRIM(COALESCE(enhetsnummer, '')) IN (${BLOCKED_ENHETER});
@@ -1261,17 +1260,18 @@ ${END_TX}
 EOF
     fi
 
-    psql_target -q -f "$batch_dir/import_target.sql"
-    local t_imp=$((SECONDS - t_imp_start))
+    run_fifo_stream_pair "$SOURCE_URL" "$batch_dir/export_source.sql" "$TARGET_URL" "$batch_dir/import_target.sql"
     rm -rf "$batch_dir"
-    echo "  [Batch ${batch_num}/${TOTAL_BATCHES}] Done in $((SECONDS - t_start))s (export ${t_exp}s, import ${t_imp}s) [remap]."
+    progress_write_meta "$meta_file" "active" "$batch_num" "$((SECONDS - t_start))" "[remap] (${row_count} vedtak)"
 }
 
-worker_pool_init
+worker_pool_init "$EFFECTIVE_JOBS"
+progress_init "$TOTAL_BATCHES"
 while IFS=$'\t' read -r b_num b_first b_last b_cnt b_file; do
     [[ -z "$b_num" ]] && continue
     if [[ "$EFFECTIVE_JOBS" -eq 1 ]]; then
         process_vedtak_batch "$b_num" "$b_first" "$b_last" "$b_cnt" "${b_file:-}"
+        progress_record_batch "$TMPDIR/meta_${b_num}.tsv"
     else
         worker_pool_wait_for_slot "$EFFECTIVE_JOBS"
         if [[ "$_WORKER_FAILED" -ne 0 ]]; then
@@ -1279,7 +1279,7 @@ while IFS=$'\t' read -r b_num b_first b_last b_cnt b_file; do
             break
         fi
         process_vedtak_batch "$b_num" "$b_first" "$b_last" "$b_cnt" "${b_file:-}" &
-        worker_pool_register "$!"
+        worker_pool_register "$!" "$TMPDIR/meta_${b_num}.tsv"
     fi
 done < "$BATCH_PLAN"
 

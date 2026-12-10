@@ -293,7 +293,7 @@ fi
 
 TMPDIR="$(mktemp -d)"
 chmod 700 "$TMPDIR"
-trap 'rm -rf "$TMPDIR"' EXIT
+setup_copy_cleanup "$TMPDIR"
 
 psql_source() {
     psql_readonly_exec "$SOURCE_URL" "$@"
@@ -424,12 +424,14 @@ process_behandling_batch() {
     local filter_a="$5"
     local filter_b="$6"
     local t_start=$SECONDS
+    local meta_file="$TMPDIR/meta_${batch_num}.tsv"
 
     # Check source slice count (1ms PK range scan) & resume-skip
     if [[ "$filter_mode" == "range" ]]; then
         batch_count="$(psql_source -Atq -c "SELECT COUNT(*) FROM behandling b WHERE b.id BETWEEN ${filter_a} AND ${filter_b} AND TRIM(COALESCE(b.behandler_enhet, '')) NOT IN (${BLOCKED_ENHETER}) AND TRIM(COALESCE(b.vedtak_fattet_av_enhet, '')) NOT IN (${BLOCKED_ENHETER});")"
         if [[ "$batch_count" -eq 0 ]]; then
             printf '0\t0\t0\n' > "$TMPDIR/stats_${batch_num}.tsv"
+            progress_write_meta "$meta_file" "empty" "$batch_num" "$((SECONDS - t_start))" ""
             return 0
         fi
     fi
@@ -439,7 +441,7 @@ process_behandling_batch() {
         existing_cnt="$(psql_target -Atq -c "SELECT COUNT(*) FROM behandling WHERE id BETWEEN ${filter_a} AND ${filter_b};")"
         if [[ "$existing_cnt" -ge "$batch_count" ]]; then
             printf '0\t0\t%s\n' "$batch_count" > "$TMPDIR/stats_${batch_num}.tsv"
-            echo "  Batch ${batch_num}/${total_batches} skipped (all ${batch_count} behandlinger already in target)."
+            progress_write_meta "$meta_file" "skipped" "$batch_num" "$((SECONDS - t_start))" "skipped (${batch_count} behandlinger already in target)"
             return 0
         fi
     fi
@@ -697,7 +699,7 @@ EOF
 
     run_fifo_stream_pair "$SOURCE_URL" "$batch_dir/export.sql" "$TARGET_URL" "$batch_dir/import.sql"
     rm -rf "$batch_dir"
-    echo "  Batch ${batch_num}/${total_batches} done in $((SECONDS - t_start))s [stream] (${batch_count} behandlinger)."
+    progress_write_meta "$meta_file" "active" "$batch_num" "$((SECONDS - t_start))" "[stream] (${batch_count} behandlinger)"
 }
 
 # Step 1: Plan batches from source
@@ -739,10 +741,11 @@ if [[ "$COPY_ALL" == "true" ]]; then
     echo ""
     echo "[2/2] Copying ${ALLOWED_COUNT} eligible behandlinger into '${TARGET_DB_NAME}' (${TOTAL_BATCHES} batch(es), ${JOBS} parallel worker(s))..."
     worker_pool_init "$JOBS"
+    progress_init "$TOTAL_BATCHES"
     while IFS=$'\t' read -r batch_num first_id last_id batch_count; do
         worker_pool_wait_for_slot
         process_behandling_batch "$batch_num" "$TOTAL_BATCHES" "$batch_count" "range" "$first_id" "$last_id" &
-        worker_pool_register "$!"
+        worker_pool_register "$!" "$TMPDIR/meta_${batch_num}.tsv"
     done < "$TMPDIR/batch_ranges.tsv"
     worker_pool_wait_all
 else
@@ -752,6 +755,7 @@ else
     echo ""
     echo "[2/2] Copying ${ALLOWED_COUNT} eligible behandlinger into '${TARGET_DB_NAME}' (${TOTAL_BATCHES} batch(es), ${JOBS} parallel worker(s))..."
     worker_pool_init "$JOBS"
+    progress_init "$TOTAL_BATCHES"
     BATCH_NUM=0
     for batch_file in "${BATCH_FILES[@]}"; do
         BATCH_NUM=$((BATCH_NUM + 1))
@@ -759,7 +763,7 @@ else
         BATCH_IDS="$(join_ids_csv "$batch_file")"
         worker_pool_wait_for_slot
         process_behandling_batch "$BATCH_NUM" "$TOTAL_BATCHES" "$BATCH_COUNT" "ids" "$BATCH_IDS" "" &
-        worker_pool_register "$!"
+        worker_pool_register "$!" "$TMPDIR/meta_${BATCH_NUM}.tsv"
     done
     worker_pool_wait_all
 fi

@@ -301,7 +301,7 @@ fi
 
 TMPDIR="$(mktemp -d)"
 chmod 700 "$TMPDIR"
-trap 'rm -rf "$TMPDIR"' EXIT
+setup_copy_cleanup "$TMPDIR"
 
 psql_source() {
     psql_readonly_exec "$SOURCE_URL" "$@"
@@ -522,12 +522,14 @@ process_stonad_batch() {
         periode_where="p.stønadsid IN (${filter_a}) AND p.gyldig_fra <= ${CUTOFF_SQL} ${BLOCKED_VEDTAK_FILTER}"
     fi
 
+    local meta_file="$TMPDIR/meta_st_${batch_num}.tsv"
     local can_stream=false
     if [[ "$filter_mode" == "range" ]]; then
         batch_count="$(psql_source -Atq -c "SELECT COUNT(*) FROM stønad s WHERE ${stonad_where};")"
         if [[ "$batch_count" -eq 0 ]]; then
             printf '0\t0\t0\t0\t0\t0\t0\n' > "$TMPDIR/stats_st_${batch_num}.tsv"
             rm -rf "$batch_dir"
+            progress_write_meta "$meta_file" "empty" "$batch_num" "$((SECONDS - t_start))" ""
             return 0
         fi
         if [[ "$TARGET_IS_EMPTY" == "true" ]]; then
@@ -539,7 +541,7 @@ process_stonad_batch() {
                 if [[ "$tgt_in_range" -ge "$batch_count" ]]; then
                     printf '%s\t0\t%s\t0\t0\t0\t0\n' "$batch_count" "$batch_count" > "$TMPDIR/stats_st_${batch_num}.tsv"
                     rm -rf "$batch_dir"
-                    echo "  Stønad/periode batch ${batch_num}/${total_batches} skipped (${batch_count} stønad already in target)."
+                    progress_write_meta "$meta_file" "skipped" "$batch_num" "$((SECONDS - t_start))" "skipped (${batch_count} stønad already in target)"
                     return 0
                 fi
             fi
@@ -552,7 +554,7 @@ process_stonad_batch() {
     if [[ "$can_stream" == "true" ]]; then
         if stream_stonad_batch "$batch_num" "$batch_count" "$filter_a" "$filter_b" "$batch_dir" "$stonad_where" "$periode_where" 2>"$batch_dir/stream_err.log"; then
             rm -rf "$batch_dir"
-            echo "  Stønad/periode batch ${batch_num}/${total_batches} done in $((SECONDS - t_start))s [stream] (${batch_count} stønad)."
+            progress_write_meta "$meta_file" "active" "$batch_num" "$((SECONDS - t_start))" "[stream] (${batch_count} stønad)"
             return 0
         fi
         if grep -q "duplicate key value violates unique constraint" "$batch_dir/stream_err.log"; then
@@ -566,21 +568,18 @@ process_stonad_batch() {
         fi
     fi
 
+    mkfifo "$batch_dir/stonad.fifo" "$batch_dir/periode.fifo"
+
     cat > "$batch_dir/export.sql" <<EOF
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL max_parallel_workers_per_gather = 0;
 SET LOCAL work_mem = '16MB';
 
-\copy (SELECT s.stønadsid, s.type, s.sak, s.skyldner, s.kravhaver, s.mottaker, s.neste_indeksreguleringsår, s.innkreving, s.opprettet_av, s.opprettet_tidspunkt, s.endret_av, s.endret_tidspunkt FROM stønad s WHERE ${stonad_where}) TO '$batch_dir/stonad.csv' WITH (FORMAT csv)
-\copy (SELECT p.periodeid, p.fom, p.til, p.stønadsid, p.vedtaksid, p.gyldig_fra, p.gyldig_til, p.periode_gjort_ugyldig_av_vedtaksid, p.beløp, p.valutakode, p.resultatkode FROM periode p WHERE ${periode_where}) TO '$batch_dir/periode.csv' WITH (FORMAT csv)
+\copy (SELECT s.stønadsid, s.type, s.sak, s.skyldner, s.kravhaver, s.mottaker, s.neste_indeksreguleringsår, s.innkreving, s.opprettet_av, s.opprettet_tidspunkt, s.endret_av, s.endret_tidspunkt FROM stønad s WHERE ${stonad_where}) TO '$batch_dir/stonad.fifo' WITH (FORMAT csv)
+\copy (SELECT p.periodeid, p.fom, p.til, p.stønadsid, p.vedtaksid, p.gyldig_fra, p.gyldig_til, p.periode_gjort_ugyldig_av_vedtaksid, p.beløp, p.valutakode, p.resultatkode FROM periode p WHERE ${periode_where}) TO '$batch_dir/periode.fifo' WITH (FORMAT csv)
 
 ROLLBACK;
 EOF
-
-    local t_exp_start=$SECONDS
-    psql_source -q -f "$batch_dir/export.sql"
-    local t_exp=$((SECONDS - t_exp_start))
-    local t_imp_start=$SECONDS
 
     cat > "$batch_dir/import.sql" <<EOF
 BEGIN;
@@ -628,8 +627,8 @@ CREATE TEMP TABLE _stg_periode (
     resultatkode varchar(255)
 ) ON COMMIT DROP;
 
-\copy _stg_stonad FROM '$batch_dir/stonad.csv' WITH (FORMAT csv)
-\copy _stg_periode FROM '$batch_dir/periode.csv' WITH (FORMAT csv)
+\copy _stg_stonad FROM '$batch_dir/stonad.fifo' WITH (FORMAT csv)
+\copy _stg_periode FROM '$batch_dir/periode.fifo' WITH (FORMAT csv)
 EOF
 
     if [[ "$TARGET_IS_EMPTY" == "true" ]]; then
@@ -751,10 +750,9 @@ ${END_TX}
 EOF
     fi
 
-    psql_target -q -f "$batch_dir/import.sql"
-    local t_imp=$((SECONDS - t_imp_start))
+    run_fifo_stream_pair "$SOURCE_URL" "$batch_dir/export.sql" "$TARGET_URL" "$batch_dir/import.sql"
     rm -rf "$batch_dir"
-    echo "  Stønad/periode batch ${batch_num}/${total_batches} done in $((SECONDS - t_start))s (export ${t_exp}s, import ${t_imp}s) [merge] (${batch_count} stønad)."
+    progress_write_meta "$meta_file" "active" "$batch_num" "$((SECONDS - t_start))" "[merge] (${batch_count} stønad)"
 }
 
 stream_engangsbelop_batch() {
@@ -821,12 +819,14 @@ process_engangsbelop_batch() {
         eb_where="e.engangsbeløpsid IN (${filter_a})"
     fi
 
+    local meta_file="$TMPDIR/meta_eb_${batch_num}.tsv"
     local can_stream=false
     if [[ "$filter_mode" == "range" ]]; then
         batch_count="$(psql_source -Atq -c "SELECT COUNT(*) FROM engangsbeløp e WHERE ${eb_where};")"
         if [[ "$batch_count" -eq 0 ]]; then
             printf '0\t0\t0\t0\t0\t0\t0\n' > "$TMPDIR/stats_eb_${batch_num}.tsv"
             rm -rf "$batch_dir"
+            progress_write_meta "$meta_file" "empty" "$batch_num" "$((SECONDS - t_start))" ""
             return 0
         fi
         if [[ "$TARGET_IS_EMPTY" == "true" || "$filter_a" -gt "$TGT_MAX_ENGANGSBELOP" ]]; then
@@ -837,7 +837,7 @@ process_engangsbelop_batch() {
             if [[ "$tgt_in_range" -ge "$batch_count" ]]; then
                 printf '0\t0\t0\t0\t0\t%s\t0\n' "$batch_count" > "$TMPDIR/stats_eb_${batch_num}.tsv"
                 rm -rf "$batch_dir"
-                echo "  Engangsbeløp batch ${batch_num}/${total_batches} skipped (${batch_count} rows already in target)."
+                progress_write_meta "$meta_file" "skipped" "$batch_num" "$((SECONDS - t_start))" "skipped (${batch_count} rows already in target)"
                 return 0
             fi
             if [[ "$tgt_in_range" -eq 0 ]]; then
@@ -849,7 +849,7 @@ process_engangsbelop_batch() {
     if [[ "$can_stream" == "true" ]]; then
         if stream_engangsbelop_batch "$batch_num" "$batch_count" "$batch_dir" "$eb_where" 2>"$batch_dir/stream_err.log"; then
             rm -rf "$batch_dir"
-            echo "  Engangsbeløp batch ${batch_num}/${total_batches} done in $((SECONDS - t_start))s [stream] (${batch_count} rows)."
+            progress_write_meta "$meta_file" "active" "$batch_num" "$((SECONDS - t_start))" "[stream] (${batch_count} rows)"
             return 0
         fi
         if grep -q "duplicate key value violates unique constraint" "$batch_dir/stream_err.log"; then
@@ -863,20 +863,17 @@ process_engangsbelop_batch() {
         fi
     fi
 
+    mkfifo "$batch_dir/engangsbelop.fifo"
+
     cat > "$batch_dir/export.sql" <<EOF
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL max_parallel_workers_per_gather = 0;
 SET LOCAL work_mem = '16MB';
 
-\copy (SELECT e.engangsbeløpsid, e.type, e.sak, e.skyldner, e.kravhaver, e.mottaker, e.vedtaksid, e.gyldig_fra, e.gyldig_til, e.gjort_ugyldig_av_vedtaksid, e.beløp, e.betalt_beløp, e.valutakode, e.resultatkode, e.innkreving, e.referanse, e.opprettet_av, e.opprettet_tidspunkt, e.endret_av, e.endret_tidspunkt FROM engangsbeløp e WHERE ${eb_where}) TO '$batch_dir/engangsbelop.csv' WITH (FORMAT csv)
+\copy (SELECT e.engangsbeløpsid, e.type, e.sak, e.skyldner, e.kravhaver, e.mottaker, e.vedtaksid, e.gyldig_fra, e.gyldig_til, e.gjort_ugyldig_av_vedtaksid, e.beløp, e.betalt_beløp, e.valutakode, e.resultatkode, e.innkreving, e.referanse, e.opprettet_av, e.opprettet_tidspunkt, e.endret_av, e.endret_tidspunkt FROM engangsbeløp e WHERE ${eb_where}) TO '$batch_dir/engangsbelop.fifo' WITH (FORMAT csv)
 
 ROLLBACK;
 EOF
-
-    local t_exp_start=$SECONDS
-    psql_source -q -f "$batch_dir/export.sql"
-    local t_exp=$((SECONDS - t_exp_start))
-    local t_imp_start=$SECONDS
 
     cat > "$batch_dir/import.sql" <<EOF
 BEGIN;
@@ -918,7 +915,7 @@ CREATE TEMP TABLE _stg_engangsbelop (
     endret_tidspunkt timestamp
 ) ON COMMIT DROP;
 
-\copy _stg_engangsbelop FROM '$batch_dir/engangsbelop.csv' WITH (FORMAT csv)
+\copy _stg_engangsbelop FROM '$batch_dir/engangsbelop.fifo' WITH (FORMAT csv)
 
 CREATE TEMP TABLE _inserted_engangsbelop (engangsbeløpsid integer) ON COMMIT DROP;
 EOF
@@ -982,10 +979,9 @@ EOF
 ${END_TX}
 EOF
 
-    psql_target -q -f "$batch_dir/import.sql"
-    local t_imp=$((SECONDS - t_imp_start))
+    run_fifo_stream_pair "$SOURCE_URL" "$batch_dir/export.sql" "$TARGET_URL" "$batch_dir/import.sql"
     rm -rf "$batch_dir"
-    echo "  Engangsbeløp batch ${batch_num}/${total_batches} done in $((SECONDS - t_start))s (export ${t_exp}s, import ${t_imp}s) [merge] (${batch_count} rows)."
+    progress_write_meta "$meta_file" "active" "$batch_num" "$((SECONDS - t_start))" "[merge] (${batch_count} rows)"
 }
 
 # Step 2: Plan batches and stream export -> import in parallel
@@ -1046,28 +1042,34 @@ fi
 echo ""
 echo "[2/2] Copying ${STONAD_COUNT} stønad + ${EB_COUNT} engangsbeløp into '${TARGET_DB_NAME}' (${JOBS} parallel worker(s))..."
 
-worker_pool_init "$JOBS"
-
 if [[ "$COPY_ALL" == "true" ]]; then
     if [[ "$STONAD_BATCH_TOTAL" -gt 0 ]]; then
+        worker_pool_init "$JOBS"
+        progress_init "$STONAD_BATCH_TOTAL" "stønad "
         while IFS=$'\t' read -r batch_num first_id last_id batch_count; do
             worker_pool_wait_for_slot
             process_stonad_batch "$batch_num" "$STONAD_BATCH_TOTAL" "$batch_count" "range" "$first_id" "$last_id" &
-            worker_pool_register "$!"
+            worker_pool_register "$!" "$TMPDIR/meta_st_${batch_num}.tsv"
         done < "$TMPDIR/stonad_ranges.tsv"
+        worker_pool_wait_all
     fi
     if [[ "$EB_BATCH_TOTAL" -gt 0 ]]; then
+        worker_pool_init "$JOBS"
+        progress_init "$EB_BATCH_TOTAL" "engangsbeløp "
         while IFS=$'\t' read -r batch_num first_id last_id batch_count; do
             worker_pool_wait_for_slot
             process_engangsbelop_batch "$batch_num" "$EB_BATCH_TOTAL" "$batch_count" "range" "$first_id" "$last_id" &
-            worker_pool_register "$!"
+            worker_pool_register "$!" "$TMPDIR/meta_eb_${batch_num}.tsv"
         done < "$TMPDIR/eb_ranges.tsv"
+        worker_pool_wait_all
     fi
 else
     if [[ "$STONAD_COUNT" -gt 0 ]]; then
         split_ids_into_batches "$TMPDIR/eligible_stonad_ids.txt" "$BATCH_SIZE" "$TMPDIR/stonad_batch"
         BATCH_FILES=("$TMPDIR"/stonad_batch_*.ids)
         STONAD_BATCH_TOTAL="${#BATCH_FILES[@]}"
+        worker_pool_init "$JOBS"
+        progress_init "$STONAD_BATCH_TOTAL" "stønad "
         BATCH_NUM=0
         for batch_file in "${BATCH_FILES[@]}"; do
             BATCH_NUM=$((BATCH_NUM + 1))
@@ -1075,13 +1077,16 @@ else
             BATCH_IDS="$(join_ids_csv "$batch_file")"
             worker_pool_wait_for_slot
             process_stonad_batch "$BATCH_NUM" "$STONAD_BATCH_TOTAL" "$BATCH_COUNT" "ids" "$BATCH_IDS" "" &
-            worker_pool_register "$!"
+            worker_pool_register "$!" "$TMPDIR/meta_st_${BATCH_NUM}.tsv"
         done
+        worker_pool_wait_all
     fi
     if [[ "$EB_COUNT" -gt 0 ]]; then
         split_ids_into_batches "$TMPDIR/eligible_engangsbelop_ids.txt" "$BATCH_SIZE" "$TMPDIR/eb_batch"
         BATCH_FILES=("$TMPDIR"/eb_batch_*.ids)
         EB_BATCH_TOTAL="${#BATCH_FILES[@]}"
+        worker_pool_init "$JOBS"
+        progress_init "$EB_BATCH_TOTAL" "engangsbeløp "
         BATCH_NUM=0
         for batch_file in "${BATCH_FILES[@]}"; do
             BATCH_NUM=$((BATCH_NUM + 1))
@@ -1089,12 +1094,11 @@ else
             BATCH_IDS="$(join_ids_csv "$batch_file")"
             worker_pool_wait_for_slot
             process_engangsbelop_batch "$BATCH_NUM" "$EB_BATCH_TOTAL" "$BATCH_COUNT" "ids" "$BATCH_IDS" "" &
-            worker_pool_register "$!"
+            worker_pool_register "$!" "$TMPDIR/meta_eb_${BATCH_NUM}.tsv"
         done
+        worker_pool_wait_all
     fi
 fi
-
-worker_pool_wait_all
 
 if [[ "$DRY_RUN" != "true" ]]; then
     echo "  Syncing target sequences..."

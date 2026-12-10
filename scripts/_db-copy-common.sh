@@ -43,30 +43,174 @@ append_batch_csv() {
     fi
 }
 
-# Bash 3.2-compatible parallel worker pool (no wait -n required).
+# Bash 3.2-compatible parallel worker pool (no wait -n required) with progress & ETA tracking.
 _WORKER_PIDS=()
+_WORKER_METAS=()
 _WORKER_FAILED=0
 _WORKER_MAX_JOBS=1
 
+_COPY_CLEANUP_DIR=""
+_COPY_CLEANUP_DONE=0
+
+_kill_pid_tree() {
+    local pid="$1"
+    local child
+    for child in $(pgrep -P "$pid" 2>/dev/null || true); do
+        _kill_pid_tree "$child"
+    done
+    kill "$pid" 2>/dev/null || true
+}
+
+_copy_cleanup() {
+    [[ "$_COPY_CLEANUP_DONE" -eq 1 ]] && return 0
+    _COPY_CLEANUP_DONE=1
+    local pid
+    for pid in "${_WORKER_PIDS[@]+"${_WORKER_PIDS[@]}"}"; do
+        _kill_pid_tree "$pid"
+    done
+    for pid in "${_WORKER_PIDS[@]+"${_WORKER_PIDS[@]}"}"; do
+        wait "$pid" 2>/dev/null || true
+    done
+    if [[ -n "$_COPY_CLEANUP_DIR" && -d "$_COPY_CLEANUP_DIR" ]]; then
+        rm -rf "$_COPY_CLEANUP_DIR"
+    fi
+}
+
+setup_copy_cleanup() {
+    _COPY_CLEANUP_DIR="$1"
+    _COPY_CLEANUP_DONE=0
+    trap '_copy_cleanup' EXIT
+    trap '_copy_cleanup; exit 130' INT
+    trap '_copy_cleanup; exit 143' TERM
+}
+
+format_duration() {
+    local total_s="$1"
+    if [[ "$total_s" -lt 60 ]]; then
+        printf '%ds' "$total_s"
+    elif [[ "$total_s" -lt 3600 ]]; then
+        printf '%dm %02ds' "$((total_s / 60))" "$((total_s % 60))"
+    else
+        printf '%dh %02dm' "$((total_s / 3600))" "$(((total_s % 3600) / 60))"
+    fi
+}
+
+_PROG_TOTAL=0
+_PROG_LABEL=""
+_PROG_DONE=0
+_PROG_ACTIVE_DONE=0
+_PROG_START_SEC=0
+_PROG_ACTIVE_DURS=()
+_PROG_WINDOW_SIZE=20
+
+progress_init() {
+    _PROG_TOTAL="${1:-0}"
+    _PROG_LABEL="${2:-}"
+    _PROG_DONE=0
+    _PROG_ACTIVE_DONE=0
+    _PROG_START_SEC=$SECONDS
+    _PROG_ACTIVE_DURS=()
+}
+
+progress_write_meta() {
+    local meta_file="$1"
+    local status="$2"
+    local batch_num="$3"
+    local dur_s="$4"
+    local detail="$5"
+    printf '%s\t%s\t%s\t%s\n' "$status" "$batch_num" "$dur_s" "$detail" > "$meta_file"
+}
+
+progress_record_batch() {
+    local meta_file="$1"
+    [[ -f "$meta_file" ]] || return 0
+
+    local status batch_num dur_s detail
+    IFS=$'\t' read -r status batch_num dur_s detail < "$meta_file"
+    rm -f "$meta_file"
+
+    _PROG_DONE=$((_PROG_DONE + 1))
+
+    if [[ "$status" == "empty" ]]; then
+        return 0
+    fi
+
+    if [[ "$status" == "active" ]]; then
+        _PROG_ACTIVE_DONE=$((_PROG_ACTIVE_DONE + 1))
+        _PROG_ACTIVE_DURS+=("$dur_s")
+        if [[ "${#_PROG_ACTIVE_DURS[@]}" -gt "$_PROG_WINDOW_SIZE" ]]; then
+            _PROG_ACTIVE_DURS=("${_PROG_ACTIVE_DURS[@]:1}")
+        fi
+    fi
+
+    local pct=100
+    if [[ "$_PROG_TOTAL" -gt 0 ]]; then
+        pct=$(( (_PROG_DONE * 100) / _PROG_TOTAL ))
+    fi
+
+    local elapsed_s=$((SECONDS - _PROG_START_SEC))
+    local elapsed_str
+    elapsed_str="$(format_duration "$elapsed_s")"
+
+    local remaining=$((_PROG_TOTAL - _PROG_DONE))
+    local eta_str="calculating..."
+    if [[ "$remaining" -le 0 ]]; then
+        eta_str="0s"
+    elif [[ "$_PROG_ACTIVE_DONE" -gt 0 ]]; then
+        local sum_durs=0 d
+        for d in "${_PROG_ACTIVE_DURS[@]+"${_PROG_ACTIVE_DURS[@]}"}"; do
+            sum_durs=$((sum_durs + d))
+        done
+        local win_cnt="${#_PROG_ACTIVE_DURS[@]}"
+        local eff_jobs="$_WORKER_MAX_JOBS"
+        [[ "$eff_jobs" -lt 1 ]] && eff_jobs=1
+        [[ "$remaining" -lt "$eff_jobs" ]] && eff_jobs="$remaining"
+        local eta_s=$(( (sum_durs * remaining) / (win_cnt * eff_jobs) ))
+        if [[ "$eta_s" -eq 0 && "$remaining" -gt 0 ]]; then
+            eta_str="<1s"
+        else
+            eta_str="~$(format_duration "$eta_s")"
+        fi
+    fi
+
+    local prefix="${_PROG_LABEL}${_PROG_DONE}/${_PROG_TOTAL} | ${pct}%"
+    if [[ "$status" == "skipped" ]]; then
+        echo "  [${prefix}] Batch ${batch_num} ${detail} — elapsed ${elapsed_str}, ETA ${eta_str}"
+    else
+        echo "  [${prefix}] Batch ${batch_num} done in ${dur_s}s ${detail} — elapsed ${elapsed_str}, ETA ${eta_str}"
+    fi
+}
+
 worker_pool_init() {
     _WORKER_PIDS=()
+    _WORKER_METAS=()
     _WORKER_FAILED=0
     _WORKER_MAX_JOBS="${1:-1}"
 }
 
 worker_pool_reap() {
-    local still_running=()
-    local pid
-    for pid in "${_WORKER_PIDS[@]+"${_WORKER_PIDS[@]}"}"; do
+    local still_pids=()
+    local still_metas=()
+    local i pid meta
+    local count="${#_WORKER_PIDS[@]}"
+    for ((i = 0; i < count; i++)); do
+        pid="${_WORKER_PIDS[$i]}"
+        meta="${_WORKER_METAS[$i]}"
         if kill -0 "$pid" 2>/dev/null; then
-            still_running+=("$pid")
+            still_pids+=("$pid")
+            still_metas+=("$meta")
         else
-            if ! wait "$pid"; then
+            if wait "$pid"; then
+                if [[ -n "$meta" && -f "$meta" ]]; then
+                    progress_record_batch "$meta"
+                fi
+            else
                 _WORKER_FAILED=1
             fi
         fi
     done
-    _WORKER_PIDS=("${still_running[@]+"${still_running[@]}"}")
+    _WORKER_PIDS=("${still_pids[@]+"${still_pids[@]}"}")
+    _WORKER_METAS=("${still_metas[@]+"${still_metas[@]}"}")
 }
 
 worker_pool_wait_for_slot() {
@@ -81,17 +225,18 @@ worker_pool_wait_for_slot() {
 
 worker_pool_register() {
     local pid="$1"
+    local meta="${2:-}"
     _WORKER_PIDS+=("$pid")
+    _WORKER_METAS+=("$meta")
 }
 
 worker_pool_wait_all() {
-    local pid
-    for pid in "${_WORKER_PIDS[@]+"${_WORKER_PIDS[@]}"}"; do
-        if ! wait "$pid"; then
-            _WORKER_FAILED=1
+    while [[ "${#_WORKER_PIDS[@]}" -gt 0 ]]; do
+        worker_pool_reap
+        if [[ "${#_WORKER_PIDS[@]}" -gt 0 ]]; then
+            sleep 0.1
         fi
     done
-    _WORKER_PIDS=()
     return "$_WORKER_FAILED"
 }
 
@@ -907,33 +1052,38 @@ run_fifo_stream_pair() {
     local tgt_url="$3"
     local import_sql="$4"
 
-    local src_pid tgt_pid src_rc=0 tgt_rc=0
-    psql_readonly_exec "$src_url" -q -f "$export_sql" &
-    src_pid=$!
-    psql_target_exec "$tgt_url" -q -f "$import_sql" &
-    tgt_pid=$!
+    (
+        local src_pid="" tgt_pid="" src_rc=0 tgt_rc=0
+        trap '[[ -n "$src_pid" ]] && kill "$src_pid" 2>/dev/null || true; [[ -n "$tgt_pid" ]] && kill "$tgt_pid" 2>/dev/null || true; exit 130' INT
+        trap '[[ -n "$src_pid" ]] && kill "$src_pid" 2>/dev/null || true; [[ -n "$tgt_pid" ]] && kill "$tgt_pid" 2>/dev/null || true; exit 143' TERM
 
-    while kill -0 "$src_pid" 2>/dev/null && kill -0 "$tgt_pid" 2>/dev/null; do
-        sleep 0.1
-    done
+        psql_readonly_exec "$src_url" -q -f "$export_sql" &
+        src_pid=$!
+        psql_target_exec "$tgt_url" -q -f "$import_sql" &
+        tgt_pid=$!
 
-    if ! kill -0 "$src_pid" 2>/dev/null; then
-        wait "$src_pid" || src_rc=$?
-        if [[ "$src_rc" -ne 0 ]] && kill -0 "$tgt_pid" 2>/dev/null; then
-            kill "$tgt_pid" 2>/dev/null || true
+        while kill -0 "$src_pid" 2>/dev/null && kill -0 "$tgt_pid" 2>/dev/null; do
+            sleep 0.1
+        done
+
+        if ! kill -0 "$src_pid" 2>/dev/null; then
+            wait "$src_pid" || src_rc=$?
+            if [[ "$src_rc" -ne 0 ]] && kill -0 "$tgt_pid" 2>/dev/null; then
+                kill "$tgt_pid" 2>/dev/null || true
+            fi
+            wait "$tgt_pid" || tgt_rc=$?
+        else
+            wait "$tgt_pid" || tgt_rc=$?
+            if [[ "$tgt_rc" -ne 0 ]] && kill -0 "$src_pid" 2>/dev/null; then
+                kill "$src_pid" 2>/dev/null || true
+            fi
+            wait "$src_pid" || src_rc=$?
         fi
-        wait "$tgt_pid" || tgt_rc=$?
-    else
-        wait "$tgt_pid" || tgt_rc=$?
-        if [[ "$tgt_rc" -ne 0 ]] && kill -0 "$src_pid" 2>/dev/null; then
-            kill "$src_pid" 2>/dev/null || true
-        fi
-        wait "$src_pid" || src_rc=$?
-    fi
 
-    if [[ "$src_rc" -ne 0 || "$tgt_rc" -ne 0 ]]; then
-        return 1
-    fi
-    return 0
+        if [[ "$src_rc" -ne 0 || "$tgt_rc" -ne 0 ]]; then
+            exit 1
+        fi
+        exit 0
+    )
 }
 
