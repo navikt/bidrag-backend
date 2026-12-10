@@ -141,7 +141,7 @@ class VedtakExtensionsKtTest {
                 vedtaksid = 1,
             )
 
-        vedtakDto.særbidragsperiode shouldBe Datoperiode(virkningstidspunkt.atDay(1), virkningstidspunkt.atEndOfMonth())
+        vedtakDto.særbidragsperiode shouldBe virkningstidspunkt.atDay(1)..virkningstidspunkt.atEndOfMonth()
     }
 
     @Test
@@ -187,7 +187,7 @@ class VedtakExtensionsKtTest {
                 type = Vedtakstype.FASTSETTELSE,
             )
 
-        vedtakDto.særbidragsperiode shouldBe Datoperiode(virkningstidspunkt.atDay(1), virkningstidspunkt.atEndOfMonth())
+        vedtakDto.særbidragsperiode shouldBe virkningstidspunkt.atDay(1)..virkningstidspunkt.atEndOfMonth()
     }
 
     @Test

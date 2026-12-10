@@ -134,7 +134,7 @@ class OppretteBehandlingFraVedtakTest : BehandlingControllerTest() {
                 innhold =
                 POJONode(
                     ForpleiningPeriode(
-                        periode = ÅrMånedsperiode(YearMonth.parse("2024-05"), YearMonth.parse("2024-08")),
+                        periode = ÅrMånedsperiode("2024-05" to "2024-08"),
                         beløp = BigDecimal(5000),
                         manueltRegistrert = true,
                     ),
@@ -188,7 +188,7 @@ class OppretteBehandlingFraVedtakTest : BehandlingControllerTest() {
                 innhold =
                 POJONode(
                     ForpleiningPeriode(
-                        periode = ÅrMånedsperiode(YearMonth.parse("2024-05"), YearMonth.parse("2024-08")),
+                        periode = ÅrMånedsperiode("2024-05" to "2024-08"),
                         beløp = BigDecimal(5000),
                         manueltRegistrert = true,
                     ),
@@ -262,7 +262,7 @@ class OppretteBehandlingFraVedtakTest : BehandlingControllerTest() {
                 innhold =
                 POJONode(
                     ForpleiningPeriode(
-                        periode = ÅrMånedsperiode(YearMonth.parse("2024-05"), YearMonth.parse("2024-08")),
+                        periode = ÅrMånedsperiode("2024-05" to "2024-08"),
                         beløp = BigDecimal(5000),
                         manueltRegistrert = true,
                     ),

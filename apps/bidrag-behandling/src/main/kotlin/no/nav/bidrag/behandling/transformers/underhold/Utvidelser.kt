@@ -42,8 +42,6 @@ private val log = KotlinLogging.logger {}
 
 const val ALDER_VED_SKOLESTART = 6L
 
-fun DatoperiodeDto.tilDatoperiode() = Datoperiode(fom = this.fom, til = this.tom?.plusDays(1))
-
 fun Set<Barnetilsyn>.barnetilsynTilDatoperioder() = this.map { DatoperiodeDto(it.fom, it.tom) }
 
 fun Set<Barnetilsyn>.barnetilsynTilUnderholdsperioder() = this.map { DatoperiodeDto(it.fom, it.tom) }
