@@ -63,7 +63,7 @@ class ValiderBehandlingService(
         val løpendeBidrag = bidragBeløpshistorikkConsumer.hentLøpendeBidrag(LøpendeBidragssakerRequest(skyldner = bpIdent))
         val harLøpendeBidragMedUtenlandskValuta =
             løpendeBidrag.bidragssakerListe.any {
-                it.valutakode != Valutakode.NOK.name
+                it.valutakode != Valutakode.NOK
             }
         val harUtenlandsksak = saker.any { it.kategori == Sakskategori.UTLAND }
         return if ((harLøpendeBidragMedUtenlandskValuta || harUtenlandsksak) && !UnleashFeatures.FATTE_VEDTAK_SÆRBIDRAG_UTENLANDSK_VALUTA.isEnabled) "Bidragspliktig har løpende bidrag i utenlandsk valuta" else null

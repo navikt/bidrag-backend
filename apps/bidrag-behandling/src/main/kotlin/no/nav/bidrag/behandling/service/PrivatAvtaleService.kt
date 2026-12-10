@@ -61,6 +61,7 @@ class PrivatAvtaleService(
         rolle: Rolle? = null,
         person: Person? = null,
         stønadstype: Stønadstype? = null,
+        gjelderUtland: Boolean = false,
     ): PrivatAvtale {
         val privatAvtale =
             PrivatAvtale(
@@ -70,6 +71,7 @@ class PrivatAvtaleService(
                 avtaleType = PrivatAvtaleType.PRIVAT_AVTALE,
                 stønadstype =
                 rolle?.stønadstype ?: stønadstype,
+                utenlandsk = gjelderUtland,
             )
         behandling.privatAvtale.add(privatAvtale)
         return privatAvtale
@@ -258,7 +260,7 @@ class PrivatAvtaleService(
             }
         return gjelderBarn.personident?.let { personidentBarn ->
             behandling.søknadsbarn.find { it.erSammeRolle(personidentBarn.verdi, gjelderBarn.stønadstype) }?.let {
-                lagrePrivatAvtale(behandling, it)
+                lagrePrivatAvtale(behandling, it, gjelderUtland = gjelderBarn.gjelderUtland == true)
             }
         } ?: run {
             val person =
@@ -272,6 +274,7 @@ class PrivatAvtaleService(
                 behandling,
                 person = person,
                 stønadstype = gjelderBarn.stønadstype,
+                gjelderUtland = gjelderBarn.gjelderUtland == true,
             )
         }
     }
