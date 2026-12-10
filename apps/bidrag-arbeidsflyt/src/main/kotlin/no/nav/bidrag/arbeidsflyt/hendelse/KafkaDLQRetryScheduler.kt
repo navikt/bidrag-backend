@@ -14,6 +14,7 @@ import no.nav.bidrag.arbeidsflyt.service.BehandleSakHendelseService
 import no.nav.bidrag.arbeidsflyt.service.BehandlingSchedulerService
 import no.nav.bidrag.arbeidsflyt.service.JsonMapperService
 import no.nav.bidrag.arbeidsflyt.service.OppgaveService
+import no.nav.bidrag.arbeidsflyt.service.SakHendelseResultat
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import no.nav.bidrag.transport.sak.SakHendelse
 import org.springframework.beans.factory.annotation.Value
@@ -120,8 +121,7 @@ class KafkaDLQRetryScheduler(
         messages.stream().forEach {
             try {
                 LOGGER.info { "Behandler melding ${it.id} med topicName ${it.topicName} og nøkkel ${it.messageKey} " }
-                processMessage(it)
-                dlqKafkaRepository.delete(it)
+                if (processMessage(it)) dlqKafkaRepository.delete(it)
             } catch (e: Exception) {
                 LOGGER.error(e) { "Det skjedde feil ved prosessering av melding med id=${it.id} og nøkkel=${it.messageKey}" }
                 it.retryCount += 1
@@ -136,7 +136,7 @@ class KafkaDLQRetryScheduler(
         }
     }
 
-    fun processMessage(message: DLQKafka) {
+    fun processMessage(message: DLQKafka): Boolean {
         when (message.topicName) {
             topicOppgaveHendelse -> {
                 val oppgaveEndretHendelse = jsonMapperService.mapOppgaveHendelseV2(message.payload)
@@ -154,7 +154,10 @@ class KafkaDLQRetryScheduler(
             }
 
             topicSak -> {
-                behandleSakHendelseService.behandleHendelse(commonObjectmapper.readValue(message.payload, SakHendelse::class.java))
+                val resultat = behandleSakHendelseService.behandleHendelse(
+                    commonObjectmapper.readValue(message.payload, SakHendelse::class.java),
+                )
+                return resultat == SakHendelseResultat.FERDIG
             }
 
             else -> {
@@ -163,5 +166,6 @@ class KafkaDLQRetryScheduler(
                 )
             }
         }
+        return true
     }
 }
