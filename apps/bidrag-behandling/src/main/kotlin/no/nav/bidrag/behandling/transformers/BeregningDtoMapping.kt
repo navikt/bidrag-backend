@@ -34,7 +34,6 @@ import no.nav.bidrag.behandling.dto.v2.behandling.GebyrDetaljerDto
 import no.nav.bidrag.behandling.dto.v2.behandling.PersoninfoDto
 import no.nav.bidrag.behandling.dto.v2.behandling.UtgiftBeregningDto
 import no.nav.bidrag.behandling.dto.v2.behandling.UtgiftspostDto
-import no.nav.bidrag.behandling.dto.v2.underhold.DatoperiodeDto
 import no.nav.bidrag.behandling.dto.v2.underhold.UnderholdskostnadDto
 import no.nav.bidrag.behandling.dto.v2.underhold.UnderholdskostnadDto.UnderholdskostnadPeriodeBeregningsdetaljer
 import no.nav.bidrag.behandling.service.forholdsmessigfordeling.erForholdsmessigFordeling
@@ -80,6 +79,7 @@ import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.sak.Saksnummer
+import no.nav.bidrag.domene.tid.DatoperiodeDto
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.domene.util.visningsnavn
 import no.nav.bidrag.transport.behandling.beregning.barnebidrag.BeregnetBarnebidragResultat
@@ -213,73 +213,73 @@ fun mapTilBeregningresultatBarn(
     medInnkreving = (søknadsbarn.innkrevingstype ?: behandling.innkrevingstype) == Innkrevingstype.MED_INNKREVING,
     avslagskode = søknadsbarn.avslag,
     resultatVedtak =
-    BidragsberegningOrkestratorResponse(
-        resultatVedtakListe =
-        if (erAvvistRevurdering && !behandling.erKlageEllerOmgjøring) {
-            emptyList()
-        } else {
-            resultatBarn.resultatVedtakListe.map {
-                ResultatVedtak(
-                    vedtakstype = it.vedtakstype,
-                    delvedtak = it.delvedtak,
-                    omgjøringsvedtak = it.omgjøringsvedtak,
-                    beregnet = it.beregnet,
-                    beregnetFraDato = it.beregnetFraDato,
-                    resultat =
-                    BeregnetBarnebidragResultat(
-                        beregnetBarnebidragPeriodeListe = it.periodeListe,
-                        grunnlagListe =
-                        if (it.omgjøringsvedtak) {
-                            grunnlagBarn + grunnlagBeregning.grunnlagsliste
-                        } else if (it.delvedtak) {
-                            it.grunnlagslisteDelvedtak
-                        } else {
-                            grunnlagBarn
-                        },
-                    ),
-                )
-            }
-        },
-    ),
+        BidragsberegningOrkestratorResponse(
+            resultatVedtakListe =
+                if (erAvvistRevurdering && !behandling.erKlageEllerOmgjøring) {
+                    emptyList()
+                } else {
+                    resultatBarn.resultatVedtakListe.map {
+                        ResultatVedtak(
+                            vedtakstype = it.vedtakstype,
+                            delvedtak = it.delvedtak,
+                            omgjøringsvedtak = it.omgjøringsvedtak,
+                            beregnet = it.beregnet,
+                            beregnetFraDato = it.beregnetFraDato,
+                            resultat =
+                                BeregnetBarnebidragResultat(
+                                    beregnetBarnebidragPeriodeListe = it.periodeListe,
+                                    grunnlagListe =
+                                        if (it.omgjøringsvedtak) {
+                                            grunnlagBarn + grunnlagBeregning.grunnlagsliste
+                                        } else if (it.delvedtak) {
+                                            it.grunnlagslisteDelvedtak
+                                        } else {
+                                            grunnlagBarn
+                                        },
+                                ),
+                        )
+                    }
+                },
+        ),
     omgjøringsdetaljer = behandling.omgjøringsdetaljer,
     beregnTilDato =
-    behandling
-        .finnBeregnTilDatoBehandling(søknadsbarn)
-        ?.toYearMonth(),
+        behandling
+            .finnBeregnTilDatoBehandling(søknadsbarn)
+            ?.toYearMonth(),
     innkrevesFraDato = behandling.finnInnkrevesFraDato(søknadsbarn),
     innkrevesFraPerioder = if (endeligResultat?.periodeListe?.isNotEmpty() == true) behandling.finnSkalInnkrevesPeriode(søknadsbarn) else emptyList(),
     opphørsdato = søknadsbarn.opphørsdato?.toYearMonth(),
     løperBidrag = behandling.løperBidragEtterEldsteVirkning(søknadsbarn),
     resultat =
-    if (endeligResultat != null && søknadsbarn.erDirekteAvslag) {
-        val sistePeriode = endeligResultat.periodeListe.maxByOrNull { it.periode.fom }
-        val periodeOpphør =
-            sistePeriode?.periode?.til ?: sistePeriode?.periode?.fom ?: søknadsbarn.virkningstidspunktRolle.toYearMonth()
-        BeregnetBarnebidragResultat(
-            beregnetBarnebidragPeriodeListe =
-            endeligResultat.periodeListe.ifEmpty {
-                listOf(
-                    ResultatPeriodeBB(
-                        periode =
-                        ÅrMånedsperiode(
-                            periodeOpphør,
-                            null,
-                        ),
-                        ResultatBeregningBB(null),
-                        emptyList(),
-                    ),
-                )
-            },
-            grunnlagListe = grunnlagBarn + grunnlagBeregning.grunnlagsliste,
-        )
-    } else if (endeligResultat != null && !erAvvistRevurdering) {
-        BeregnetBarnebidragResultat(
-            beregnetBarnebidragPeriodeListe = endeligResultat.periodeListe,
-            grunnlagListe = grunnlagBarn + grunnlagBeregning.grunnlagsliste,
-        )
-    } else {
-        BeregnetBarnebidragResultat()
-    },
+        if (endeligResultat != null && søknadsbarn.erDirekteAvslag) {
+            val sistePeriode = endeligResultat.periodeListe.maxByOrNull { it.periode.fom }
+            val periodeOpphør =
+                sistePeriode?.periode?.til ?: sistePeriode?.periode?.fom ?: søknadsbarn.virkningstidspunktRolle.toYearMonth()
+            BeregnetBarnebidragResultat(
+                beregnetBarnebidragPeriodeListe =
+                    endeligResultat.periodeListe.ifEmpty {
+                        listOf(
+                            ResultatPeriodeBB(
+                                periode =
+                                    ÅrMånedsperiode(
+                                        periodeOpphør,
+                                        null,
+                                    ),
+                                ResultatBeregningBB(null),
+                                emptyList(),
+                            ),
+                        )
+                    },
+                grunnlagListe = grunnlagBarn + grunnlagBeregning.grunnlagsliste,
+            )
+        } else if (endeligResultat != null && !erAvvistRevurdering) {
+            BeregnetBarnebidragResultat(
+                beregnetBarnebidragPeriodeListe = endeligResultat.periodeListe,
+                grunnlagListe = grunnlagBarn + grunnlagBeregning.grunnlagsliste,
+            )
+        } else {
+            BeregnetBarnebidragResultat()
+        },
 )
 
 fun BeregnGebyrResultat.tilDto(
@@ -293,10 +293,10 @@ fun BeregnGebyrResultat.tilDto(
     return GebyrDetaljerDto(
         søknad = rolle.tilSøknadsdetaljerDto(søknadsid),
         inntekt =
-        GebyrDetaljerDto.GebyrInntektDto(
-            skattepliktigInntekt = skattepliktigInntekt,
-            maksBarnetillegg = maksBarnetillegg,
-        ),
+            GebyrDetaljerDto.GebyrInntektDto(
+                skattepliktigInntekt = skattepliktigInntekt,
+                maksBarnetillegg = maksBarnetillegg,
+            ),
         beregnetIlagtGebyr = if (erManueltOverstyrt) {
             !(gebyr.manueltOverstyrtGebyr?.ilagtGebyr ?: (rolle.gebyr!!.ilagtGebyr == true))
         } else {
@@ -304,11 +304,11 @@ fun BeregnGebyrResultat.tilDto(
         },
         begrunnelse = if (erManueltOverstyrt) gebyr.manueltOverstyrtGebyr?.begrunnelse ?: rolle.gebyr?.begrunnelse else null,
         endeligIlagtGebyr =
-        if (erManueltOverstyrt) {
-            gebyr.manueltOverstyrtGebyr?.ilagtGebyr ?: (rolle.gebyr!!.ilagtGebyr == true)
-        } else {
-            ilagtGebyr
-        },
+            if (erManueltOverstyrt) {
+                gebyr.manueltOverstyrtGebyr?.ilagtGebyr ?: (rolle.gebyr!!.ilagtGebyr == true)
+            } else {
+                ilagtGebyr
+            },
         beløpGebyrsats = beløpGebyrsats,
         rolle = rolle.tilDto(),
     )
@@ -331,43 +331,43 @@ fun Behandling.tilInntektberegningDto(rolle: Rolle, taMed12MndInntektHvisIngenVa
         }
     return BeregnValgteInntekterGrunnlag(
         periode =
-        ÅrMånedsperiode(
-            eldsteVirkningstidspunkt,
-            finnBeregnTilDatoBehandling(),
-        ),
+            ÅrMånedsperiode(
+                eldsteVirkningstidspunkt,
+                finnBeregnTilDatoBehandling(),
+            ),
         opphørsdato = rolle.opphørsdatoYearMonth ?: globalOpphørsdatoYearMonth,
         barnListe =
-        søknadsbarn
-            .filter { it.avslag == null }
-            .filter {
-                rolle.rolletype != Rolletype.BIDRAGSMOTTAKER || it.bidragsmottaker?.ident == null ||
-                    it.bidragsmottaker?.ident == rolle.ident
-            }.map { PersonStønad(it.ident!!, it.stønadstype) },
+            søknadsbarn
+                .filter { it.avslag == null }
+                .filter {
+                    rolle.rolletype != Rolletype.BIDRAGSMOTTAKER || it.bidragsmottaker?.ident == null ||
+                            it.bidragsmottaker?.ident == rolle.ident
+                }.map { PersonStønad(it.ident!!, it.stønadstype) },
         gjelderIdent = Personident(rolle.ident!!),
         grunnlagListe = inntekter.map {
             val gjelderBarn = it.gjelderBarnRolle
             InntektsgrunnlagPeriode(
                 periode =
-                if (it.kilde == Kilde.OFFENTLIG && eksplisitteYtelser.contains(it.type)) {
-                    val datoFom = maxOfNullable(
-                        it.datoFomEllerOpprinneligFom!!,
-                        gjelderBarn?.finnBeregnFra()?.atDay(1),
-                        eldsteVirkningstidspunkt,
+                    if (it.kilde == Kilde.OFFENTLIG && eksplisitteYtelser.contains(it.type)) {
+                        val datoFom = maxOfNullable(
+                            it.datoFomEllerOpprinneligFom!!,
+                            gjelderBarn?.finnBeregnFra()?.atDay(1),
+                            eldsteVirkningstidspunkt,
 
-                    )!!
-                    val datoTil = it.bestemDatoTomForOffentligInntekt()?.plusDays(1)
-                    ÅrMånedsperiode(
-                        if (datoTil != null && datoFom > datoTil) it.opprinneligFom!! else datoFom,
-                        datoTil,
-                    )
-                } else {
-                    ÅrMånedsperiode(if (taMed12MndInntektHvisIngenValgt) eldsteVirkningstidspunkt else it.datoFom!!, it.datoTom?.plusDays(1))
-                },
+                        )!!
+                        val datoTil = it.bestemDatoTomForOffentligInntekt()?.plusDays(1)
+                        ÅrMånedsperiode(
+                            if (datoTil != null && datoFom > datoTil) it.opprinneligFom!! else datoFom,
+                            datoTil,
+                        )
+                    } else {
+                        ÅrMånedsperiode(if (taMed12MndInntektHvisIngenValgt) eldsteVirkningstidspunkt else it.datoFom!!, it.datoTom?.plusDays(1))
+                    },
                 beløp = it.beløpUtenSkattefrieBarnetillegg(),
                 inntektsrapportering = it.type,
                 inntektGjelderBarn =
-                it.gjelderBarnRolle.takeIfNotNullOrEmpty { PersonStønad(it.ident!!, it.stønadstype) }
-                    ?: it.gjelderBarnIdent.takeIfNotNullOrEmpty { PersonStønad(it) },
+                    it.gjelderBarnRolle.takeIfNotNullOrEmpty { PersonStønad(it.ident!!, it.stønadstype) }
+                        ?: it.gjelderBarnIdent.takeIfNotNullOrEmpty { PersonStønad(it) },
                 inntektEiesAvIdent = Personident(it.gjelderIdent!!),
             )
         },
@@ -382,35 +382,35 @@ fun opprettIndeksreguleringsperioder(
     val beregnetIndeksregulering =
         resultat.resultatVedtak.resultatVedtakListe.filter {
             it.beregnet &&
-                it.vedtakstype == Vedtakstype.INDEKSREGULERING
+                    it.vedtakstype == Vedtakstype.INDEKSREGULERING
         }
     val perioderSomOverlapper =
         beregnetIndeksregulering.filter { pi ->
             perioder.any {
                 pi.beregnetFraDato.toYearMonth() == it.periode.fom &&
-                    !it.vedtakstype.erIndeksEllerAldersjustering
+                        !it.vedtakstype.erIndeksEllerAldersjustering
             }
         }
     if (perioderSomOverlapper.isEmpty()) return perioder
     return (
-        perioderSomOverlapper.map { gv ->
-            ResultatBarnebidragsberegningPeriodeDto(
-                periode = ÅrMånedsperiode(gv.beregnetFraDato, null),
-                vedtakstype = gv.vedtakstype,
-                resultatKode = Resultatkode.INDEKSREGULERING,
-                faktiskBidrag =
-                gv.resultat.beregnetBarnebidragPeriodeListe
-                    .first()
-                    .resultat.beløp ?: BigDecimal.ZERO,
-                aldersjusteringDetaljer = null,
-                klageOmgjøringDetaljer =
-                KlageOmgjøringDetaljer(
-                    manuellAldersjustering = false,
-                    delAvVedtaket = false,
-                ),
-            )
-        } + perioder
-        ).sortedBy { it.periode.fom }
+            perioderSomOverlapper.map { gv ->
+                ResultatBarnebidragsberegningPeriodeDto(
+                    periode = ÅrMånedsperiode(gv.beregnetFraDato, null),
+                    vedtakstype = gv.vedtakstype,
+                    resultatKode = Resultatkode.INDEKSREGULERING,
+                    faktiskBidrag =
+                        gv.resultat.beregnetBarnebidragPeriodeListe
+                            .first()
+                            .resultat.beløp ?: BigDecimal.ZERO,
+                    aldersjusteringDetaljer = null,
+                    klageOmgjøringDetaljer =
+                        KlageOmgjøringDetaljer(
+                            manuellAldersjustering = false,
+                            delAvVedtaket = false,
+                        ),
+                )
+            } + perioder
+            ).sortedBy { it.periode.fom }
         .markerSistePeriode()
 }
 
@@ -432,10 +432,10 @@ fun opprettAldersjusteringPerioder(resultat: ResultatBidragsberegningBarn): List
                     resultatKode = null,
                     aldersjusteringDetaljer = null,
                     klageOmgjøringDetaljer =
-                    KlageOmgjøringDetaljer(
-                        manuellAldersjustering = true,
-                        delAvVedtaket = false,
-                    ),
+                        KlageOmgjøringDetaljer(
+                            manuellAldersjustering = true,
+                            delAvVedtaket = false,
+                        ),
                 )
             } else {
                 null
@@ -472,8 +472,8 @@ private fun ResultatBidragsberegningBarn.tilDto(vedtakstype: Vedtakstype): Resul
         erAvvisning = avslagskode?.erAvvisning() == true,
         forsendelseDistribueresAutomatisk = vedtakstype == Vedtakstype.ALDERSJUSTERING && aldersjusteringDetaljer?.aldersjustert == true,
         resultatUtenBeregning =
-        (vedtakstype == Vedtakstype.ALDERSJUSTERING && aldersjusteringDetaljer != null && !aldersjusteringDetaljer.aldersjustert) ||
-            vedtakstype == Vedtakstype.INNKREVING,
+            (vedtakstype == Vedtakstype.ALDERSJUSTERING && aldersjusteringDetaljer != null && !aldersjusteringDetaljer.aldersjustert) ||
+                    vedtakstype == Vedtakstype.INNKREVING,
         indeksår = finnIndeksårForBarn(grunnlagsListe, aldersjusteringDetaljer, endeligVedtak, vedtakstype),
         delvedtak = delvedtakListe,
         perioder = byggPerioderForBarn(vedtakstype, grunnlagsListe, aldersjusteringDetaljer),
@@ -576,136 +576,136 @@ private fun opprettDelvedtak(resultat: ResultatBidragsberegningBarn): List<Delve
             }
 
         fun opprettPerioder(): List<ResultatBarnebidragsberegningPeriodeDto> = if (aldersjusteringDetaljer != null && !aldersjusteringDetaljer.aldersjustert && rv.delvedtak) {
-            listOf(
-                ResultatBarnebidragsberegningPeriodeDto(
-                    periode = aldersjusteringDetaljer.periode,
-                    vedtakstype = Vedtakstype.ALDERSJUSTERING,
-                    resultatKode = null,
-                    aldersjusteringDetaljer = aldersjusteringDetaljer,
-                ),
-            )
-        } else if (rv.vedtakstype == Vedtakstype.INDEKSREGULERING) {
-            listOf(
-                ResultatBarnebidragsberegningPeriodeDto(
-                    periode =
-                    rv.resultat.beregnetBarnebidragPeriodeListe
-                        .first()
-                        .periode,
-                    vedtakstype = Vedtakstype.INDEKSREGULERING,
-                    resultatKode = null,
-                    faktiskBidrag =
-                    rv.resultat.beregnetBarnebidragPeriodeListe
-                        .first()
-                        .resultat.beløp!!,
-                    beregnetBidrag =
-                    rv.resultat.beregnetBarnebidragPeriodeListe
-                        .first()
-                        .resultat.beløp!!,
-                ),
-            )
-        } else {
-            rv.resultat.beregnetBarnebidragPeriodeListe
-                .parallelStream()
-                .map { p ->
-                    val delvedtak =
-                        if (erEndeligVedtak) {
-                            resultat.resultatVedtak.resultatVedtakListe.find {
-                                it.resultat.beregnetBarnebidragPeriodeListe.any {
-                                    it.periode.fom ==
-                                        p.periode.fom && it.grunnlagsreferanseListe.toSet() == p.grunnlagsreferanseListe.toSet()
+                listOf(
+                    ResultatBarnebidragsberegningPeriodeDto(
+                        periode = aldersjusteringDetaljer.periode,
+                        vedtakstype = Vedtakstype.ALDERSJUSTERING,
+                        resultatKode = null,
+                        aldersjusteringDetaljer = aldersjusteringDetaljer,
+                    ),
+                )
+            } else if (rv.vedtakstype == Vedtakstype.INDEKSREGULERING) {
+                listOf(
+                    ResultatBarnebidragsberegningPeriodeDto(
+                        periode =
+                            rv.resultat.beregnetBarnebidragPeriodeListe
+                                .first()
+                                .periode,
+                        vedtakstype = Vedtakstype.INDEKSREGULERING,
+                        resultatKode = null,
+                        faktiskBidrag =
+                            rv.resultat.beregnetBarnebidragPeriodeListe
+                                .first()
+                                .resultat.beløp!!,
+                        beregnetBidrag =
+                            rv.resultat.beregnetBarnebidragPeriodeListe
+                                .first()
+                                .resultat.beløp!!,
+                    ),
+                )
+            } else {
+                rv.resultat.beregnetBarnebidragPeriodeListe
+                    .parallelStream()
+                    .map { p ->
+                        val delvedtak =
+                            if (erEndeligVedtak) {
+                                resultat.resultatVedtak.resultatVedtakListe.find {
+                                    it.resultat.beregnetBarnebidragPeriodeListe.any {
+                                        it.periode.fom ==
+                                                p.periode.fom && it.grunnlagsreferanseListe.toSet() == p.grunnlagsreferanseListe.toSet()
+                                    }
                                 }
+                            } else {
+                                null
                             }
-                        } else {
-                            null
-                        }
 
-                    val resultatFraVedtak =
-                        grunnlagslisteRV.finnResultatFraAnnenVedtak(
-                            p.grunnlagsreferanseListe,
-                        )
-                    val klagevedtak = resultat.resultatVedtak.resultatVedtakListe.find { it.omgjøringsvedtak }
-                    val erKlagevedtak =
-                        resultatFraVedtak?.vedtaksid == null &&
-                            klagevedtak?.resultat?.beregnetBarnebidragPeriodeListe?.any {
-                                it.periode.fom == p.periode.fom ||
-                                    (p.periode.fom == resultat.opphørsdato && p.resultat.beløp == null)
-                            } == true
-
-                    val aldersjusteringsdetaljer =
-                        delvedtak
-                            ?.resultat
-                            ?.grunnlagListe
-                            ?.finnAldersjusteringDetaljerGrunnlag(resultat.barn.referanse)
-
-                    if (aldersjusteringsdetaljer != null && aldersjusteringsdetaljer.aldersjusteresManuelt) {
-                        ResultatBarnebidragsberegningPeriodeDto(
-                            periode = p.periode,
-                            vedtakstype = Vedtakstype.ALDERSJUSTERING,
-                            resultatKode = null,
-                            aldersjusteringDetaljer = aldersjusteringsdetaljer,
-                            klageOmgjøringDetaljer =
-                            KlageOmgjøringDetaljer(
-                                resultatFraVedtak = resultatFraVedtak?.vedtaksid,
-                                resultatFraVedtakVedtakstidspunkt = resultatFraVedtak?.vedtakstidspunkt,
-                                manuellAldersjustering = true,
-                            ),
-                        )
-                    } else {
-                        val avslagskode = if (p.resultat.beløp == null) resultat.avslagskode else null
-                        grunnlagslisteRV
-                            .byggResultatBidragsberegning(
-                                p.periode,
-                                p.resultat.beløp,
-                                avslagskode,
+                        val resultatFraVedtak =
+                            grunnlagslisteRV.finnResultatFraAnnenVedtak(
                                 p.grunnlagsreferanseListe,
-                                resultat.ugyldigBeregning,
-                                grunnlagslisteRV.erResultatEndringUnderGrenseForPeriode(
-                                    p.periode,
-                                    resultat.barn.referanse,
-                                    p.grunnlagsreferanseListe,
-                                ),
-                                delvedtak?.vedtakstype ?: rv.vedtakstype,
-                                resultat.barn,
-                                erEndeligVedtak = erEndeligVedtak,
-                            ).copy(
-                                erDirekteAvslag = avslagskode?.erDirekteAvslag() == true,
-                                resultatFraVedtak = resultatFraVedtak,
-                                klageOmgjøringDetaljer =
-                                KlageOmgjøringDetaljer(
-                                    resultatFraVedtak = resultatFraVedtak?.vedtaksid,
-                                    omgjøringsvedtak = erKlagevedtak,
-                                    resultatFraVedtakVedtakstidspunkt = resultatFraVedtak?.vedtakstidspunkt,
-                                    kanOpprette35c =
-                                    delvedtak?.let {
-                                        kanOpprette35C(
-                                            p.periode,
-                                            resultat.beregnTilDato!!,
-                                            resultat.opphørsdato,
-                                            it.vedtakstype,
-                                            erOpphør = p.resultat.beløp == null,
-                                            it.omgjøringsvedtak,
-                                        )
-                                    } ?: false,
-                                    beregnTilDato = resultat.beregnTilDato,
-                                    skalOpprette35c =
-                                    resultat.omgjøringsdetaljer
-                                        ?.paragraf35c
-                                        ?.any { it.vedtaksid == resultatFraVedtak?.vedtaksid && it.opprettParagraf35c } ==
-                                        true,
-                                    manuellAldersjustering =
-                                    delvedtak?.vedtakstype == Vedtakstype.ALDERSJUSTERING &&
-                                        p.periode.fom.month.value == 7 &&
-                                        resultat.barn.grunnlagFraVedtak.any {
-                                            it.aldersjusteringForÅr == p.periode.fom.year &&
-                                                (it.vedtak != null || it.grunnlagFraOmgjøringsvedtak)
-                                        },
-                                ),
                             )
-                    }
-                }.toList()
-                .sortedBy { it.periode.fom }
-                .markerSistePeriode()
-        }
+                        val klagevedtak = resultat.resultatVedtak.resultatVedtakListe.find { it.omgjøringsvedtak }
+                        val erKlagevedtak =
+                            resultatFraVedtak?.vedtaksid == null &&
+                                    klagevedtak?.resultat?.beregnetBarnebidragPeriodeListe?.any {
+                                        it.periode.fom == p.periode.fom ||
+                                                (p.periode.fom == resultat.opphørsdato && p.resultat.beløp == null)
+                                    } == true
+
+                        val aldersjusteringsdetaljer =
+                            delvedtak
+                                ?.resultat
+                                ?.grunnlagListe
+                                ?.finnAldersjusteringDetaljerGrunnlag(resultat.barn.referanse)
+
+                        if (aldersjusteringsdetaljer != null && aldersjusteringsdetaljer.aldersjusteresManuelt) {
+                            ResultatBarnebidragsberegningPeriodeDto(
+                                periode = p.periode,
+                                vedtakstype = Vedtakstype.ALDERSJUSTERING,
+                                resultatKode = null,
+                                aldersjusteringDetaljer = aldersjusteringsdetaljer,
+                                klageOmgjøringDetaljer =
+                                    KlageOmgjøringDetaljer(
+                                        resultatFraVedtak = resultatFraVedtak?.vedtaksid,
+                                        resultatFraVedtakVedtakstidspunkt = resultatFraVedtak?.vedtakstidspunkt,
+                                        manuellAldersjustering = true,
+                                    ),
+                            )
+                        } else {
+                            val avslagskode = if (p.resultat.beløp == null) resultat.avslagskode else null
+                            grunnlagslisteRV
+                                .byggResultatBidragsberegning(
+                                    p.periode,
+                                    p.resultat.beløp,
+                                    avslagskode,
+                                    p.grunnlagsreferanseListe,
+                                    resultat.ugyldigBeregning,
+                                    grunnlagslisteRV.erResultatEndringUnderGrenseForPeriode(
+                                        p.periode,
+                                        resultat.barn.referanse,
+                                        p.grunnlagsreferanseListe,
+                                    ),
+                                    delvedtak?.vedtakstype ?: rv.vedtakstype,
+                                    resultat.barn,
+                                    erEndeligVedtak = erEndeligVedtak,
+                                ).copy(
+                                    erDirekteAvslag = avslagskode?.erDirekteAvslag() == true,
+                                    resultatFraVedtak = resultatFraVedtak,
+                                    klageOmgjøringDetaljer =
+                                        KlageOmgjøringDetaljer(
+                                            resultatFraVedtak = resultatFraVedtak?.vedtaksid,
+                                            omgjøringsvedtak = erKlagevedtak,
+                                            resultatFraVedtakVedtakstidspunkt = resultatFraVedtak?.vedtakstidspunkt,
+                                            kanOpprette35c =
+                                                delvedtak?.let {
+                                                    kanOpprette35C(
+                                                        p.periode,
+                                                        resultat.beregnTilDato!!,
+                                                        resultat.opphørsdato,
+                                                        it.vedtakstype,
+                                                        erOpphør = p.resultat.beløp == null,
+                                                        it.omgjøringsvedtak,
+                                                    )
+                                                } ?: false,
+                                            beregnTilDato = resultat.beregnTilDato,
+                                            skalOpprette35c =
+                                                resultat.omgjøringsdetaljer
+                                                    ?.paragraf35c
+                                                    ?.any { it.vedtaksid == resultatFraVedtak?.vedtaksid && it.opprettParagraf35c } ==
+                                                        true,
+                                            manuellAldersjustering =
+                                                delvedtak?.vedtakstype == Vedtakstype.ALDERSJUSTERING &&
+                                                        p.periode.fom.month.value == 7 &&
+                                                        resultat.barn.grunnlagFraVedtak.any {
+                                                            it.aldersjusteringForÅr == p.periode.fom.year &&
+                                                                    (it.vedtak != null || it.grunnlagFraOmgjøringsvedtak)
+                                                        },
+                                        ),
+                                )
+                        }
+                    }.toList()
+                    .sortedBy { it.periode.fom }
+                    .markerSistePeriode()
+            }
 
         val sistePeriode =
             rv.resultat.beregnetBarnebidragPeriodeListe
@@ -718,16 +718,16 @@ private fun opprettDelvedtak(resultat: ResultatBidragsberegningBarn): List<Delve
 
         val perioder =
             (
-                opprettPerioder() +
-                    opprettAldersjusteringPerioder(resultat)
-                ).sortedBy { it.periode.fom }
+                    opprettPerioder() +
+                            opprettAldersjusteringPerioder(resultat)
+                    ).sortedBy { it.periode.fom }
                 .markerSistePeriode()
         DelvedtakDto(
             type = rv.vedtakstype,
             delvedtak = rv.delvedtak,
             omgjøringsvedtak = resultatFraVedtak?.omgjøringsvedtak ?: rv.omgjøringsvedtak,
             beregnet =
-            resultatFraVedtak?.beregnet ?: rv.beregnet,
+                resultatFraVedtak?.beregnet ?: rv.beregnet,
             vedtaksid = resultatFraVedtak?.vedtaksid,
             indeksår = indeksår,
             grunnlagFraVedtak = if (rv.delvedtak) resultat.barn.grunnlagFraVedtak else emptyList(),
@@ -768,7 +768,7 @@ fun kanOpprette35C(
     erOpphør: Boolean,
     omgjøringsvedtak: Boolean,
 ) = !vedtakstype.erIndeksEllerAldersjustering && !omgjøringsvedtak &&
-    periode.fom >= beregnTilDato && (opphørsdato == null || opphørsdato != periode.fom || (opphørsdato == periode.fom && !erOpphør))
+        periode.fom >= beregnTilDato && (opphørsdato == null || opphørsdato != periode.fom || (opphørsdato == periode.fom && !erOpphør))
 
 fun List<GrunnlagDto>.finnNesteIndeksårFraPrivatAvtale(grunnlagsreferanseListe: List<Grunnlagsreferanse>): Int? {
     val delberegningPrivatAvtaleLegacy =
@@ -814,7 +814,7 @@ fun List<GrunnlagDto>.finnIndeksår(
     } ?: run {
         secureLogger.info {
             "Ingen resultat på finnDelberegningSjekkGrensePeriodeOgBarn for liste $this " +
-                "og periode $sistePeriode og søknadsbarnReferanse $søknadsbarnReferanse"
+                    "og periode $sistePeriode og søknadsbarnReferanse $søknadsbarnReferanse"
         }
         null
     } ?: nesteKalkulertIndeksår
@@ -830,10 +830,10 @@ fun BeregnetSærbidragResultat.tilDto(behandling: Behandling): ResultatSærbidra
         grunnlagsreferanseListe = periode.grunnlagsreferanseListe,
         beregning = behandling.utgift?.tilBeregningDto() ?: UtgiftBeregningDto(),
         utgiftsposter =
-        behandling.utgift
-            ?.utgiftsposter
-            ?.sorter()
-            ?.map { it.tilDto() } ?: emptyList(),
+            behandling.utgift
+                ?.utgiftsposter
+                ?.sorter()
+                ?.map { it.tilDto() } ?: emptyList(),
         maksGodkjentBeløp = behandling.utgift?.maksGodkjentBeløpTaMed?.ifTrue { behandling.utgift?.maksGodkjentBeløp },
         beregnTilDato = behandling.finnBeregnTilDatoBehandling(),
     )
@@ -847,16 +847,16 @@ fun List<GrunnlagDto>.byggResultatInntekter(
     inntektBarn = finnTotalInntektForRolle(grunnlagsreferanseListe, Rolletype.BARN, søknadsbarnReferanse),
     barnEndeligInntekt = finnDelberegningBidragspliktigesAndel(grunnlagsreferanseListe)?.barnEndeligInntekt,
     inntektBP =
-    finnTotalInntektForRolle(
-        grunnlagsreferanseListe,
-        Rolletype.BIDRAGSPLIKTIG,
-    ),
+        finnTotalInntektForRolle(
+            grunnlagsreferanseListe,
+            Rolletype.BIDRAGSPLIKTIG,
+        ),
     inntektBM =
-    finnTotalInntektForRolle(
-        grunnlagsreferanseListe,
-        Rolletype.BIDRAGSMOTTAKER,
-        bidragsmottakerReferanse,
-    ),
+        finnTotalInntektForRolle(
+            grunnlagsreferanseListe,
+            Rolletype.BIDRAGSMOTTAKER,
+            bidragsmottakerReferanse,
+        ),
 )
 
 fun List<GrunnlagDto>.byggResultatBidragsberegning(
@@ -892,15 +892,15 @@ fun List<GrunnlagDto>.byggResultatBidragsberegning(
             faktiskBidrag = resultat ?: BigDecimal.ZERO,
             resultatKode = Resultatkode.BEREGNET_BIDRAG,
             beregningsdetaljer =
-            run {
-                BidragPeriodeBeregningsdetaljer(
-                    indeksreguleringDetaljer =
-                    IndeksreguleringDetaljer(
-                        finnIndeksreguleringSluttberegning(grunnlagsreferanseListe),
-                        sjablonIndeksfaktor?.innhold?.verdi ?: BigDecimal.ZERO,
-                    ),
-                )
-            },
+                run {
+                    BidragPeriodeBeregningsdetaljer(
+                        indeksreguleringDetaljer =
+                            IndeksreguleringDetaljer(
+                                finnIndeksreguleringSluttberegning(grunnlagsreferanseListe),
+                                sjablonIndeksfaktor?.innhold?.verdi ?: BigDecimal.ZERO,
+                            ),
+                    )
+                },
         )
     } else {
         val erinnkrevingsgrunnlag = finnSøknadGrunnlag() != null && finnSøknadGrunnlag()!!.innkrevingsgrunnlag
@@ -963,9 +963,9 @@ private fun byggPeriodeBeregningDtoForResultatFraAnnenVedtak(
             barnRolle,
         ).copy(
             klageOmgjøringDetaljer =
-            KlageOmgjøringDetaljer(
-                omgjøringsvedtak = grunnlag.omgjøringsvedtak,
-            ),
+                KlageOmgjøringDetaljer(
+                    omgjøringsvedtak = grunnlag.omgjøringsvedtak,
+                ),
         )
 }
 
@@ -988,11 +988,11 @@ private fun List<GrunnlagDto>.byggPeriodeBeregningDtoForAldersjustering(
             periode = periode,
             andelBeløp = sluttberegning!!.bpAndelBeløp,
             endeligAndelFaktor =
-            if (sluttberegning.deltBosted) {
-                sluttberegning.bpAndelFaktorVedDeltBosted!!
-            } else {
-                bpsAndelKopi.endeligAndelFaktor
-            },
+                if (sluttberegning.deltBosted) {
+                    sluttberegning.bpAndelFaktorVedDeltBosted!!
+                } else {
+                    bpsAndelKopi.endeligAndelFaktor
+                },
             beregnetAndelFaktor = bpsAndelKopi.endeligAndelFaktor,
             barnetErSelvforsørget = false,
             barnEndeligInntekt = BigDecimal.ZERO,
@@ -1012,19 +1012,19 @@ private fun List<GrunnlagDto>.byggPeriodeBeregningDtoForAldersjustering(
         endeligVedtak = erEndeligVedtak,
         erOpphør = resultat == null,
         beregningsdetaljer =
-        run {
-            BidragPeriodeBeregningsdetaljer(
-                samværsfradrag =
-                finnAldersjusteringDelberegningSamværsfradrag(
-                    grunnlagsreferanseListe,
-                ),
-                delberegningUnderholdskostnad = delberegningUnderholdskostnad,
-                bpsAndel = bpsAndel,
-                sluttberegningAldersjustering = sluttberegning,
-                bpHarEvne = false,
-                forskuddssats = BigDecimal.ZERO,
-            )
-        },
+            run {
+                BidragPeriodeBeregningsdetaljer(
+                    samværsfradrag =
+                        finnAldersjusteringDelberegningSamværsfradrag(
+                            grunnlagsreferanseListe,
+                        ),
+                    delberegningUnderholdskostnad = delberegningUnderholdskostnad,
+                    bpsAndel = bpsAndel,
+                    sluttberegningAldersjustering = sluttberegning,
+                    bpHarEvne = false,
+                    forskuddssats = BigDecimal.ZERO,
+                )
+            },
     )
 }
 
@@ -1044,7 +1044,7 @@ private fun List<GrunnlagDto>.byggPeriodeBeregningDto(
     val sluttberegningGrunnlag =
         finnSluttberegningIReferanser(grunnlagsreferanseListe)?.takeIf {
             it.type ==
-                Grunnlagstype.SLUTTBEREGNING_BARNEBIDRAG
+                    Grunnlagstype.SLUTTBEREGNING_BARNEBIDRAG
         }
     val sluttberegning = byggSluttberegningV2(grunnlagsreferanseListe)
     val personobjekt = hentPerson(barnIdent.verdi)
@@ -1067,81 +1067,81 @@ private fun List<GrunnlagDto>.byggPeriodeBeregningDto(
         faktiskBidrag = resultat ?: BigDecimal.ZERO,
         erOpphør = resultat == null,
         resultatKode =
-        if (erResultatEndringUnderGrense) {
-            Resultatkode.INGEN_ENDRING_UNDER_GRENSE
-        } else if (resultatkode == Resultatkode.INGEN_ENDRING_UNDER_GRENSE) {
-            Resultatkode.BEREGNET_BIDRAG
-        } else {
-            resultatkode
-        },
+            if (erResultatEndringUnderGrense) {
+                Resultatkode.INGEN_ENDRING_UNDER_GRENSE
+            } else if (resultatkode == Resultatkode.INGEN_ENDRING_UNDER_GRENSE) {
+                Resultatkode.BEREGNET_BIDRAG
+            } else {
+                resultatkode
+            },
         beregnetBidrag = sluttberegning?.beregnetBeløp ?: BigDecimal.ZERO,
         samværsfradrag = finnSamværsfradrag(grunnlagsreferanseListe),
         bpsAndelU =
-        if (sluttberegning?.bidragJustertForDeltBosted == true) {
-            sluttberegning.bpAndelAvUVedDeltBostedFaktor
-        } else {
-            bpsAndel?.endeligAndelFaktor ?: BigDecimal.ZERO
-        },
+            if (sluttberegning?.bidragJustertForDeltBosted == true) {
+                sluttberegning.bpAndelAvUVedDeltBostedFaktor
+            } else {
+                bpsAndel?.endeligAndelFaktor ?: BigDecimal.ZERO
+            },
         `løperBidrag` = løperBidrag,
         bpsAndelBeløp = bpsAndel?.andelBeløp ?: BigDecimal.ZERO,
         erDirekteAvslag = resultatkode?.erDirekteAvslag() ?: false,
         erEndringUnderGrense = erResultatEndringUnderGrense,
         erBeregnetAvslag =
-        sluttberegning != null &&
-            (
-                sluttberegning.barnetErSelvforsørget || sluttberegning.ikkeOmsorgForBarnet ||
-                    sluttberegning.resultat.erBeregnetAvslagBarnebidrag()
-                ),
+            sluttberegning != null &&
+                    (
+                            sluttberegning.barnetErSelvforsørget || sluttberegning.ikkeOmsorgForBarnet ||
+                                    sluttberegning.resultat.erBeregnetAvslagBarnebidrag()
+                            ),
         beregningsdetaljer =
-        if (vedtakstype == Vedtakstype.INNKREVING) {
-            null
-        } else if (resultatkode?.erAvslag() == true) {
-            BidragPeriodeBeregningsdetaljer(
-                forskuddssats = finnForskuddssats(grunnlagsreferanseListe),
-                inntektBBMultiplikator = finnInntektBBMultiplikator(grunnlagsreferanseListe),
-                maksInntektBBMultiplikator = finnMaksInntektBBMultiplikator(grunnlagsreferanseListe),
+            if (vedtakstype == Vedtakstype.INNKREVING) {
+                null
+            } else if (resultatkode?.erAvslag() == true) {
+                BidragPeriodeBeregningsdetaljer(
+                    forskuddssats = finnForskuddssats(grunnlagsreferanseListe),
+                    inntektBBMultiplikator = finnInntektBBMultiplikator(grunnlagsreferanseListe),
+                    maksInntektBBMultiplikator = finnMaksInntektBBMultiplikator(grunnlagsreferanseListe),
                 barnetilleggBM = finnBarnetillegg(grunnlagsreferanseListe, Grunnlagstype.PERSON_BIDRAGSMOTTAKER, personobjekt?.bidragsmottakerReferanse),
-                barnetilleggBP = finnBarnetillegg(grunnlagsreferanseListe, Grunnlagstype.PERSON_BIDRAGSPLIKTIG),
-                sluttberegning = sluttberegning,
-                bpHarEvne = false,
-            )
-        } else {
-            val delberegningBPsEvne = finnDelberegningBidragsevne(grunnlagsreferanseListe)
-            val forholdsmessigFordeling = byggGrunnlagForholdsmessigFordeling(grunnlagsreferanseListe)
-            BidragPeriodeBeregningsdetaljer(
-                delberegningBidragsevne = delberegningBPsEvne,
-                forholdsmessigFordeling = forholdsmessigFordeling,
-                sluttberegning1 =
-                sluttberegningGrunnlag
-                    ?.takeIf { it.erSluttberegningGammelStruktur() }
-                    ?.innholdTilObjekt<SluttberegningBarnebidrag>(),
-                endringUnderGrense = delberegningGrensePeriode?.innhold,
+                    barnetilleggBP = finnBarnetillegg(grunnlagsreferanseListe, Grunnlagstype.PERSON_BIDRAGSPLIKTIG),
+                    sluttberegning = sluttberegning,
+                    bpHarEvne = false,
+                )
+            } else {
+                val delberegningBPsEvne = finnDelberegningBidragsevne(grunnlagsreferanseListe)
+                val forholdsmessigFordeling = byggGrunnlagForholdsmessigFordeling(grunnlagsreferanseListe)
+                BidragPeriodeBeregningsdetaljer(
+                    delberegningBidragsevne = delberegningBPsEvne,
+                    forholdsmessigFordeling = forholdsmessigFordeling,
+                    sluttberegning1 =
+                        sluttberegningGrunnlag
+                            ?.takeIf { it.erSluttberegningGammelStruktur() }
+                            ?.innholdTilObjekt<SluttberegningBarnebidrag>(),
+                    endringUnderGrense = delberegningGrensePeriode?.innhold,
                 barnetilleggBM = finnBarnetillegg(grunnlagsreferanseListe, Grunnlagstype.PERSON_BIDRAGSMOTTAKER, personobjekt?.bidragsmottakerReferanse),
-                barnetilleggBP = finnBarnetillegg(grunnlagsreferanseListe, Grunnlagstype.PERSON_BIDRAGSPLIKTIG),
-                samværsfradrag =
-                finnDelberegningSamværsfradrag(
-                    grunnlagsreferanseListe,
-                ),
-                delberegningUnderholdskostnad = delberegningUnderholdskostnad,
-                forskuddssats = finnForskuddssats(grunnlagsreferanseListe),
-                inntektBBMultiplikator = finnInntektBBMultiplikator(grunnlagsreferanseListe),
-                maksInntektBBMultiplikator = finnMaksInntektBBMultiplikator(grunnlagsreferanseListe),
-                delberegningBidragspliktigesBeregnedeTotalBidrag =
-                finnDelberegningBPsBeregnedeTotalbidrag(
-                    grunnlagsreferanseListe,
-                ),
-                bpsAndel = bpsAndel,
-                sluttberegning = sluttberegning,
-                antallBarnIHusstanden = finnAntallBarnIHusstanden(grunnlagsreferanseListe),
-                inntekter = byggResultatInntekter(grunnlagsreferanseListe, personobjekt?.bidragsmottakerReferanse, personobjekt?.referanse),
-                voksenIHusstanden = finnBorMedAndreVoksne(grunnlagsreferanseListe),
-                enesteVoksenIHusstandenErEgetBarn =
-                finnEnesteVoksenIHusstandenErEgetBarn(
-                    grunnlagsreferanseListe,
-                ),
-                bpHarEvne = delberegningBPsEvne?.let { it.bidragsevne > BigDecimal.ZERO } ?: false,
-            )
-        },
+                    barnetilleggBP = finnBarnetillegg(grunnlagsreferanseListe, Grunnlagstype.PERSON_BIDRAGSPLIKTIG),
+                    samværsfradrag =
+                        finnDelberegningSamværsfradrag(
+                            grunnlagsreferanseListe,
+                        ),
+                    delberegningUnderholdskostnad = delberegningUnderholdskostnad,
+                    forskuddssats = finnForskuddssats(grunnlagsreferanseListe),
+                    inntektBBMultiplikator = finnInntektBBMultiplikator(grunnlagsreferanseListe),
+                    maksInntektBBMultiplikator = finnMaksInntektBBMultiplikator(grunnlagsreferanseListe),
+                    delberegningBidragspliktigesBeregnedeTotalBidrag =
+                        finnDelberegningBPsBeregnedeTotalbidrag(
+                            grunnlagsreferanseListe,
+                        ),
+                    bpsAndel = bpsAndel,
+                    sluttberegning = sluttberegning,
+                    antallBarnIHusstanden = finnAntallBarnIHusstanden(grunnlagsreferanseListe),
+                    inntekter = byggResultatInntekter(grunnlagsreferanseListe, personobjekt?.bidragsmottakerReferanse, personobjekt?.referanse),
+                    voksenIHusstanden = finnBorMedAndreVoksne(grunnlagsreferanseListe),
+                    enesteVoksenIHusstandenErEgetBarn =
+                        finnEnesteVoksenIHusstandenErEgetBarn(
+                            grunnlagsreferanseListe,
+                        ),
+                    bpHarEvne = delberegningBPsEvne?.let { it.bidragsevne > BigDecimal.ZERO } ?: false,
+                )
+            },
     )
 }
 
@@ -1156,10 +1156,10 @@ fun List<GrunnlagDto>.byggResultatSærbidragsberegning(
     beregnTilDato: LocalDate,
 ) = ResultatSærbidragsberegningDto(
     periode =
-    ÅrMånedsperiode(
-        virkningstidspunkt,
-        beregnTilDato,
-    ),
+        ÅrMånedsperiode(
+            virkningstidspunkt,
+            beregnTilDato,
+        ),
     resultat = resultat ?: BigDecimal.ZERO,
     resultatKode = resultatkode,
     beregning = beregning,
@@ -1182,23 +1182,23 @@ fun List<ResultatForskuddsberegningBarn>.tilDto(vedtakstype: Vedtakstype? = null
     ResultatBeregningBarnDto(
         barn = resultat.barn,
         perioder =
-        resultat.resultat.beregnetForskuddPeriodeListe.map { periode ->
-            ResultatBeregningBarnDto.ResultatPeriodeDto(
-                periode = periode.periode,
-                beløp = periode.resultat.belop,
-                vedtakstype = vedtakstype,
-                resultatKode = periode.resultat.kode,
-                regel = periode.resultat.regel,
-                sivilstand = grunnlagsListe.finnSivilstandForPeriode(periode.grunnlagsreferanseListe),
-                inntekt =
-                grunnlagsListe.finnTotalInntektForRolle(periode.grunnlagsreferanseListe),
-                løperForskudd = resultat.løperForskudd,
-                antallBarnIHusstanden =
-                grunnlagsListe
-                    .finnAntallBarnIHusstanden(periode.grunnlagsreferanseListe)
-                    .toInt(),
-            )
-        },
+            resultat.resultat.beregnetForskuddPeriodeListe.map { periode ->
+                ResultatBeregningBarnDto.ResultatPeriodeDto(
+                    periode = periode.periode,
+                    beløp = periode.resultat.belop,
+                    vedtakstype = vedtakstype,
+                    resultatKode = periode.resultat.kode,
+                    regel = periode.resultat.regel,
+                    sivilstand = grunnlagsListe.finnSivilstandForPeriode(periode.grunnlagsreferanseListe),
+                    inntekt =
+                        grunnlagsListe.finnTotalInntektForRolle(periode.grunnlagsreferanseListe),
+                    løperForskudd = resultat.løperForskudd,
+                    antallBarnIHusstanden =
+                        grunnlagsListe
+                            .finnAntallBarnIHusstanden(periode.grunnlagsreferanseListe)
+                            .toInt(),
+                )
+            },
     )
 }
 
@@ -1207,9 +1207,9 @@ fun List<GrunnlagDto>.finnSivilstandForPeriode(grunnlagsreferanseListe: List<Gru
     val sivilstandPeriode =
         find {
             it.type == Grunnlagstype.SIVILSTAND_PERIODE &&
-                sluttberegning.grunnlagsreferanseListe.contains(
-                    it.referanse,
-                )
+                    sluttberegning.grunnlagsreferanseListe.contains(
+                        it.referanse,
+                    )
         }
     return sivilstandPeriode?.innholdTilObjekt<SivilstandPeriode>()?.sivilstand
 }
@@ -1270,7 +1270,7 @@ fun List<GrunnlagDto>.finnAldersjusteringDetaljerGrunnlag(søknadsbarnReferanse:
     val grunnlag =
         find {
             it.type == Grunnlagstype.ALDERSJUSTERING_DETALJER &&
-                (søknadsbarnReferanse == null || it.gjelderBarnReferanse == søknadsbarnReferanse)
+                    (søknadsbarnReferanse == null || it.gjelderBarnReferanse == søknadsbarnReferanse)
         } ?: return null
     return grunnlag.innholdTilObjekt<AldersjusteringDetaljerGrunnlag>()
 }
@@ -1296,12 +1296,12 @@ fun List<GrunnlagDto>.finnDelberegningBPsBeregnedeTotalbidrag(
         bidragspliktigesBeregnedeTotalbidrag = delberegningObjekt.bidragspliktigesBeregnedeTotalbidrag,
         periode = delberegningObjekt.periode,
         beregnetBidragPerBarnListe =
-        delberegningObjekt.beregnetBidragPerBarnListe.map {
-            DelberegningBidragspliktigesBeregnedeTotalbidragDto.BeregnetBidragPerBarnDto(
-                beregnetBidragPerBarn = it,
-                personidentBarn = hentPersonMedReferanse(it.gjelderBarn)?.personIdent!!,
-            )
-        },
+            delberegningObjekt.beregnetBidragPerBarnListe.map {
+                DelberegningBidragspliktigesBeregnedeTotalbidragDto.BeregnetBidragPerBarnDto(
+                    beregnetBidragPerBarn = it,
+                    personidentBarn = hentPersonMedReferanse(it.gjelderBarn)?.personIdent!!,
+                )
+            },
     )
 }
 
@@ -1338,16 +1338,16 @@ fun List<GrunnlagDto>.finnDelberegningUtgift(grunnlagsreferanseListe: List<Grunn
     val delberegningBidragspliktigesAndelReferanser =
         find {
             it.type == Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_ANDEL &&
-                sluttberegning.grunnlagsreferanseListe.contains(
-                    it.referanse,
-                )
+                    sluttberegning.grunnlagsreferanseListe.contains(
+                        it.referanse,
+                    )
         } ?: return null
     val delberegningUtgift =
         find {
             it.type == Grunnlagstype.DELBEREGNING_UTGIFT &&
-                delberegningBidragspliktigesAndelReferanser.grunnlagsreferanseListe.contains(
-                    it.referanse,
-                )
+                    delberegningBidragspliktigesAndelReferanser.grunnlagsreferanseListe.contains(
+                        it.referanse,
+                    )
         } ?: return null
     return delberegningUtgift.innholdTilObjekt<DelberegningUtgift>()
 }
@@ -1403,9 +1403,9 @@ fun List<GrunnlagDto>.finnDelberegningSamværsfradrag(
         samværsfradrag = delberegningSamværsfradrag.beløp,
         samværsklasse = samværsperiodeGrunnlag.innholdTilObjekt<SamværsklassePeriode>().samværsklasse,
         gjennomsnittligSamværPerMåned =
-        delberegningSamværsklasseGrunnlag
-            ?.innholdTilObjekt<DelberegningSamværsklasse>()
-            ?.gjennomsnittligSamværPerMåned ?: BigDecimal.ZERO,
+            delberegningSamværsklasseGrunnlag
+                ?.innholdTilObjekt<DelberegningSamværsklasse>()
+                ?.gjennomsnittligSamværPerMåned ?: BigDecimal.ZERO,
     )
 }
 
@@ -1417,45 +1417,38 @@ fun List<InnholdMedReferanse<DelberegningUnderholdskostnad>>.tilUnderholdskostna
         UnderholdskostnadDto(
             stønadTilBarnetilsyn = it.barnetilsynMedStønad ?: BigDecimal.ZERO,
             tilsynsutgifter = it.nettoTilsynsutgift ?: BigDecimal.ZERO,
-            periode =
-            DatoperiodeDto(
-                it.periode.fom.atDay(1),
-                it.periode.til
-                    ?.atDay(1)
-                    // Frontenden forventer inklusiv tom-dato, mens beregningsperioden har eksklusiv til.
-                    ?.minusDays(1),
-            ),
+            periode = DatoperiodeDto(it.periode.toDatoperiode()),
             forbruk = it.forbruksutgift,
             barnetrygd = it.barnetrygd,
             boutgifter = it.boutgift,
             forpleining = it.forpleining,
             total = it.underholdskostnad,
             beregningsdetaljer =
-            if (underholdBeregning.erAldersjusteringNyLøsning()) {
-                val vedtaksid = underholdBeregning.finnAldersjusteringDetaljerGrunnlag()?.grunnlagFraVedtak
-                if (vedtaksid != null) {
-                    val opprinneligVedtak = hentVedtak(vedtaksid)!!
-                    underholdBeregning.hentPersonMedReferanse(delberegning.gjelderBarnReferanse)?.let { person ->
-                        val stønadsendring =
-                            opprinneligVedtak.stønadsendringListe
-                                .find {
-                                    it.kravhaver.verdi == person.personIdent
-                                } ?: opprinneligVedtak.stønadsendringListe.first()
-                        val sistePeriode =
-                            stønadsendring.periodeListe
-                                .maxBy { it.periode.fom }
-                        opprinneligVedtak.grunnlagListe.tilUnderholdskostnadDetaljer(
-                            sistePeriode.grunnlagReferanseListe,
-                        )
+                if (underholdBeregning.erAldersjusteringNyLøsning()) {
+                    val vedtaksid = underholdBeregning.finnAldersjusteringDetaljerGrunnlag()?.grunnlagFraVedtak
+                    if (vedtaksid != null) {
+                        val opprinneligVedtak = hentVedtak(vedtaksid)!!
+                        underholdBeregning.hentPersonMedReferanse(delberegning.gjelderBarnReferanse)?.let { person ->
+                            val stønadsendring =
+                                opprinneligVedtak.stønadsendringListe
+                                    .find {
+                                        it.kravhaver.verdi == person.personIdent
+                                    } ?: opprinneligVedtak.stønadsendringListe.first()
+                            val sistePeriode =
+                                stønadsendring.periodeListe
+                                    .maxBy { it.periode.fom }
+                            opprinneligVedtak.grunnlagListe.tilUnderholdskostnadDetaljer(
+                                sistePeriode.grunnlagReferanseListe,
+                            )
+                        }
+                    } else {
+                        null
                     }
                 } else {
-                    null
-                }
-            } else {
-                underholdBeregning.tilUnderholdskostnadDetaljer(
-                    delberegning.grunnlag.grunnlagsreferanseListe,
-                )
-            },
+                    underholdBeregning.tilUnderholdskostnadDetaljer(
+                        delberegning.grunnlag.grunnlagsreferanseListe,
+                    )
+                },
         )
     }.toSet()
 
@@ -1490,13 +1483,13 @@ fun List<GrunnlagDto>.tilUnderholdskostnadDetaljer(
     val skattesatsFaktor = sjablonSkattesats?.innhold?.verdi?.divide(BigDecimal(100), 10, RoundingMode.HALF_UP) ?: BigDecimal.ZERO
     return UnderholdskostnadPeriodeBeregningsdetaljer(
         tilsynsutgifterBarn =
-        nettoTilsyn.innhold.tilsynsutgiftBarnListe
-            .mapNotNull { fu ->
-                tilsynsutgifterBarn(grunnlagsreferanseListe, fu)
-            }.sortedWith(
-                compareByDescending<UnderholdskostnadDto.TilsynsutgiftBarn> { it.gjelderBarn.medIBehandlingen }
-                    .thenByDescending { it.gjelderBarn.fødselsdato },
-            ),
+            nettoTilsyn.innhold.tilsynsutgiftBarnListe
+                .mapNotNull { fu ->
+                    tilsynsutgifterBarn(grunnlagsreferanseListe, fu)
+                }.sortedWith(
+                    compareByDescending<UnderholdskostnadDto.TilsynsutgiftBarn> { it.gjelderBarn.medIBehandlingen }
+                        .thenByDescending { it.gjelderBarn.fødselsdato },
+                ),
         erBegrensetAvMaksTilsyn = erBegrensetAvMaksTilsyn,
         sjablonMaksTilsynsutgift = maksTilsynBeløp,
         totalTilsynsutgift = nettoTilsyn.innhold.totalTilsynsutgift,
@@ -1549,15 +1542,15 @@ fun List<GrunnlagDto>.tilsynsutgifterBarn(
     val navn = if (person?.navn.isNullOrEmpty()) hentPersonVisningsnavn(person?.ident?.verdi) else person?.navn
     return UnderholdskostnadDto.TilsynsutgiftBarn(
         gjelderBarn =
-        PersoninfoDto(
-            1,
-            person?.ident,
-            navn,
-            person?.fødselsdato,
-            medIBehandlingen =
-            personGrunnlag?.type == Grunnlagstype.PERSON_SØKNADSBARN,
-            erRevurderingsbarn = false,
-        ),
+            PersoninfoDto(
+                1,
+                person?.ident,
+                navn,
+                person?.fødselsdato,
+                medIBehandlingen =
+                    personGrunnlag?.type == Grunnlagstype.PERSON_SØKNADSBARN,
+                erRevurderingsbarn = false,
+            ),
         totalTilsynsutgift = faktiskUtgiftPeriode.innhold.faktiskUtgiftBeløp,
         faktiskUtgiftBeregnet = delberegningFaktiskUtgiftPeriode.innhold.beregnetBeløp,
         beløp = tilsynsutgiftBarn.sumTilsynsutgifter,
@@ -1655,17 +1648,17 @@ fun List<GrunnlagDto>.finnBarnetillegg(
         sumBruttoBeløp = nettoBarnetillegg?.innhold?.summertBruttoBarnetillegg ?: BigDecimal.ZERO,
         sumNettoBeløp = nettoBarnetillegg?.innhold?.summertNettoBarnetillegg ?: BigDecimal.ZERO,
         barnetillegg =
-        nettoBarnetillegg
-            ?.innhold
-            ?.barnetilleggTypeListe
-            ?.map {
-                DelberegningBarnetilleggDto.BarnetilleggDetaljerDto(
-                    bruttoBeløp = it.bruttoBarnetillegg,
-                    nettoBeløp = it.nettoBarnetillegg,
-                    visningsnavn = it.barnetilleggType.visningsnavn.intern,
-                    skattefaktor = it.skattefaktor ?: delberegningBarnetilleggSkattesats?.innhold?.skattFaktor ?: BigDecimal.ZERO,
-                )
-            } ?: emptyList(),
+            nettoBarnetillegg
+                ?.innhold
+                ?.barnetilleggTypeListe
+                ?.map {
+                    DelberegningBarnetilleggDto.BarnetilleggDetaljerDto(
+                        bruttoBeløp = it.bruttoBarnetillegg,
+                        nettoBeløp = it.nettoBarnetillegg,
+                        visningsnavn = it.barnetilleggType.visningsnavn.intern,
+                        skattefaktor = it.skattefaktor ?: delberegningBarnetilleggSkattesats?.innhold?.skattFaktor ?: BigDecimal.ZERO,
+                    )
+                } ?: emptyList(),
     )
 }
 
@@ -1734,9 +1727,9 @@ fun List<GrunnlagDto>.perioderSlåttUtTilFF(søknadsbarnReferanse: String? = nul
 }
 
 internal fun List<GrunnlagDto>.hentSamvær(gjelderReferanse: String): List<SamværsperiodeGrunnlag> = filtrerBasertPåEgenReferanse(Grunnlagstype.SAMVÆRSPERIODE)
-    .filter {
-        it.gjelderBarnReferanse == gjelderReferanse || it.gjelderReferanse == gjelderReferanse
-    }.map { it.innholdTilObjekt<SamværsperiodeGrunnlag>() }
+        .filter {
+            it.gjelderBarnReferanse == gjelderReferanse || it.gjelderReferanse == gjelderReferanse
+        }.map { it.innholdTilObjekt<SamværsperiodeGrunnlag>() }
 
 fun List<GrunnlagDto>.harOpprettetForholdsmessigFordeling(): Boolean {
     val inneholderFFSøknader =
@@ -1790,7 +1783,7 @@ fun List<GrunnlagDto>.byggGrunnlagForholdsmessigFordeling(
                     it.referanse.endsWith(BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX)
                 }
             sumBidragTilFordelingGrunnlagsliste.find {
-                it.innhold.periode.overlapper(sluttberegningPeriode)
+                it.innhold overlapper sluttberegningPeriode
             }
         }
 
@@ -1813,10 +1806,10 @@ fun List<GrunnlagDto>.byggGrunnlagForholdsmessigFordeling(
         ).firstOrNull() ?: return null
     return ForholdsmessigFordelingBeregningsdetaljer(
         beregningFordelingAvBidragSjekkEvnesprekk =
-        sumBidragTilBeregningSjekkMotEvnesprekk
-            ?.let {
-                byggForholdsmessigFordelingBeregningSumFordeling(it)
-            },
+            sumBidragTilBeregningSjekkMotEvnesprekk
+                ?.let {
+                    byggForholdsmessigFordelingBeregningSumFordeling(it)
+                },
         beregningFordelingAvBidrag = byggForholdsmessigFordelingBeregningSumFordeling(sumBidragTilBeregning),
         erKompletteGrunnlagForAlleLøpendeBidrag = sumBidragTilBeregning.innhold.erKompletteGrunnlagForAlleLøpendeBidrag,
         bidragTilFordelingForBarnet = bidragTilFordeling.innhold.bidragTilFordeling,
@@ -1845,25 +1838,25 @@ private fun List<GrunnlagDto>.byggForholdsmessigFordelingBeregningSumFordeling(
         sumPrioriterteBidragTilFordeling = fraGrunnlag.innhold.sumPrioriterteBidragTilFordeling,
         finnesBarnMedLøpendeBidragSomIkkeErSøknadsbarn = bidragTilFordelingAlle.any { !it.erSøknadsbarn && !it.erBidragSomIkkeKanFordeles },
         sumBidragTilFordelingSøknadsbarn =
-        bidragTilFordelingAlle
-            .filter {
-                it.erSøknadsbarn && it.beregnetBidrag != null
-            }.sumOf { it.beregnetBidrag!!.beregnetBidrag },
+            bidragTilFordelingAlle
+                .filter {
+                    it.erSøknadsbarn && it.beregnetBidrag != null
+                }.sumOf { it.beregnetBidrag!!.beregnetBidrag },
         sumBidragTilFordelingIkkeSøknadsbarn =
-        bidragTilFordelingAlle
-            .filter {
-                !it.erSøknadsbarn && it.beregnetBidrag != null && !it.privatAvtale
-            }.sumOf { it.beregnetBidrag!!.beregnetBidrag },
+            bidragTilFordelingAlle
+                .filter {
+                    !it.erSøknadsbarn && it.beregnetBidrag != null && !it.privatAvtale
+                }.sumOf { it.beregnetBidrag!!.beregnetBidrag },
         sumBidragTilFordelingPrivatAvtale =
-        bidragTilFordelingAlle
-            .filter {
-                !it.erSøknadsbarn && it.beregnetBidrag != null && it.privatAvtale && !it.erBidragSomIkkeKanFordeles
-            }.sumOf { it.beregnetBidrag!!.beregnetBidrag },
+            bidragTilFordelingAlle
+                .filter {
+                    !it.erSøknadsbarn && it.beregnetBidrag != null && it.privatAvtale && !it.erBidragSomIkkeKanFordeles
+                }.sumOf { it.beregnetBidrag!!.beregnetBidrag },
         sumBidragSomIkkeKanFordeles =
-        bidragTilFordelingAlle
-            .filter {
-                !it.erSøknadsbarn && it.beregnetBidrag != null && it.erBidragSomIkkeKanFordeles
-            }.sumOf { it.beregnetBidrag!!.beregnetBidrag },
+            bidragTilFordelingAlle
+                .filter {
+                    !it.erSøknadsbarn && it.beregnetBidrag != null && it.erBidragSomIkkeKanFordeles
+                }.sumOf { it.beregnetBidrag!!.beregnetBidrag },
     )
 }
 
@@ -1888,38 +1881,38 @@ private fun List<GrunnlagDto>.finnBidragTilFordelingSøknadsbarn2(
             privatAvtale = false,
             erSøknadsbarn = true,
             beregnetBidrag =
-            BeregnetBidragBarnDto(
-                periode = it.innhold.periode,
-                // Verdiene under er ikke interessant å vise for barn som er i søknaden
-                saksnummer = Saksnummer(""),
-                samværsklasse = Samværsklasse.SAMVÆRSKLASSE_0,
-                løpendeBeløp = BigDecimal.ZERO,
-                faktiskBeløp = BigDecimal.ZERO,
-                beregnetBidrag = it.innhold.bidragTilFordeling,
-                bruttoBidragEtterBarnetilleggBM = it.innhold.bruttoBidragEtterBarnetilleggBM,
-                bruttoBidragEtterBarnetilleggBP =
-                delberegningJustertForBpsBarnetillegg
-                    ?.innhold
-                    ?.bidragJustertForNettoBarnetilleggBP,
-                bidragJustertForNettoBarnetilleggBP =
-                delberegningJustertForBpsBarnetillegg
-                    ?.innhold
-                    ?.erBidragJustertTilNettoBarnetilleggBP,
-                erVedtakKildeBBM = false,
-                beregnetBeløp = BigDecimal.ZERO,
-                reduksjonUnderholdskostnad = BigDecimal.ZERO,
-                samværsfradrag = BigDecimal.ZERO,
-                // TODO: Her må det legges inn riktig stønadstype
-                stønadstype = Stønadstype.BIDRAG,
-            ),
+                BeregnetBidragBarnDto(
+                    periode = it.innhold.periode,
+                    // Verdiene under er ikke interessant å vise for barn som er i søknaden
+                    saksnummer = Saksnummer(""),
+                    samværsklasse = Samværsklasse.SAMVÆRSKLASSE_0,
+                    løpendeBeløp = BigDecimal.ZERO,
+                    faktiskBeløp = BigDecimal.ZERO,
+                    beregnetBidrag = it.innhold.bidragTilFordeling,
+                    bruttoBidragEtterBarnetilleggBM = it.innhold.bruttoBidragEtterBarnetilleggBM,
+                    bruttoBidragEtterBarnetilleggBP =
+                        delberegningJustertForBpsBarnetillegg
+                            ?.innhold
+                            ?.bidragJustertForNettoBarnetilleggBP,
+                    bidragJustertForNettoBarnetilleggBP =
+                        delberegningJustertForBpsBarnetillegg
+                            ?.innhold
+                            ?.erBidragJustertTilNettoBarnetilleggBP,
+                    erVedtakKildeBBM = false,
+                    beregnetBeløp = BigDecimal.ZERO,
+                    reduksjonUnderholdskostnad = BigDecimal.ZERO,
+                    samværsfradrag = BigDecimal.ZERO,
+                    // TODO: Her må det legges inn riktig stønadstype
+                    stønadstype = Stønadstype.BIDRAG,
+                ),
             barn =
-            PersoninfoDto(
-                ident = barn.ident,
-                fødselsdato = barn.fødselsdato,
-                navn = barn.navn,
-                erRevurderingsbarn = !barn.delAvOpprinneligBehandling,
-                stønadstype = barn.stønadstype,
-            ),
+                PersoninfoDto(
+                    ident = barn.ident,
+                    fødselsdato = barn.fødselsdato,
+                    navn = barn.navn,
+                    erRevurderingsbarn = !barn.delAvOpprinneligBehandling,
+                    stønadstype = barn.stønadstype,
+                ),
             bidragTilFordeling = it.innhold.bidragTilFordeling,
         )
     }
@@ -1953,38 +1946,38 @@ private fun List<GrunnlagDto>.finnBidragTilFordelingSøknadsbarn(
             privatAvtale = false,
             erSøknadsbarn = true,
             beregnetBidrag =
-            BeregnetBidragBarnDto(
-                periode = it.innhold.periode,
-                // Verdiene under er ikke interessant å vise for barn som er i søknaden
-                saksnummer = Saksnummer(""),
-                samværsklasse = Samværsklasse.SAMVÆRSKLASSE_0,
-                løpendeBeløp = BigDecimal.ZERO,
-                faktiskBeløp = BigDecimal.ZERO,
-                beregnetBidrag = it.innhold.bidragTilFordeling,
-                bruttoBidragEtterBarnetilleggBM = it.innhold.bruttoBidragEtterBarnetilleggBM,
-                bruttoBidragEtterBarnetilleggBP =
-                delberegningJustertForBpsBarnetillegg
-                    ?.innhold
-                    ?.bidragJustertForNettoBarnetilleggBP,
-                bidragJustertForNettoBarnetilleggBP =
-                delberegningJustertForBpsBarnetillegg
-                    ?.innhold
-                    ?.erBidragJustertTilNettoBarnetilleggBP,
-                erVedtakKildeBBM = false,
-                beregnetBeløp = BigDecimal.ZERO,
-                reduksjonUnderholdskostnad = BigDecimal.ZERO,
-                samværsfradrag = BigDecimal.ZERO,
-                // TODO: Her må det legges inn riktig stønadstype
-                stønadstype = Stønadstype.BIDRAG,
-            ),
+                BeregnetBidragBarnDto(
+                    periode = it.innhold.periode,
+                    // Verdiene under er ikke interessant å vise for barn som er i søknaden
+                    saksnummer = Saksnummer(""),
+                    samværsklasse = Samværsklasse.SAMVÆRSKLASSE_0,
+                    løpendeBeløp = BigDecimal.ZERO,
+                    faktiskBeløp = BigDecimal.ZERO,
+                    beregnetBidrag = it.innhold.bidragTilFordeling,
+                    bruttoBidragEtterBarnetilleggBM = it.innhold.bruttoBidragEtterBarnetilleggBM,
+                    bruttoBidragEtterBarnetilleggBP =
+                        delberegningJustertForBpsBarnetillegg
+                            ?.innhold
+                            ?.bidragJustertForNettoBarnetilleggBP,
+                    bidragJustertForNettoBarnetilleggBP =
+                        delberegningJustertForBpsBarnetillegg
+                            ?.innhold
+                            ?.erBidragJustertTilNettoBarnetilleggBP,
+                    erVedtakKildeBBM = false,
+                    beregnetBeløp = BigDecimal.ZERO,
+                    reduksjonUnderholdskostnad = BigDecimal.ZERO,
+                    samværsfradrag = BigDecimal.ZERO,
+                    // TODO: Her må det legges inn riktig stønadstype
+                    stønadstype = Stønadstype.BIDRAG,
+                ),
             barn =
-            PersoninfoDto(
-                ident = barn.ident,
-                fødselsdato = barn.fødselsdato,
-                navn = barn.navn,
-                erRevurderingsbarn = !barn.delAvOpprinneligBehandling,
-                stønadstype = barn.stønadstype,
-            ),
+                PersoninfoDto(
+                    ident = barn.ident,
+                    fødselsdato = barn.fødselsdato,
+                    navn = barn.navn,
+                    erRevurderingsbarn = !barn.delAvOpprinneligBehandling,
+                    stønadstype = barn.stønadstype,
+                ),
             bidragTilFordeling = it.innhold.bidragTilFordeling,
         )
     }
@@ -2006,7 +1999,7 @@ private fun List<GrunnlagDto>.finnDelberegningEvneRevurderingsbarn(
     val bidragTilFordelingRevurderingsbarn =
         bidragTilfordelingListe.filter {
             (it.erSøknadsbarn && !it.barn.erRevurderingsbarn) ||
-                !it.erSøknadsbarn
+                    !it.erSøknadsbarn
         }
 
     val bidragTilFordelingSøknadsbarn =
@@ -2079,30 +2072,30 @@ private fun List<GrunnlagDto>.finnBidragTilFordelingLøpendeBidrag(
                 erSøknadsbarn = false,
                 bidragTilFordeling = it.innhold.bidragTilFordelingNOK,
                 barn =
-                PersoninfoDto(
-                    ident = barn.ident,
-                    fødselsdato = barn.fødselsdato,
-                    navn = barn.navn,
-                    erRevurderingsbarn = !barn.delAvOpprinneligBehandling,
-                    stønadstype = barn.stønadstype,
-                ),
+                    PersoninfoDto(
+                        ident = barn.ident,
+                        fødselsdato = barn.fødselsdato,
+                        navn = barn.navn,
+                        erRevurderingsbarn = !barn.delAvOpprinneligBehandling,
+                        stønadstype = barn.stønadstype,
+                    ),
                 beregnetBidrag =
-                BeregnetBidragBarnDto(
-                    periode = periode,
-                    saksnummer = Saksnummer(""), // TODO,
-                    samværsklasse = periodeSomOverlapper.samværsklasse ?: Samværsklasse.SAMVÆRSKLASSE_0,
-                    løpendeBeløp = periodeSomOverlapper.beløp,
-                    indeksreguleringFaktor = indeksregulertGrunnalg?.innhold?.indeksreguleringFaktor,
-                    faktiskBeløp = periodeSomOverlapper.beløp,
-                    beregnetBidrag = it.innhold.bidragTilFordelingNOK,
-                    beregnetBeløp = it.innhold.indeksregulertBeløp.multiply(valutakursValutaTilNOK),
-                    valutakode = it.innhold.valutakode,
-                    valutakurs = valutakursNOKTilValuta ?: BigDecimal.ONE,
-                    reduksjonUnderholdskostnad = BigDecimal.ZERO,
-                    // TODO: Her må det legges inn riktig stønadstype
-                    stønadstype = Stønadstype.BIDRAG,
-                    samværsfradrag = it.innhold.samværsfradrag?.multiply(valutakursValutaTilNOK) ?: BigDecimal.ZERO,
-                ),
+                    BeregnetBidragBarnDto(
+                        periode = periode,
+                        saksnummer = Saksnummer(""), // TODO,
+                        samværsklasse = periodeSomOverlapper.samværsklasse ?: Samværsklasse.SAMVÆRSKLASSE_0,
+                        løpendeBeløp = periodeSomOverlapper.beløp,
+                        indeksreguleringFaktor = indeksregulertGrunnalg?.innhold?.indeksreguleringFaktor,
+                        faktiskBeløp = periodeSomOverlapper.beløp,
+                        beregnetBidrag = it.innhold.bidragTilFordelingNOK,
+                        beregnetBeløp = it.innhold.indeksregulertBeløp.multiply(valutakursValutaTilNOK),
+                        valutakode = it.innhold.valutakode,
+                        valutakurs = valutakursNOKTilValuta ?: BigDecimal.ONE,
+                        reduksjonUnderholdskostnad = BigDecimal.ZERO,
+                        // TODO: Her må det legges inn riktig stønadstype
+                        stønadstype = Stønadstype.BIDRAG,
+                        samværsfradrag = it.innhold.samværsfradrag?.multiply(valutakursValutaTilNOK) ?: BigDecimal.ZERO,
+                    ),
             )
         }
 
@@ -2121,7 +2114,7 @@ private fun List<GrunnlagDto>.finnBidragTilFordelingLøpendeBidrag(
                     fraGrunnlag,
                 )
 
-            val periodeSomOverlapper = privatAvtalePerioder.find { it.innhold.periode.overlapper(periode) }!!.innhold
+            val periodeSomOverlapper = privatAvtalePerioder.find { it.innhold overlapper periode }!!.innhold
             val periodeBeregnet =
                 it.innhold.perioder
                     .filter { it.periode.inneholder(periode) }
@@ -2133,29 +2126,29 @@ private fun List<GrunnlagDto>.finnBidragTilFordelingLøpendeBidrag(
                 erSøknadsbarn = barn.delAvOpprinneligBehandling,
                 bidragTilFordeling = periodeBeregnet.beløp,
                 barn =
-                PersoninfoDto(
-                    ident = barn.ident,
-                    fødselsdato = barn.fødselsdato,
-                    navn = barn.navn,
-                    erRevurderingsbarn = !barn.delAvOpprinneligBehandling,
-                    stønadstype = barn.stønadstype,
-                ),
+                    PersoninfoDto(
+                        ident = barn.ident,
+                        fødselsdato = barn.fødselsdato,
+                        navn = barn.navn,
+                        erRevurderingsbarn = !barn.delAvOpprinneligBehandling,
+                        stønadstype = barn.stønadstype,
+                    ),
                 beregnetBidrag =
-                BeregnetBidragBarnDto(
-                    periode = periode,
-                    saksnummer = Saksnummer(""), // TODO,
-                    samværsklasse = periodeSomOverlapper.samværsklasse ?: Samværsklasse.SAMVÆRSKLASSE_0,
-                    løpendeBeløp = periodeSomOverlapper.beløp,
-                    indeksreguleringFaktor = periodeBeregnet.indeksreguleringFaktor,
-                    faktiskBeløp = periodeSomOverlapper.beløp,
-                    beregnetBidrag = periodeBeregnet.beløp,
-                    beregnetBeløp = periodeBeregnet.beløp,
-                    valutakode = periodeSomOverlapper.valutakode ?: Valutakode.NOK,
-                    reduksjonUnderholdskostnad = BigDecimal.ZERO,
-                    samværsfradrag = BigDecimal.ZERO,
-                    // TODO: Her må det legges inn riktig stønadstype
-                    stønadstype = Stønadstype.BIDRAG,
-                ),
+                    BeregnetBidragBarnDto(
+                        periode = periode,
+                        saksnummer = Saksnummer(""), // TODO,
+                        samværsklasse = periodeSomOverlapper.samværsklasse ?: Samværsklasse.SAMVÆRSKLASSE_0,
+                        løpendeBeløp = periodeSomOverlapper.beløp,
+                        indeksreguleringFaktor = periodeBeregnet.indeksreguleringFaktor,
+                        faktiskBeløp = periodeSomOverlapper.beløp,
+                        beregnetBidrag = periodeBeregnet.beløp,
+                        beregnetBeløp = periodeBeregnet.beløp,
+                        valutakode = periodeSomOverlapper.valutakode ?: Valutakode.NOK,
+                        reduksjonUnderholdskostnad = BigDecimal.ZERO,
+                        samværsfradrag = BigDecimal.ZERO,
+                        // TODO: Her må det legges inn riktig stønadstype
+                        stønadstype = Stønadstype.BIDRAG,
+                    ),
             )
         }
     return privatAvtaler + løpendeBidrag + privatAvtalerLegacy
@@ -2217,33 +2210,33 @@ fun List<GrunnlagDto>.mapTilBeregnetBidragDto(
                 PersoninfoDto(ident = null, fødselsdato = null, navn = "Ingen tilgang", erRevurderingsbarn = false)
             },
             beregnetBidrag =
-            BeregnetBidragBarnDto(
-                periode = it.innhold.periode,
-                saksnummer = if (harTilgangTilSak) saksnummer else Saksnummer(""),
-                samværsklasse = løpendeBidrag.samværsklasse ?: Samværsklasse.SAMVÆRSKLASSE_0,
-                løpendeBeløp = løpendeBidrag.løpendeBeløp,
-                faktiskBeløp = løpendeBidrag.faktiskBeløp,
-                stønadstype = løpendeBidrag.stønadstype,
-                beregnetBidrag = it.innhold.bidragTilFordelingNOK,
-                vedtaksid = if (harTilgangTilSak) løpendeBidrag.vedtaksid else null,
-                bidragJustertForNettoBarnetilleggBP = løpendeBidrag.bidragJustertForNettoBarnetilleggBP,
-                bruttoBidragEtterBarnetilleggBM = løpendeBidrag.bruttoBidragEtterBarnetilleggBM,
-                bruttoBidragEtterBarnetilleggBP = løpendeBidrag.bruttoBidragEtterBarnetilleggBP,
-                erVedtakKildeBBM = løpendeBidrag.erVedtakKildeBBM,
-                beregnetBeløp = løpendeBidrag.beregnetBeløp,
-                valutakode = løpendeBidrag.valutakode,
-                valutakurs = valutakursNOKTilValuta ?: BigDecimal.ONE,
-                reduksjonUnderholdskostnad = it.innhold.reduksjonUnderholdskostnad,
-                samværsfradrag = grunnlagSamværsfradrag?.innhold?.beløp?.multiply(valutakursValutaTilNOK) ?: BigDecimal.ZERO,
-            ),
+                BeregnetBidragBarnDto(
+                    periode = it.innhold.periode,
+                    saksnummer = if (harTilgangTilSak) saksnummer else Saksnummer(""),
+                    samværsklasse = løpendeBidrag.samværsklasse ?: Samværsklasse.SAMVÆRSKLASSE_0,
+                    løpendeBeløp = løpendeBidrag.løpendeBeløp,
+                    faktiskBeløp = løpendeBidrag.faktiskBeløp,
+                    stønadstype = løpendeBidrag.stønadstype,
+                    beregnetBidrag = it.innhold.bidragTilFordelingNOK,
+                    vedtaksid = if (harTilgangTilSak) løpendeBidrag.vedtaksid else null,
+                    bidragJustertForNettoBarnetilleggBP = løpendeBidrag.bidragJustertForNettoBarnetilleggBP,
+                    bruttoBidragEtterBarnetilleggBM = løpendeBidrag.bruttoBidragEtterBarnetilleggBM,
+                    bruttoBidragEtterBarnetilleggBP = løpendeBidrag.bruttoBidragEtterBarnetilleggBP,
+                    erVedtakKildeBBM = løpendeBidrag.erVedtakKildeBBM,
+                    beregnetBeløp = løpendeBidrag.beregnetBeløp,
+                    valutakode = løpendeBidrag.valutakode,
+                    valutakurs = valutakursNOKTilValuta ?: BigDecimal.ONE,
+                    reduksjonUnderholdskostnad = it.innhold.reduksjonUnderholdskostnad,
+                    samværsfradrag = grunnlagSamværsfradrag?.innhold?.beløp?.multiply(valutakursValutaTilNOK) ?: BigDecimal.ZERO,
+                ),
         )
     }
 }
 
 fun List<GrunnlagDto>.finnGrunnlag25ProsentAvInntekt(grunnlagsreferanseListe: List<Grunnlagsreferanse>) = finnOgKonverterGrunnlagSomErReferertFraGrunnlagsreferanseListe<DelberegningEvne25ProsentAvInntekt>(
-    Grunnlagstype.DELBEREGNING_EVNE_25PROSENTAVINNTEKT,
-    grunnlagsreferanseListe,
-).firstOrNull()
+        Grunnlagstype.DELBEREGNING_EVNE_25PROSENTAVINNTEKT,
+        grunnlagsreferanseListe,
+    ).firstOrNull()
 
 fun List<GrunnlagDto>.byggSluttberegningV2(grunnlagsreferanseListe: List<Grunnlagsreferanse>): SluttberegningBarnebidrag2? {
     val sluttberegning = byggSluttberegningBarnebidragDetaljer(grunnlagsreferanseListe) ?: return null
@@ -2307,35 +2300,35 @@ fun List<GrunnlagDto>.finnDelberegningBidragsevne(grunnlagsreferanseListe: List<
     val sjablonUnderholdEgnebarnIHusstand =
         find {
             it.type == Grunnlagstype.SJABLON_SJABLONTALL &&
-                delberegningBidragspliktigesAndel.grunnlagsreferanseListe.contains(
-                    it.referanse,
-                ) &&
-                it.innholdTilObjekt<SjablonSjablontallPeriode>().sjablon == SjablonTallNavn.UNDERHOLD_EGNE_BARN_I_HUSSTAND_BELØP
+                    delberegningBidragspliktigesAndel.grunnlagsreferanseListe.contains(
+                        it.referanse,
+                    ) &&
+                    it.innholdTilObjekt<SjablonSjablontallPeriode>().sjablon == SjablonTallNavn.UNDERHOLD_EGNE_BARN_I_HUSSTAND_BELØP
         }?.innholdTilObjekt<SjablonSjablontallPeriode>()
     val delberegningBidragsevne = delberegningBidragspliktigesAndel.innholdTilObjekt<DelberegningBidragsevne>()
     return DelberegningBidragsevneDto(
         bidragsevne = delberegningBidragsevne.beløp,
         sumInntekt25Prosent = delberegningBidragsevne.sumInntekt25Prosent,
         skatt =
-        DelberegningBidragsevneDto.Skatt(
-            sumSkattFaktor = delberegningBidragsevne.skatt.sumSkattFaktor,
-            sumSkatt = delberegningBidragsevne.skatt.sumSkatt,
-            skattAlminneligInntekt = delberegningBidragsevne.skatt.skattAlminneligInntekt,
-            trinnskatt = delberegningBidragsevne.skatt.trinnskatt,
-            trygdeavgift = delberegningBidragsevne.skatt.trygdeavgift,
-        ),
+            DelberegningBidragsevneDto.Skatt(
+                sumSkattFaktor = delberegningBidragsevne.skatt.sumSkattFaktor,
+                sumSkatt = delberegningBidragsevne.skatt.sumSkatt,
+                skattAlminneligInntekt = delberegningBidragsevne.skatt.skattAlminneligInntekt,
+                trinnskatt = delberegningBidragsevne.skatt.trinnskatt,
+                trygdeavgift = delberegningBidragsevne.skatt.trygdeavgift,
+            ),
         underholdEgneBarnIHusstand =
-        DelberegningBidragsevneDto.UnderholdEgneBarnIHusstand(
-            årsbeløp = delberegningBidragsevne.underholdBarnEgenHusstand,
-            sjablon = sjablonUnderholdEgnebarnIHusstand?.verdi ?: BigDecimal.ZERO,
-            antallBarnIHusstanden = delberegningBarnIHusstanden.antallBarn,
-        ),
+            DelberegningBidragsevneDto.UnderholdEgneBarnIHusstand(
+                årsbeløp = delberegningBidragsevne.underholdBarnEgenHusstand,
+                sjablon = sjablonUnderholdEgnebarnIHusstand?.verdi ?: BigDecimal.ZERO,
+                antallBarnIHusstanden = delberegningBarnIHusstanden.antallBarn,
+            ),
         utgifter =
-        DelberegningBidragsevneDto.BidragsevneUtgifterBolig(
-            underholdBeløp = sjablonBidragsevne?.underholdBeløp ?: BigDecimal.ZERO,
-            boutgiftBeløp = sjablonBidragsevne?.boutgiftBeløp ?: BigDecimal.ZERO,
-            borMedAndreVoksne = delberegningVoksneIHusstand.borMedAndreVoksne,
-        ),
+            DelberegningBidragsevneDto.BidragsevneUtgifterBolig(
+                underholdBeløp = sjablonBidragsevne?.underholdBeløp ?: BigDecimal.ZERO,
+                boutgiftBeløp = sjablonBidragsevne?.boutgiftBeløp ?: BigDecimal.ZERO,
+                borMedAndreVoksne = delberegningVoksneIHusstand.borMedAndreVoksne,
+            ),
     )
 }
 
@@ -2374,7 +2367,7 @@ fun List<GrunnlagDto>.finnTotalInntektForRolle(
         } else {
             delberegningSumInntekter.find {
                 it.gjelderReferanse ==
-                    gjelderReferanse
+                        gjelderReferanse
             }
         }
     return delberegningSumInntektForRolle?.innholdTilObjekt<DelberegningSumInntekt>()?.totalinntekt

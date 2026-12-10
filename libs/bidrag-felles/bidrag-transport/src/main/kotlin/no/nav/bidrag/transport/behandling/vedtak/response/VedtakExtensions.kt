@@ -12,6 +12,7 @@ import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.enums.vedtak.konverterFraDeprekerteVerdier
 import no.nav.bidrag.domene.sak.Stønadsid
 import no.nav.bidrag.domene.tid.Datoperiode
+import no.nav.bidrag.domene.tid.inneværendeMåned
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.AldersjusteringDetaljerGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.BeløpshistorikkGrunnlag
@@ -107,14 +108,9 @@ val VedtakDto.virkningstidspunkt get() =
         ?.virkningstidspunkt
 
 val VedtakDto.særbidragsperiode get() =
-    virkningstidspunkt?.let {
-        Datoperiode(
-            it.withDayOfMonth(1),
-            YearMonth.from(it).atEndOfMonth(),
-        )
-    }
+    virkningstidspunkt?.inneværendeMåned()?.toDatoperiode()
         ?: if (engangsbeløpListe.firstOrNull()?.omgjørVedtakId == null) {
-            Datoperiode(YearMonth.from(vedtakstidspunkt).atDay(1), YearMonth.from(vedtakstidspunkt).atEndOfMonth())
+            vedtakstidspunkt!!.inneværendeMåned().toDatoperiode()
         } else {
             null
         }
@@ -251,7 +247,7 @@ fun VedtakDto.finnPeriodeReferanseliste(periode: VedtakPeriodeDto) = periode.gru
     ?: run {
         stønadsendringListe
             .flatMap { it.periodeListe }
-            .firstOrNull { p -> p.periode.overlapper(periode.periode) }
+            .firstOrNull { it overlapper periode }
             ?.grunnlagReferanseListe ?: emptyList()
     }
 
@@ -261,7 +257,7 @@ fun VedtakDto.finnSluttberegningBarnebidragIPeriode(periode: VedtakPeriodeDto) =
         val periodeFraVedtak =
             stønadsendringListe
                 .flatMap { it.periodeListe }
-                .firstOrNull { p -> p.periode.overlapper(periode.periode) } ?: return@run null
+                .firstOrNull { it overlapper periode } ?: return@run null
         grunnlagListe.finnSluttberegningBarnebidragGrunnlagIReferanser(periodeFraVedtak.grunnlagReferanseListe)?.innhold
     }
 

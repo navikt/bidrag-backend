@@ -2,9 +2,7 @@ package no.nav.bidrag.behandling.dto.v2.samvær
 
 import com.fasterxml.jackson.annotation.JsonIgnore
 import io.swagger.v3.oas.annotations.media.Schema
-import no.nav.bidrag.behandling.database.datamodell.Rolle
 import no.nav.bidrag.behandling.database.datamodell.Samvær
-import no.nav.bidrag.behandling.database.datamodell.Samværsperiode
 import no.nav.bidrag.behandling.dto.v1.behandling.RolleDto
 import no.nav.bidrag.behandling.dto.v2.felles.OverlappendePeriode
 import no.nav.bidrag.behandling.transformers.behandling.tilDto
@@ -69,16 +67,16 @@ fun Samvær.mapValideringsfeil(): SamværValideringsfeilDto {
             (perioder.isEmpty() || perioder.maxByOrNull { it.fom }!!.tom != null),
         overlappendePerioder =
         perioder
-            .map { Pair(it.id ?: -1, it.tilDatoperiode()) }
+            .map { Pair(it.id ?: -1, it.periode) }
             .finnOverlappendePerioder(),
         manglerSamvær = perioder.isEmpty(),
         ugyldigSluttperiode =
         perioder
-            .map { it.tilDatoperiode() }
+            .map { it.periode }
             .ugyldigSluttperiode(rolle.opphørsdato),
         hullIPerioder =
         perioder
-            .map { it.tilDatoperiode() }
+            .map { it.periode }
             .finnHullIPerioder(
                 rolle.finnBeregnFra().toLocalDate(),
                 rolle.opphørsdato,
@@ -88,8 +86,6 @@ fun Samvær.mapValideringsfeil(): SamværValideringsfeilDto {
             },
     )
 }
-
-fun Samværsperiode.tilDatoperiode() = Datoperiode(fom, if (tom?.isBefore(fom) == true) null else tom?.plusDays(1))
 
 fun OppdaterSamværDto.valider(opphørsdato: LocalDate?) {
     val feilliste = mutableListOf<String>()

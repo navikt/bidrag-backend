@@ -11,6 +11,7 @@ import jakarta.persistence.JoinColumn
 import jakarta.persistence.ManyToOne
 import no.nav.bidrag.domene.enums.barnetilsyn.Tilsynstype
 import no.nav.bidrag.domene.enums.diverse.Kilde
+import no.nav.bidrag.domene.tid.FomTomDatoperiodisertInklusiv
 import java.time.LocalDate
 
 @Entity
@@ -21,13 +22,13 @@ open class Barnetilsyn(
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "underholdskostnad_id", nullable = false)
     open val underholdskostnad: Underholdskostnad,
-    open var fom: LocalDate,
-    open var tom: LocalDate? = null,
+    override var fom: LocalDate,
+    override var tom: LocalDate? = null,
     open var under_skolealder: Boolean? = null,
     @Enumerated(EnumType.STRING)
     open var omfang: Tilsynstype,
     @Enumerated(EnumType.STRING)
     open var kilde: Kilde,
-) {
+) : FomTomDatoperiodisertInklusiv {
     override fun toString(): String = "Barnetilsyn(id=$id, underholdskostnad=${underholdskostnad.id}, fom=$fom, tom=$tom, under_skolealder=$under_skolealder, omfang=$omfang, kilde=$kilde)"
 }

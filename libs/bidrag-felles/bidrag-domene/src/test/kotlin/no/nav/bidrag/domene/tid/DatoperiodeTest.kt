@@ -7,11 +7,11 @@ import java.time.LocalDate
 
 internal class DatoperiodeTest {
     @Test
-    fun soretdBySortererrikitg() {
-        val nummer1 = ÅrMånedsperiode("2021-01" to "2021-02")
-        val nummer2 = ÅrMånedsperiode("2021-01" to "2021-03")
-        val nummer3 = ÅrMånedsperiode("2021-01" to "2021-03")
-        val nummer4 = ÅrMånedsperiode("2021-02" to "2021-03")
+    fun `sortedBy sorterer rikitg`() {
+        val nummer1 = Datoperiode("2021-01-01" to "2021-02-01")
+        val nummer2 = Datoperiode("2021-01-01" to "2021-03-01")
+        val nummer3 = Datoperiode("2021-01-01" to "2021-03-01")
+        val nummer4 = Datoperiode("2021-02-01" to "2021-03-01")
 
         val sorted = listOf(nummer4, nummer3, nummer1, nummer2).sorted()
 
@@ -326,4 +326,52 @@ internal class DatoperiodeTest {
 
         lengdeIHeleMåneder shouldBe 4
     }
+
+    @Test
+    fun `tom2til er null når input er null`() {
+        (null as LocalDate?).tom2til() shouldBe null
+    }
+
+    @Test
+    fun `tom2til er null når input er 9999-12-31`() {
+        LocalDate.parse("9999-12-31").tom2til() shouldBe null
+    }
+
+    @Test
+    fun `tom2til er null når input er 31-12-9999`() {
+        LocalDate.parse("2026-11-30").tom2til() shouldBe LocalDate.parse("2026-12-01")
+    }
+
+    @Test
+    fun `rangeTo omformer inklusiv til eksklusiv til`() {
+        val periode = LocalDate.parse("2026-01-01")..LocalDate.parse("2026-11-30")
+        periode shouldBe Datoperiode("2026-01-01", "2026-12-01")
+    }
+
+    @Test
+    fun `rangeTo med tom=null opprettet åpen periode`() {
+        val periode = LocalDate.parse("2026-01-01")..null
+        periode shouldBe Datoperiode("2026-01-01", null)
+    }
+
+    @Test
+    fun `rangeUntil oppretter periode`() {
+        val periode = LocalDate.parse("2026-01-01")..<LocalDate.parse("2026-12-01")
+        periode shouldBe Datoperiode("2026-01-01", "2026-12-01")
+    }
+
+    @Test
+    fun `rangeUntil med til=null oppretter åpen periode`() {
+        val periode = LocalDate.parse("2026-01-01")..<null
+        periode shouldBe Datoperiode("2026-01-01", null)
+    }
+
+    @Test
+    fun `periodiserte objekter returnerer perioder`() {
+        val periodisert = TestPeriodeFraPeriodeTilDatoperiodisert(LocalDate.parse("2026-01-01"), LocalDate.parse("2026-12-01"))
+        periodisert.periode shouldBe Datoperiode("2026-01-01", "2026-12-01")
+        periodisert.årmånedsperiode shouldBe ÅrMånedsperiode("2026-01", "2026-12")
+    }
+
+    data class TestPeriodeFraPeriodeTilDatoperiodisert (override val periodeFra: LocalDate, override val periodeTil: LocalDate) : PeriodeFraPeriodeTilDatoperiodisert
 }

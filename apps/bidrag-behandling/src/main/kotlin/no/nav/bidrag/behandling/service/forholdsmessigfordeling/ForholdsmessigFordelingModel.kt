@@ -120,7 +120,7 @@ fun LøpendeBidragPeriodeResponse.filtrerForPeriode(beregningsperiode: ÅrMåned
     val beregningsperiodeTil = beregningsperiode.til
     val periodeListe =
         bidrag.periodeListe
-            .filter { it.periode.overlapper(beregningsperiode) }
+            .filter { it overlapper beregningsperiode }
             .map { periode ->
                 val periodeTil = periode.periode.til
                 val justerTil = beregningsperiodeTil != null && (periodeTil == null || periodeTil.isAfter(beregningsperiodeTil))

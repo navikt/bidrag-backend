@@ -1,17 +1,10 @@
 package no.nav.bidrag.behandling.database.datamodell
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
-import jakarta.persistence.Entity
-import jakarta.persistence.EnumType
-import jakarta.persistence.Enumerated
-import jakarta.persistence.FetchType
-import jakarta.persistence.GeneratedValue
-import jakarta.persistence.GenerationType
-import jakarta.persistence.Id
-import jakarta.persistence.JoinColumn
-import jakarta.persistence.ManyToOne
+import jakarta.persistence.*
 import no.nav.bidrag.domene.enums.diverse.Kilde
 import no.nav.bidrag.domene.enums.person.Bostatuskode
+import no.nav.bidrag.domene.tid.FomTomDatoperiodisertInklusiv
 import java.time.LocalDate
 
 @Entity
@@ -29,6 +22,9 @@ open class Bostatusperiode(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     open var id: Long? = null,
-) {
+) : FomTomDatoperiodisertInklusiv {
+    override val fom get() = datoFom!!
+    override val tom get() = datoTom
+
     override fun toString(): String = "Bostatusperiode(id=$id, datoFom=$datoFom, datoTom=$datoTom, bostatus=$bostatus, kilde=$kilde)"
 }

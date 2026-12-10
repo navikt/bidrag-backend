@@ -140,7 +140,7 @@ class InntektService(
         val harAvvikendeLagretPeriode =
             lagredeInntekter.any { lagret ->
                 val avviker = innhentedeInntekter.none { innhentet -> matcher(lagret, innhentet) }
-                if (avviker) loggAvvik?.invoke(lagret.periode)
+                if (avviker) loggAvvik?.invoke(lagret.årmånedsperiode)
                 avviker
             }
 

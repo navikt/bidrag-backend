@@ -68,6 +68,7 @@ data class OpprettetSøknad(
     val søknadsid: Long? = null,
     val behandlingstype: Behandlingstype? = null,
 )
+
 data class OppdaterBarnFraFFRequest(
     val rollerSomSkalLeggesTilDto: List<OpprettRolleDto>,
     val rollerSomSkalSlettes: List<OpprettRolleDto> = emptyList(),
@@ -92,12 +93,12 @@ fun List<SakKravhaver>.grupperPerSøknad(stønadstype: Stønadstype?): List<List
 
 fun List<PartISøknad>.filterBarnUnderBehandling() = filter {
     it.rolletype == Rolletype.BARN &&
-        it.behandlingstatus == Behandlingstatus.UNDER_BEHANDLING
+            it.behandlingstatus == Behandlingstatus.UNDER_BEHANDLING
 }
 
 fun List<PartISøknad>.filterBarnVedtakFattet() = filter {
     it.rolletype == Rolletype.BARN &&
-        it.behandlingstatus == Behandlingstatus.VEDTAK_FATTET
+            it.behandlingstatus == Behandlingstatus.VEDTAK_FATTET
 }
 
 fun List<PartISøknad>.finnBarn(ident: String) = find { it.personident == ident }
@@ -110,42 +111,42 @@ fun Rolle.tilOpprettRolleDto() = OpprettRolleDto(
     navn,
     fødselsdato,
     behandlingstema =
-    behandlingstema ?: stønadstype?.tilBehandlingstema() ?: behandling.stonadstype?.tilBehandlingstema(),
+        behandlingstema ?: stønadstype?.tilBehandlingstema() ?: behandling.stonadstype?.tilBehandlingstema(),
 )
 
 val BehandlingStatusType.erÅpenStatus get() =
-    listOf(
-        BehandlingStatusType.ÅPEN,
-        BehandlingStatusType.UNDER_BEHANDLING,
-    ).contains(this)
+        listOf(
+            BehandlingStatusType.ÅPEN,
+            BehandlingStatusType.UNDER_BEHANDLING,
+        ).contains(this)
 
 val SakKravhaver.søknadsider get() = åpneSøknader.map { it.søknadsid } + åpneBehandlinger.map { it.soknadsid ?: -1 }
 val Behandlingstype.erForholdsmessigFordeling get() =
-    listOf(
-        Behandlingstype.FORHOLDSMESSIG_FORDELING,
-        Behandlingstype.FORHOLDSMESSIG_FORDELING_KLAGE,
-    ).contains(this)
+        listOf(
+            Behandlingstype.FORHOLDSMESSIG_FORDELING,
+            Behandlingstype.FORHOLDSMESSIG_FORDELING_KLAGE,
+        ).contains(this)
 
 fun Behandling.erSøknadOpprettetAvSaksbehandler(søknadsid: Long?) = søknadsid != null &&
-    roller.any { rolle -> rolle.forholdsmessigFordeling?.søknader?.any { it.søknadsid == søknadsid && it.opprettetAvSaksbehandler } == true }
+        roller.any { rolle -> rolle.forholdsmessigFordeling?.søknader?.any { it.søknadsid == søknadsid && it.opprettetAvSaksbehandler } == true }
 
 val Behandlingstatus.erFeilregistrert get() =
-    listOf(
-        Behandlingstatus.ERKJENT_AVSLUTTET,
-        Behandlingstatus.G4,
-        Behandlingstatus.DØMT_AVSLUTTET,
-        Behandlingstatus.AVVIST,
-        Behandlingstatus.SENDT_UTLANDET_LUKKET,
-        Behandlingstatus.TRUKKET,
-        Behandlingstatus.FEILREGISTRERT,
-    ).contains(this)
+        listOf(
+            Behandlingstatus.ERKJENT_AVSLUTTET,
+            Behandlingstatus.G4,
+            Behandlingstatus.DØMT_AVSLUTTET,
+            Behandlingstatus.AVVIST,
+            Behandlingstatus.SENDT_UTLANDET_LUKKET,
+            Behandlingstatus.TRUKKET,
+            Behandlingstatus.FEILREGISTRERT,
+        ).contains(this)
 
 fun Collection<SakKravhaver>.finnEldsteSøktFomDato(behandling: Behandling) = (
-    flatMap {
-        it.åpneBehandlinger.map { it.søktFomDato } +
-            it.åpneSøknader.filter { it.søknadFomDato != null }.map { it.søknadFomDato!! }
-    } + listOf(behandling.søktFomDato)
-    ).min()
+        flatMap {
+            it.åpneBehandlinger.map { it.søktFomDato } +
+                    it.åpneSøknader.filter { it.søknadFomDato != null }.map { it.søknadFomDato!! }
+        } + listOf(behandling.søktFomDato)
+        ).min()
 
 fun StønadPeriodeDto.løperBidragEtterDato(fraDato: YearMonth) = periode.løperBidragEtterDato(fraDato)
 
@@ -228,9 +229,9 @@ fun Behandling.tilFFDetaljerBM() = ForholdsmessigFordelingRolle(
     bidragsmottaker = null,
     erRevurdering = false,
     søknader =
-    mutableSetOf(
-        tilFFBarnDetaljer(),
-    ),
+        mutableSetOf(
+            tilFFBarnDetaljer(),
+        ),
 )
 
 fun Behandling.tilFFBarnDetaljer() = ForholdsmessigFordelingSøknadBarn(
@@ -301,19 +302,19 @@ fun opprettEllerOppdaterRolle(
         Rolle(
             harGebyrsøknadColumn = harGebyrSøknad != null,
             gebyr =
-            GebyrRolle(
-                overstyrGebyr = false,
-                gebyrSøknader = listOfNotNull(harGebyrSøknad).toMutableSet(),
-            ),
+                GebyrRolle(
+                    overstyrGebyr = false,
+                    gebyrSøknader = listOfNotNull(harGebyrSøknad).toMutableSet(),
+                ),
             innkrevesFraDato = innkrevesFraDato?.atDay(1),
             innkrevingstype =
-            if (medInnkreving == null) {
-                null
-            } else if (medInnkreving) {
-                Innkrevingstype.MED_INNKREVING
-            } else {
-                Innkrevingstype.UTEN_INNKREVING
-            },
+                if (medInnkreving == null) {
+                    null
+                } else if (medInnkreving) {
+                    Innkrevingstype.MED_INNKREVING
+                } else {
+                    Innkrevingstype.UTEN_INNKREVING
+                },
             behandling = behandling,
             rolletype = rolletype,
             innbetaltBeløp = innbetaltBeløp,
@@ -321,36 +322,36 @@ fun opprettEllerOppdaterRolle(
             behandlingstema = stønadstype.tilBehandlingstema(),
             behandlingstatus = Behandlingstatus.UNDER_BEHANDLING,
             virkningstidspunkt =
-            if (erBarn) {
-                val virkningstidspunkt =
-                    maxOf(
-                        hentPersonFødselsdato(fødselsnummer)!!.plusMonths(1).withDayOfMonth(1),
-                        ffDetaljer.eldsteSøknad?.søknadFomDato ?: behandling.eldsteVirkningstidspunkt,
-                    )
-                if (opphørsdato != null && !ffDetaljer.erRevurdering) {
-                    minOf(opphørsdato.toLocalDate(), virkningstidspunkt)
+                if (erBarn) {
+                    val virkningstidspunkt =
+                        maxOf(
+                            hentPersonFødselsdato(fødselsnummer)!!.plusMonths(1).withDayOfMonth(1),
+                            ffDetaljer.eldsteSøknad?.søknadFomDato ?: behandling.eldsteVirkningstidspunkt,
+                        )
+                    if (opphørsdato != null && !ffDetaljer.erRevurdering) {
+                        minOf(opphørsdato.toLocalDate(), virkningstidspunkt)
+                    } else {
+                        virkningstidspunkt
+                    }
                 } else {
-                    virkningstidspunkt
-                }
-            } else {
-                null
-            },
+                    null
+                },
             opphørsdato = if (erBarn) opphørsdato?.toLocalDate() else null,
             årsak =
-            if (erBarn && ffDetaljer.erRevurdering) {
-                VirkningstidspunktÅrsakstype.REVURDERING_MÅNEDEN_ETTER
-            } else if (erBarn) {
-                hentDefaultÅrsak(behandling.tilType(), behandling.vedtakstype)
-            } else {
-                null
-            },
+                if (erBarn && ffDetaljer.erRevurdering) {
+                    VirkningstidspunktÅrsakstype.REVURDERING_MÅNEDEN_ETTER
+                } else if (erBarn) {
+                    hentDefaultÅrsak(behandling.tilType(), behandling.vedtakstype)
+                } else {
+                    null
+                },
             avslag = if (erBarn) behandling.avslag else null,
             beregnTil =
-            if (behandling.vedtakstype == Vedtakstype.KLAGE) {
-                BeregnTil.OPPRINNELIG_VEDTAKSTIDSPUNKT
-            } else {
-                BeregnTil.INNEVÆRENDE_MÅNED
-            },
+                if (behandling.vedtakstype == Vedtakstype.KLAGE) {
+                    BeregnTil.OPPRINNELIG_VEDTAKSTIDSPUNKT
+                } else {
+                    BeregnTil.INNEVÆRENDE_MÅNED
+                },
             ident = fødselsnummer,
             fødselsdato = hentPersonFødselsdato(fødselsnummer)!!,
             forholdsmessigFordeling = ffDetaljer,
@@ -384,13 +385,13 @@ fun Rolle.kopierRolle(
     rolletype = rolletype,
     stønadstype = stønadstype,
     innkrevingstype =
-    if (medInnkreving == null) {
-        null
-    } else if (medInnkreving) {
-        Innkrevingstype.MED_INNKREVING
-    } else {
-        Innkrevingstype.UTEN_INNKREVING
-    },
+        if (medInnkreving == null) {
+            null
+        } else if (medInnkreving) {
+            Innkrevingstype.MED_INNKREVING
+        } else {
+            Innkrevingstype.UTEN_INNKREVING
+        },
     ident = ident,
     årsak = årsak ?: behandling.årsak,
     avslag = avslag ?: behandling.avslag,
@@ -405,23 +406,23 @@ fun Rolle.kopierRolle(
     beregnTil = beregnTil,
     fødselsdato = fødselsdato,
     forholdsmessigFordeling =
-    ForholdsmessigFordelingRolle(
-        delAvOpprinneligBehandling = false,
-        behandlingsid = behandling.id,
-        tilhørerSak = behandling.saksnummer,
-        behandlerenhet = behandling.behandlerEnhet,
-        bidragsmottaker = bmFnr,
-        harLøpendeBidrag = medInnkreving == true,
-        løperBidragFra = periodeFra,
-        løperBidragTil = periodeTil,
-        erRevurdering = false,
-        søknader =
-        (
-            setOf(
-                behandling.tilFFBarnDetaljer(),
-            ) + åpneBehandlinger.map { it.tilFFBarnDetaljer() }
-            ).toMutableSet(),
-    ),
+        ForholdsmessigFordelingRolle(
+            delAvOpprinneligBehandling = false,
+            behandlingsid = behandling.id,
+            tilhørerSak = behandling.saksnummer,
+            behandlerenhet = behandling.behandlerEnhet,
+            bidragsmottaker = bmFnr,
+            harLøpendeBidrag = medInnkreving == true,
+            løperBidragFra = periodeFra,
+            løperBidragTil = periodeTil,
+            erRevurdering = false,
+            søknader =
+                (
+                        setOf(
+                            behandling.tilFFBarnDetaljer(),
+                        ) + åpneBehandlinger.map { it.tilFFBarnDetaljer() }
+                        ).toMutableSet(),
+        ),
 )
 
 fun kopierInntekt(
@@ -431,12 +432,12 @@ fun kopierInntekt(
     val eksisterndeInntekt =
         hovedbehandling.inntekter
             .filter {
-                it.taMed && it.tilhørerSammePerson(inntektOverført) &&
-                    it.type == inntektOverført.type
+                it.taMed
+                        && it.tilhørerSammePerson(inntektOverført)
+                        && it.type == inntektOverført.type
             }.find {
-                val periodeOverført = ÅrMånedsperiode(inntektOverført.datoFom!!, inntektOverført.datoTom?.plusDays(1))
-                val periodeInntekt = ÅrMånedsperiode(it.datoFom!!, it.datoTom?.plusDays(1))
-                periodeOverført.overlapper(periodeInntekt) && it.belop == inntektOverført.belop
+                it overlapper inntektOverført
+                        && it.belop == inntektOverført.belop
             }
     // Ikke overfør manuell inntekt hvis det overlapper
     if (eksisterndeInntekt != null && (inntektOverført.datoTom == null || eksisterndeInntekt.datoTom == inntektOverført.datoTom)) return
@@ -502,7 +503,7 @@ fun kopierOverInntekterForRolleFraBehandling(
                     .filter { it.erSammeRolle(gjelderPerson) }
                     .find {
                         it.type == inntektOverført.type && it.opprinneligFom == inntektOverført.opprinneligFom &&
-                            it.opprinneligTom == inntektOverført.opprinneligTom
+                                it.opprinneligTom == inntektOverført.opprinneligTom
                     }
             if (tilsvarendeInntekt != null && !tilsvarendeInntekt.taMed) {
                 tilsvarendeInntekt.datoFom = inntektOverført.datoFom
@@ -528,7 +529,7 @@ fun kopierOverBegrunnelseForBehandling(
         tilBehandling.notater
             .find {
                 it.type == notatType &&
-                    it.rolle.erSammeRolle(rolle)
+                        it.rolle.erSammeRolle(rolle)
             }
     if (eksisterendeBegrunnelse == null) {
         tilBehandling.notater.add(
@@ -567,7 +568,7 @@ fun kopierPrivatAvtale(
         hovedbehandling.privatAvtale
             .find {
                 (it.rolle == null && it.person?.ident == privatAvtaleOveført.rolle!!.ident) ||
-                    (it.rolle != null && it.rolle!!.erSammeRolle(privatAvtaleOveført.rolle!!))
+                        (it.rolle != null && it.rolle!!.erSammeRolle(privatAvtaleOveført.rolle!!))
             }
     val privatAvtaleNy =
         eksisterendePrivatAvtale
@@ -607,7 +608,7 @@ fun kopierHusstandsmedlem(
     if (hovedbehandling.husstandsmedlem
             .any {
                 (it.rolle != null && husstandsmedlemOverført.rolle != null && it.rolle!!.erSammeRolle(husstandsmedlemOverført.rolle!!)) ||
-                    it.ident == husstandsmedlemOverført.ident
+                        it.ident == husstandsmedlemOverført.ident
             }
     ) {
         // Ikke overfør hvis barnet er allerede lagt inn som husstandsmedlem
@@ -617,7 +618,7 @@ fun kopierHusstandsmedlem(
     val rolleBarn =
         hovedbehandling.roller.find {
             (husstandsmedlemOverført.rolle != null && it.erSammeRolle(husstandsmedlemOverført.rolle!!)) ||
-                husstandsmedlemOverført.ident == it.ident
+                    husstandsmedlemOverført.ident == it.ident
         } ?: return // Bare overfør husstandsmedlem informasjon for søknadsbarn som overføres. Resten hentes inn via grunnlagsinnhenting
     val eksisterendeHusstandsmedlem =
         hovedbehandling.husstandsmedlem
@@ -750,7 +751,7 @@ fun Collection<LøpendeBidragSakPeriode>.hentBidragSakForKravhaver(
     stønadstype: Stønadstype?,
 ) = find {
     it.kravhaver.verdi == kravhaverIdent &&
-        (stønadstype == null || it.type == stønadstype)
+            (stønadstype == null || it.type == stønadstype)
 }
 
 fun Collection<SakKravhaver>.hentForKravhaver(
@@ -764,7 +765,7 @@ fun SakKravhaver.erLik(
     kravhaverIdent: String,
     type: Stønadstype?,
 ) = kravhaver == kravhaverIdent &&
-    (type == null || type == stønadstype)
+        (type == null || type == stønadstype)
 
 fun SakKravhaver.mapSakKravhaverTilForholdsmessigFordelingDto(
     sak: BidragssakDto?,
@@ -791,34 +792,34 @@ fun SakKravhaver.mapSakKravhaverTilForholdsmessigFordelingDto(
         stønadstype = stønadstype,
         eldsteSøktFraDato = åpneBehandlinger.filter { it.søktFraDato != null }.minOfOrNull { it.søktFraDato!! },
         innkrevesFraDato =
-        if (løpendeBidrag) {
-            løperBidragFra
-        } else {
-            null
-        },
+            if (løpendeBidrag) {
+                løperBidragFra
+            } else {
+                null
+            },
         opphørsdato = if (løpendeBidrag) løperBidragTil else opphørsdato,
         åpneBehandlinger = åpneBehandlinger,
         privateAvtale =
-        privatAvtale?.let {
-            ForholdsmessigFordelingPrivateAvtaleDto(
-                avtaleDato = it.avtaleDato,
-                avtaleType = it.avtaleType,
-                stønadstype = it.stønadstype,
-                utenlandsk = it.utenlandsk,
-            )
-        },
+            privatAvtale?.let {
+                ForholdsmessigFordelingPrivateAvtaleDto(
+                    avtaleDato = it.avtaleDato,
+                    avtaleType = it.avtaleType,
+                    stønadstype = it.stønadstype,
+                    utenlandsk = it.utenlandsk,
+                )
+            },
         bidragsmottaker =
-        RolleDto(
-            id = -1,
-            ident = bmFødselsnummer,
-            rolletype = Rolletype.BIDRAGSMOTTAKER,
-            navn = hentPersonVisningsnavn(bmFødselsnummer) ?: "Ukjent",
-            fødselsdato = hentPersonFødselsdato(bmFødselsnummer),
-            delAvOpprinneligBehandling = false,
-            erRevurdering = !erSøknadsbarn,
-            stønadstype = null,
-            saksnummer = saksnummer ?: "",
-        ),
+            RolleDto(
+                id = -1,
+                ident = bmFødselsnummer,
+                rolletype = Rolletype.BIDRAGSMOTTAKER,
+                navn = hentPersonVisningsnavn(bmFødselsnummer) ?: "Ukjent",
+                fødselsdato = hentPersonFødselsdato(bmFødselsnummer),
+                delAvOpprinneligBehandling = false,
+                erRevurdering = !erSøknadsbarn,
+                stønadstype = null,
+                saksnummer = saksnummer ?: "",
+            ),
     )
 }
 

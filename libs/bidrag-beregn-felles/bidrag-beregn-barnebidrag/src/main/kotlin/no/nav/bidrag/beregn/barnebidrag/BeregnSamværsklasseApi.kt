@@ -3,13 +3,11 @@
 package no.nav.bidrag.beregn.barnebidrag
 import com.fasterxml.jackson.databind.node.POJONode
 import no.nav.bidrag.beregn.core.mapping.tilGrunnlagsobjekt
-import no.nav.bidrag.beregn.core.util.SjablonUtil.justerSjablonTomDato
 import no.nav.bidrag.commons.service.sjablon.Samværsfradrag
 import no.nav.bidrag.commons.service.sjablon.SjablonService
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.samværskalkulator.SamværskalkulatorNetterFrekvens
-import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.domene.util.avrundetMedToDesimaler
 import no.nav.bidrag.transport.behandling.beregning.samvær.SamværskalkulatorDetaljer
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningSamværsklasse
@@ -65,7 +63,7 @@ class BeregnSamværsklasseApi(private val sjablonService: SjablonService) {
     ): List<GrunnlagDto> {
         val resultat = beregnSamværsklasseDelberegning(kalkulator)
         val grunnlagSjablon = resultat.samværsklasser.map {
-            it.sjablon.tilGrunnlagsobjekt(periode = ÅrMånedsperiode(it.sjablon.datoFom!!, it.sjablon.datoTom?.let { justerSjablonTomDato(it) }))
+            it.sjablon.tilGrunnlagsobjekt(periode = it.sjablon.årmånedsperiode)
         }
         val grunnlagSamværsklasseNetter = resultat.delberegning?.run {
             GrunnlagDto(

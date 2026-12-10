@@ -4,7 +4,6 @@ import com.fasterxml.jackson.annotation.JsonEnumDefaultValue
 import com.fasterxml.jackson.annotation.JsonFormat
 import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.annotation.JsonProperty
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize
 import io.swagger.v3.oas.annotations.media.Schema
 import no.nav.bidrag.behandling.database.datamodell.Behandling
 import no.nav.bidrag.behandling.dto.grunnlag.LøpendeBidragGrunnlagForholdsmessigFordeling
@@ -27,7 +26,6 @@ import no.nav.bidrag.behandling.dto.v2.underhold.UnderholdDto
 import no.nav.bidrag.behandling.dto.v2.utgift.MaksGodkjentBeløpDto
 import no.nav.bidrag.behandling.dto.v2.validering.SærbidragRimeligÅInnvilgeValideringsfeil
 import no.nav.bidrag.behandling.dto.v2.validering.UtgiftValideringsfeilDto
-import no.nav.bidrag.behandling.transformers.PeriodeDeserialiserer
 import no.nav.bidrag.behandling.transformers.fødselsdatoSorteringJustering
 import no.nav.bidrag.behandling.transformers.tilType
 import no.nav.bidrag.domene.enums.behandling.Behandlingstema
@@ -41,20 +39,16 @@ import no.nav.bidrag.domene.enums.person.Bostatuskode
 import no.nav.bidrag.domene.enums.person.Familierelasjon
 import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.rolle.SøktAvType
-import no.nav.bidrag.domene.enums.særbidrag.Særbidragskategori
 import no.nav.bidrag.domene.enums.særbidrag.Utgiftstype
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Innkrevingstype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
-import no.nav.bidrag.domene.enums.vedtak.VirkningstidspunktÅrsakstype
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.tid.Datoperiode
-import no.nav.bidrag.domene.tid.Periode
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.domene.util.visningsnavn
 import no.nav.bidrag.domene.util.visningsnavnIntern
-import no.nav.bidrag.organisasjon.dto.SaksbehandlerDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.ArbeidsforholdGrunnlagDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.BarnetilsynGrunnlagDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.SivilstandGrunnlagDto
@@ -141,18 +135,19 @@ data class BehandlingDtoV2(
     var underholdskostnader: Set<UnderholdDto> = emptySet(),
 ) {
     @get:JsonIgnore
-    val inntekter get() =
-        InntekterDtoV2(
-            barnetillegg = inntekterV2.flatMap { it.inntekter.barnetillegg.flatMap { it.inntekter } }.toSet(),
-            kontantstøtte = inntekterV2.flatMap { it.inntekter.kontantstøtte.flatMap { it.inntekter } }.toSet(),
-            utvidetBarnetrygd = inntekterV2.flatMap { it.inntekter.utvidetBarnetrygd }.toSet(),
-            småbarnstillegg = inntekterV2.flatMap { it.inntekter.småbarnstillegg }.toSet(),
-            årsinntekter = inntekterV2.flatMap { it.inntekter.årsinntekter }.toSet(),
-            beregnetInntekter = inntekterV2.map { it.inntekter.beregnetInntekt },
-            begrunnelser = inntekterV2.mapNotNull { it.inntekter.begrunnelse }.toSet(),
-            månedsinntekter = inntekterV2.flatMap { it.inntekter.månedsinntekter }.toSet(),
-            begrunnelserFraOpprinneligVedtak = inntekterV2.mapNotNull { it.inntekter.begrunnelseFraOpprinneligVedtak }.toSet(),
-        )
+    val inntekter
+        get() =
+            InntekterDtoV2(
+                barnetillegg = inntekterV2.flatMap { it.inntekter.barnetillegg.flatMap { it.inntekter } }.toSet(),
+                kontantstøtte = inntekterV2.flatMap { it.inntekter.kontantstøtte.flatMap { it.inntekter } }.toSet(),
+                utvidetBarnetrygd = inntekterV2.flatMap { it.inntekter.utvidetBarnetrygd }.toSet(),
+                småbarnstillegg = inntekterV2.flatMap { it.inntekter.småbarnstillegg }.toSet(),
+                årsinntekter = inntekterV2.flatMap { it.inntekter.årsinntekter }.toSet(),
+                beregnetInntekter = inntekterV2.map { it.inntekter.beregnetInntekt },
+                begrunnelser = inntekterV2.mapNotNull { it.inntekter.begrunnelse }.toSet(),
+                månedsinntekter = inntekterV2.flatMap { it.inntekter.månedsinntekter }.toSet(),
+                begrunnelserFraOpprinneligVedtak = inntekterV2.mapNotNull { it.inntekter.begrunnelseFraOpprinneligVedtak }.toSet(),
+            )
     val vedtakstypeVisningsnavn get() = vedtakstype.visningsnavnIntern(opprinneligVedtakstype)
 }
 
@@ -232,12 +227,13 @@ data class PersoninfoDto(
     val stønadstype: Stønadstype? = null,
     val bidragsmottakerId: Long? = null,
 ) {
-    val fødselsdatoSortering get() =
-        if (erRevurderingsbarn) {
-            fødselsdato?.plusYears(fødselsdatoSorteringJustering)
-        } else {
-            fødselsdato
-        }
+    val fødselsdatoSortering
+        get() =
+            if (erRevurderingsbarn) {
+                fødselsdato?.plusYears(fødselsdatoSorteringJustering)
+            } else {
+                fødselsdato
+            }
     val sortKey get() = "${ident}_${navn}_$stønadstype"
 }
 
@@ -388,8 +384,7 @@ data class Grunnlagsinnhentingsfeil(
     val rolle: RolleDto,
     val grunnlagsdatatype: Grunnlagsdatatype,
     val feilmelding: String,
-    @JsonDeserialize(using = PeriodeDeserialiserer::class)
-    val periode: Periode<LocalDate>? = null,
+    val periode: Datoperiode? = null,
 )
 
 @Schema(enumAsRef = true)

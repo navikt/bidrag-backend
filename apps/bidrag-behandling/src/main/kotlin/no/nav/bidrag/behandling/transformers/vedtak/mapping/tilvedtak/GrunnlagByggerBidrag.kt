@@ -339,7 +339,7 @@ fun BeregnetBarnebidragResultat.byggStønadsendringerForEndeligVedtak(
                     ?.periodeListe
                     ?.find { vp ->
                         resultatPeriode.periode.fom == vp.periode.fom ||
-                            resultatPeriode.periode.overlapper(vp.periode)
+                            resultatPeriode overlapper vp
                     }
                     ?.resultatkode!!
             } else if (vedtak?.request != null && erOpphørsperiode) {
@@ -350,7 +350,7 @@ fun BeregnetBarnebidragResultat.byggStønadsendringerForEndeligVedtak(
                     ?.periodeListe
                     ?.find { vp ->
                         resultatPeriode.periode.fom == vp.periode.fom ||
-                            resultatPeriode.periode.overlapper(vp.periode)
+                            resultatPeriode overlapper vp
                     }
                     ?.resultatkode!!
             } else {

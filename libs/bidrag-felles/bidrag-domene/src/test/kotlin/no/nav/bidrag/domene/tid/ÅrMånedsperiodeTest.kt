@@ -27,6 +27,21 @@ internal class ÅrMånedsperiodeTest {
             ).configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 
     @Test
+    fun `sortedBy sorterer rikitg`() {
+        val nummer1 = ÅrMånedsperiode("2021-01" to "2021-02")
+        val nummer2 = ÅrMånedsperiode("2021-01" to "2021-03")
+        val nummer3 = ÅrMånedsperiode("2021-01" to "2021-03")
+        val nummer4 = ÅrMånedsperiode("2021-02" to "2021-03")
+
+        val sorted = listOf(nummer4, nummer3, nummer1, nummer2).sorted()
+
+        sorted[0] shouldBe nummer1
+        sorted[1] shouldBe nummer2
+        sorted[2] shouldBe nummer3
+        sorted[3] shouldBe nummer4
+    }
+
+    @Test
     fun `Månedsperiode serialiserer og deserialiserer riktig ved tidenes morgen`() {
         val årMånedsperiode = ÅrMånedsperiode(LocalDate.MIN, LocalDate.MIN)
 
@@ -111,11 +126,8 @@ internal class ÅrMånedsperiodeTest {
         val periode1 = ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2024, 2))
         val periode2 = ÅrMånedsperiode(YearMonth.of(2024, 2), YearMonth.of(2024, 3))
 
-        val overlapper = periode1.overlapper(periode2)
-        val overlapperOmvendt = periode2.overlapper(periode1)
-
-        overlapper shouldBe false
-        overlapperOmvendt shouldBe false
+        periode1 overlapper periode2 shouldBe false
+        periode2 overlapper periode1 shouldBe false
     }
 
     @Test
@@ -123,9 +135,7 @@ internal class ÅrMånedsperiodeTest {
         val periode1 = ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2024, 3))
         val periode2 = ÅrMånedsperiode(YearMonth.of(2024, 2), YearMonth.of(2024, 4))
 
-        val overlapper = periode1.overlapper(periode2)
-
-        overlapper shouldBe true
+        periode1 overlapper periode2 shouldBe true
     }
 
     @Test

@@ -13,7 +13,6 @@ import no.nav.bidrag.beregn.core.util.InntektUtil.beløpUtenSkattefrieBarnetille
 import no.nav.bidrag.beregn.core.util.InntektUtil.erKapitalinntekt
 import no.nav.bidrag.beregn.core.util.InntektUtil.inneholderSkattefrieBarnetillegg
 import no.nav.bidrag.beregn.core.util.InntektUtil.justerKapitalinntekt
-import no.nav.bidrag.beregn.core.util.SjablonUtil.justerSjablonTomDato
 import no.nav.bidrag.commons.service.sjablon.Barnetilsyn
 import no.nav.bidrag.commons.service.sjablon.Bidragsevne
 import no.nav.bidrag.commons.service.sjablon.Forbruksutgifter
@@ -198,10 +197,10 @@ abstract class BeregnService {
 
         return sjablonListe
             .filter { sjablontallMap.containsKey(it.typeSjablon) }
-            .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
+            .filter { it.årmånedsperiode overlapper periode }
             .map {
                 sjablontallTilGrunnlagsobjekt(
-                    periode = ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom)),
+                    periode = it.årmånedsperiode,
                     sjablontallNavn = sjablontallMap[it.typeSjablon]!!,
                     verdi = it.verdi!!,
                 )
@@ -210,18 +209,18 @@ abstract class BeregnService {
 
     // Lager grunnlagsobjekter for sjabloner av type Bidragsevne som er innenfor perioden
     protected fun mapSjablonBidragsevneGrunnlag(periode: ÅrMånedsperiode, sjablonListe: List<Bidragsevne>): List<GrunnlagDto> = sjablonListe
-        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
-        .map { it.tilGrunnlagsobjekt(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
+        .filter { it.årmånedsperiode overlapper periode }
+        .map { it.tilGrunnlagsobjekt(it.årmånedsperiode) }
 
     // Lager grunnlagsobjekter for sjabloner av type TrinnvisSkattesats som er innenfor perioden
     protected fun mapSjablonTrinnvisSkattesatsGrunnlag(periode: ÅrMånedsperiode, sjablonListe: List<TrinnvisSkattesats>): List<GrunnlagDto> {
         val periodeMap = mutableMapOf<ÅrMånedsperiode, MutableList<SjablonTrinnvisSkattesats>>()
 
         sjablonListe
-            .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
+            .filter { it.årmånedsperiode overlapper periode }
             .sortedBy { it.datoFom }
             .forEach {
-                val sjablonPeriode = ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))
+                val sjablonPeriode = it.årmånedsperiode
                 periodeMap.getOrPut(sjablonPeriode) { mutableListOf() }
                     .add(SjablonTrinnvisSkattesats(inntektsgrense = it.inntektgrense!!.intValueExact(), sats = it.sats!!))
             }
@@ -233,24 +232,24 @@ abstract class BeregnService {
 
     // Lager grunnlagsobjekter for sjabloner av type Samværsfradrag som er innenfor perioden
     protected fun mapSjablonSamværsfradragGrunnlag(periode: ÅrMånedsperiode, sjablonListe: List<Samværsfradrag>): List<GrunnlagDto> = sjablonListe
-        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
-        .map { it.tilGrunnlagsobjekt(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
+        .filter { it.årmånedsperiode overlapper periode }
+        .map { it.tilGrunnlagsobjekt(it.årmånedsperiode) }
 
     protected fun mapSjablonMaksTilsynsbeløpGrunnlag(periode: ÅrMånedsperiode, sjablonListe: List<MaksTilsyn>): List<GrunnlagDto> = sjablonListe
-        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
-        .map { it.tilGrunnlagsobjekt(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
+        .filter { it.årmånedsperiode overlapper periode }
+        .map { it.tilGrunnlagsobjekt(it.årmånedsperiode) }
 
     protected fun mapSjablonMaksFradragGrunnlag(periode: ÅrMånedsperiode, sjablonListe: List<MaksFradrag>): List<GrunnlagDto> = sjablonListe
-        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
-        .map { it.tilGrunnlagsobjekt(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
+        .filter { it.årmånedsperiode overlapper periode }
+        .map { it.tilGrunnlagsobjekt(it.årmånedsperiode) }
 
     protected fun mapSjablonBarnetilsynGrunnlag(periode: ÅrMånedsperiode, sjablonListe: List<Barnetilsyn>): List<GrunnlagDto> = sjablonListe
-        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
-        .map { it.tilGrunnlagsobjekt(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
+        .filter { it.årmånedsperiode overlapper periode }
+        .map { it.tilGrunnlagsobjekt(it.årmånedsperiode) }
 
     protected fun mapSjablonForbruksutgifterGrunnlag(periode: ÅrMånedsperiode, sjablonListe: List<Forbruksutgifter>): List<GrunnlagDto> = sjablonListe
-        .filter { periode.overlapper(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
-        .map { it.tilGrunnlagsobjekt(ÅrMånedsperiode(it.datoFom!!, justerSjablonTomDato(it.datoTom))) }
+        .filter { it.årmånedsperiode overlapper periode }
+        .map { it.tilGrunnlagsobjekt(it.årmånedsperiode) }
 
     // Lager liste over bruddperioder
     fun lagBruddPeriodeListe(periodeListe: Sequence<ÅrMånedsperiode>, beregningsperiode: ÅrMånedsperiode): List<ÅrMånedsperiode> {

@@ -21,7 +21,6 @@ import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagstype
 import no.nav.bidrag.behandling.dto.v2.behandling.innhentesForRolle
 import no.nav.bidrag.behandling.dto.v2.underhold.BarnDto
-import no.nav.bidrag.behandling.dto.v2.underhold.DatoperiodeDto
 import no.nav.bidrag.behandling.dto.v2.underhold.OppdatereBegrunnelseRequest
 import no.nav.bidrag.behandling.dto.v2.underhold.OppdatereFaktiskTilsynsutgiftRequest
 import no.nav.bidrag.behandling.dto.v2.underhold.OppdatereForpleiningRequest
@@ -46,10 +45,9 @@ import no.nav.bidrag.behandling.ugyldigForespørsel
 import no.nav.bidrag.beregn.core.util.justerPeriodeTomOpphørsdato
 import no.nav.bidrag.domene.enums.barnetilsyn.Skolealder
 import no.nav.bidrag.domene.enums.barnetilsyn.Tilsynstype
-import no.nav.bidrag.domene.enums.diverse.InntektBeløpstype
 import no.nav.bidrag.domene.enums.diverse.Kilde
-import no.nav.bidrag.domene.ident.Personident
-import no.nav.bidrag.domene.tid.Datoperiode
+import no.nav.bidrag.domene.tid.DatoperiodeDto
+import no.nav.bidrag.domene.tid.rangeTo
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -328,12 +326,7 @@ class UnderholdService(
     ) {
         request.validerePerioderStønadTilBarnetilsyn(underholdskostnad)
         val offentligBarnetilsyn = underholdskostnad.hentSisteBearbeidetBarnetilsyn() ?: emptyList()
-        val overlapperMedOffentligPeriode =
-            offentligBarnetilsyn.any {
-                val periode = Datoperiode(it.periodeFra, it.periodeTil)
-                val forespørselPeriode = Datoperiode(request.periode.fom, request.periode.tom?.plusDays(1))
-                periode.inneholder(forespørselPeriode)
-            }
+        val overlapperMedOffentligPeriode = offentligBarnetilsyn.any { it.periode inneholder request.periode }
         val kilde = if (overlapperMedOffentligPeriode) Kilde.OFFENTLIG else Kilde.MANUELL
         request.id?.let { id ->
             val barnetilsyn = underholdskostnad.barnetilsyn.find { id == it.id }!!
@@ -374,7 +367,7 @@ class UnderholdService(
             )
             if (underholdskostnad.erPeriodeFørOgEtterFyltTolvÅr(periodeJustert) &&
                 underholdskostnad.barnetilsyn.none {
-                    Datoperiode(it.fom, it.tom) == Datoperiode(periodeFomJuli(periodeJustert.fom.year), periodeJustert.tom)
+                    it.periode == periodeFomJuli(periodeJustert.fom.year)..periodeJustert.tom
                 }
             ) {
                 underholdskostnad.barnetilsyn.add(
@@ -430,7 +423,7 @@ class UnderholdService(
             )
             if (underholdskostnad.erPeriodeFørOgEtterFyltTolvÅr(periodeJustert) &&
                 underholdskostnad.faktiskeTilsynsutgifter.none {
-                    Datoperiode(it.fom, it.tom) == Datoperiode(periodeFomJuli(periodeJustert.fom.year), periodeJustert.tom)
+                    it.periode == periodeFomJuli(periodeJustert.fom.year)..periodeJustert.tom
                 }
             ) {
                 underholdskostnad.faktiskeTilsynsutgifter.add(
@@ -506,7 +499,7 @@ class UnderholdService(
             )
             if (underholdskostnad.erPeriodeFørOgEtterFyltTolvÅr(periodeJustert) &&
                 underholdskostnad.tilleggsstønad.none {
-                    Datoperiode(it.fom, it.tom) == Datoperiode(periodeFomJuli(periodeJustert.fom.year), periodeJustert.tom)
+                    it.periode == periodeFomJuli(periodeJustert.fom.year)..periodeJustert.tom
                 }
             ) {
                 underholdskostnad.tilleggsstønad.add(

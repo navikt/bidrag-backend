@@ -5,6 +5,7 @@ import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.domene.tid.ÅrMånedsperiodisert
 import java.math.BigDecimal
 
 @Schema(description = "Respons med alle løpende bidragssaker for angitt skyldner i angitt periode")
@@ -29,9 +30,9 @@ data class LøpendeBidrag(
 
 data class BidragPeriode(
     @param:Schema(description = "Periode for bidrag")
-    val periode: ÅrMånedsperiode,
+    override val periode: ÅrMånedsperiode,
     @param:Schema(description = "Løpende beløp i stønaden for periode")
     val løpendeBeløp: BigDecimal,
     @param:Schema(description = "Valutakode")
     val valutakode: String = "NOK",
-)
+) : ÅrMånedsperiodisert

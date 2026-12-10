@@ -7,6 +7,7 @@ import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
 import jakarta.persistence.ManyToOne
+import no.nav.bidrag.domene.tid.PeriodeFraPeriodeTilDatoperiodisert
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.belopshistorikk.request.OpprettStønadsperiodeRequestDto
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.StønadPeriodeDto
@@ -22,9 +23,9 @@ data class Periode(
     @Column(name = "periodeid")
     val periodeid: Int? = null,
     @Column(nullable = false, name = "fom")
-    val fom: LocalDate = LocalDate.now(),
+    override val periodeFra: LocalDate = LocalDate.now(),
     @Column(nullable = true, name = "til")
-    val til: LocalDate? = null,
+    override val periodeTil: LocalDate? = null,
     @ManyToOne
     @JoinColumn(name = "stønadsid")
     val stønad: Stønad = Stønad(),
@@ -42,7 +43,7 @@ data class Periode(
     val valutakode: String? = null,
     @Column(nullable = false, name = "resultatkode")
     val resultatkode: String = "",
-)
+) : PeriodeFraPeriodeTilDatoperiodisert
 
 fun OpprettStønadsperiodeRequestDto.toPeriodeEntity(eksisterendeStønad: Stønad) = with(::Periode) {
     val propertiesByName = OpprettStønadsperiodeRequestDto::class.memberProperties.associateBy { it.name }
@@ -50,8 +51,8 @@ fun OpprettStønadsperiodeRequestDto.toPeriodeEntity(eksisterendeStønad: Støna
         parameters.associateWith { parameter ->
             when (parameter.name) {
                 Periode::stønad.name -> eksisterendeStønad
-                Periode::fom.name -> periode.toDatoperiode().fom
-                Periode::til.name -> periode.toDatoperiode().til
+                Periode::periodeFra.name -> periode.toDatoperiode().fom
+                Periode::periodeTil.name -> periode.toDatoperiode().til
                 else -> propertiesByName[parameter.name]?.get(this@toPeriodeEntity)
             }
         },
@@ -64,7 +65,7 @@ fun Periode.toStønadPeriodeDto() = with(::StønadPeriodeDto) {
         parameters.associateWith { parameter ->
             when (parameter.name) {
                 StønadPeriodeDto::stønadsid.name -> stønad.stønadsid
-                StønadPeriodeDto::periode.name -> ÅrMånedsperiode(fom, til)
+                StønadPeriodeDto::periode.name -> årmånedsperiode
                 else -> propertiesByName[parameter.name]?.get(this@toStønadPeriodeDto)
             }
         },

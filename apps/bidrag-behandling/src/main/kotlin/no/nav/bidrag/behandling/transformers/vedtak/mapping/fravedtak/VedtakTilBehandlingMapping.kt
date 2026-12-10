@@ -859,7 +859,7 @@ class VedtakTilBehandlingMapping(
                     rolle.erSammeRolle(personGrunnlag.personIdent!!, personGrunnlag.stønadstype)
                 }.map { it.innholdTilObjekt<TilleggsstønadPeriode>() }
                 .mapTillegsstønad(underholdskostnad, lesemodus)
-                .filter { filtrerEtterPeriode == null || ÅrMånedsperiode(it.fom, it.tom?.plusDays(1)).overlapper(filtrerEtterPeriode) },
+                .filter { filtrerEtterPeriode == null || it.årmånedsperiode overlapper filtrerEtterPeriode }
         )
 
         underholdskostnad.faktiskeTilsynsutgifter.addAll(
@@ -869,7 +869,7 @@ class VedtakTilBehandlingMapping(
                     personGrunnlag.personIdent?.let { rolle.erSammeRolle(personGrunnlag.personIdent!!, personGrunnlag.stønadstype) } == true
                 }.map { it.innholdTilObjekt<FaktiskUtgiftPeriode>() }
                 .mapFaktiskTilsynsutgift(underholdskostnad, lesemodus)
-                .filter { filtrerEtterPeriode == null || ÅrMånedsperiode(it.fom, it.tom?.plusDays(1)).overlapper(filtrerEtterPeriode) },
+                .filter { filtrerEtterPeriode == null || it.årmånedsperiode overlapper filtrerEtterPeriode }
         )
 
         underholdskostnad.barnetilsyn.addAll(
@@ -879,7 +879,7 @@ class VedtakTilBehandlingMapping(
                     rolle.erSammeRolle(personGrunnlag.personIdent!!, personGrunnlag.stønadstype)
                 }.map { it.innholdTilObjekt<BarnetilsynMedStønadPeriode>() }
                 .mapBarnetilsyn(underholdskostnad, lesemodus)
-                .filter { filtrerEtterPeriode == null || ÅrMånedsperiode(it.fom, it.tom?.plusDays(1)).overlapper(filtrerEtterPeriode) },
+                .filter { filtrerEtterPeriode == null || it.årmånedsperiode overlapper filtrerEtterPeriode }
         )
         underholdskostnad.forpleining.addAll(
             filtrerBasertPåEgenReferanse(Grunnlagstype.FORPLEINING_PERIODE)
@@ -888,7 +888,7 @@ class VedtakTilBehandlingMapping(
                     rolle.erSammeRolle(personGrunnlag.personIdent!!, personGrunnlag.stønadstype)
                 }.map { it.innholdTilObjekt<ForpleiningPeriode>() }
                 .mapForpleining(underholdskostnad, lesemodus)
-                .filter { filtrerEtterPeriode == null || ÅrMånedsperiode(it.fom, it.tom?.plusDays(1)).overlapper(filtrerEtterPeriode) },
+                .filter { filtrerEtterPeriode == null || it.årmånedsperiode overlapper filtrerEtterPeriode }
         )
 
         underholdskostnad.harTilsynsordning =

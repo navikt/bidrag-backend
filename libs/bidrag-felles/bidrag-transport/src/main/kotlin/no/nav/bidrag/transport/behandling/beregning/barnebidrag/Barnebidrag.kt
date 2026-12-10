@@ -8,6 +8,7 @@ import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.sak.Stønadsid
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.domene.tid.ÅrMånedsperiodisert
 import no.nav.bidrag.transport.behandling.beregning.felles.BeregnGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.Grunnlagsreferanse
@@ -34,10 +35,10 @@ data class BeregnetBarnebidragResultatV2(
 
 @Schema(description = "Resultatet av en beregning for en gitt periode - barnebidrag")
 data class ResultatPeriode(
-    @Schema(description = "Beregnet resultat periode") var periode: ÅrMånedsperiode,
+    @Schema(description = "Beregnet resultat periode") override var periode: ÅrMånedsperiode,
     @Schema(description = "Beregnet resultat") var resultat: ResultatBeregning,
     @Schema(description = "Beregnet grunnlag innhold") var grunnlagsreferanseListe: List<String>,
-)
+) : ÅrMånedsperiodisert
 
 @Schema(description = "Resultatet av en beregning")
 data class ResultatBeregning(
@@ -117,14 +118,14 @@ data class BidragsberegningOrkestratorRequestV2(
 data class BeregningGrunnlagV2(
     val søknadsbarnreferanse: Grunnlagsreferanse,
     @Deprecated("Bruk beregningsperiode for beregning og virkningstidspunkt for vedtaksperiode")
-    val periode: ÅrMånedsperiode,
+    override val periode: ÅrMånedsperiode,
     val beregningsperiode: ÅrMånedsperiode,
     val virkningstidspunkt: YearMonth,
     val opphørsdato: YearMonth? = null,
     val stønadstype: Stønadstype,
     val erDirekteAvslag: Boolean = false,
     val omgjøringOrkestratorGrunnlag: OmgjøringOrkestratorGrunnlag? = null,
-)
+) : ÅrMånedsperiodisert
 
 data class BidragsberegningOrkestratorResponseV2(
     var grunnlagListe: List<GrunnlagDto> = emptyList(),

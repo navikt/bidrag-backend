@@ -35,7 +35,6 @@ import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.organisasjon.Enhetsnummer
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.domene.sak.Stønadsid
-import no.nav.bidrag.domene.tid.Datoperiode
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.belopshistorikk.request.HentStønadRequest
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.StønadDto
@@ -95,7 +94,7 @@ class EvaluerRevurderForskuddService(
 
         LOGGER.info {
             "Starter evaluering av revudering forskudd for sak ${revurderingForskudd.saksnummer} " +
-                "med barn ${revurderingForskudd.barn.joinToString(separator = ", ") { it.kravhaver }}"
+                    "med barn ${revurderingForskudd.barn.joinToString(separator = ", ") { it.kravhaver }}"
         }
 
         revurderingForskudd.barn.forEach { barn ->
@@ -132,7 +131,7 @@ class EvaluerRevurderForskuddService(
             if (barnGrunnlagReferanse == null) {
                 LOGGER.warn {
                     "Fant ingen grunnlag for barn ${barn.kravhaver} i sak ${barn.saksnummer}. " +
-                        "\nDette skal ikke forekomme! Beregner ikke revurdering av forskudd."
+                            "\nDette skal ikke forekomme! Beregner ikke revurdering av forskudd."
                 }
                 revurderingForskudd.behandlingstype = Behandlingstype.FEILET
                 revurderingForskudd.status = if (simuler) Status.SIMULERT else Status.FEILET
@@ -147,7 +146,7 @@ class EvaluerRevurderForskuddService(
             if (bmGrunnlagReferanse == null) {
                 LOGGER.warn {
                     "Fant ingen grunnlag for bidragsmottaker for barn ${barn.kravhaver} i sak " +
-                        "${barn.saksnummer}. \nDette skal ikke forekomme! Beregner ikke revurdering av forskudd."
+                            "${barn.saksnummer}. \nDette skal ikke forekomme! Beregner ikke revurdering av forskudd."
                 }
                 revurderingForskudd.behandlingstype = Behandlingstype.FEILET
                 revurderingForskudd.status = if (simuler) Status.SIMULERT else Status.FEILET
@@ -160,7 +159,7 @@ class EvaluerRevurderForskuddService(
                 sisteManuelleVedtak.vedtak.grunnlagListe
                     .filter {
                         it.gjelderBarnReferanse == null ||
-                            it.gjelderBarnReferanse == barnGrunnlagReferanse
+                                it.gjelderBarnReferanse == barnGrunnlagReferanse
                     }.toMutableList()
 
             val påkrevdeGrunnlagstyper =
@@ -353,20 +352,20 @@ class EvaluerRevurderForskuddService(
                     grunnlagReferanseListe = emptyList(),
                     innkreving = Innkrevingstype.MED_INNKREVING,
                     sisteVedtaksid =
-                    vedtakService.finnSisteVedtaksid(
-                        revurderingForskudd.tilStønadsid(barn.kravhaver),
-                    ),
+                        vedtakService.finnSisteVedtaksid(
+                            revurderingForskudd.tilStønadsid(barn.kravhaver),
+                        ),
                     førsteIndeksreguleringsår = YearMonth.now().plusYears(1).year,
                     periodeListe =
-                    beregnetForskudd.beregnetForskuddPeriodeListe.map {
-                        OpprettPeriodeRequestDto(
-                            periode = it.periode,
-                            beløp = it.resultat.belop,
-                            valutakode = "NOK",
-                            resultatkode = it.resultat.kode.name,
-                            grunnlagReferanseListe = it.grunnlagsreferanseListe,
-                        )
-                    },
+                        beregnetForskudd.beregnetForskuddPeriodeListe.map {
+                            OpprettPeriodeRequestDto(
+                                periode = it.periode,
+                                beløp = it.resultat.belop,
+                                valutakode = "NOK",
+                                resultatkode = it.resultat.kode.name,
+                                grunnlagReferanseListe = it.grunnlagsreferanseListe,
+                            )
+                        },
                 ),
             )
         }
@@ -390,7 +389,7 @@ class EvaluerRevurderForskuddService(
                 } catch (e: Exception) {
                     LOGGER.error(e) {
                         "Feil ved oppretting av vedtaksforslag for revurdering av forskudd for sak " +
-                            revurderingForskudd.saksnummer
+                                revurderingForskudd.saksnummer
                     }
                     revurderingForskudd.behandlingstype = Behandlingstype.FEILET
                     revurderingForskudd.status = Status.FEILET
@@ -426,16 +425,16 @@ class EvaluerRevurderForskuddService(
         stønadsendringListe = stønadsendringer,
         engangsbeløpListe = emptyList(),
         behandlingsreferanseListe =
-        listOf(
-            OpprettBehandlingsreferanseRequestDto(
-                kilde = BehandlingsrefKilde.REVURDERING_FORSKUDD,
-                referanse = revurderingForskudd.batchId,
+            listOf(
+                OpprettBehandlingsreferanseRequestDto(
+                    kilde = BehandlingsrefKilde.REVURDERING_FORSKUDD,
+                    referanse = revurderingForskudd.batchId,
+                ),
             ),
-        ),
         grunnlagListe =
-        grunnlag
-            .toSet()
-            .map { it.tilOpprettGrunnlagRequestDto() },
+            grunnlag
+                .toSet()
+                .map { it.tilOpprettGrunnlagRequestDto() },
         // toSet() sørger for at duplikater fjernes.
         kilde = Vedtakskilde.AUTOMATISK,
     )
@@ -462,11 +461,11 @@ class EvaluerRevurderForskuddService(
     )
 
     private fun erForskuddLøpende(stønadDto: StønadDto): Boolean = stønadDto.periodeListe.hentSisteLøpendePeriode() != null ||
-        false.also {
-            LOGGER.info {
-                "Forskudd i sak ${stønadDto.sak.verdi} og barn ${stønadDto.kravhaver.verdi} har opphørt før dagens dato. Det finnes ingen løpende forskudd"
+            false.also {
+                LOGGER.info {
+                    "Forskudd i sak ${stønadDto.sak.verdi} og barn ${stønadDto.kravhaver.verdi} har opphørt før dagens dato. Det finnes ingen løpende forskudd"
+                }
             }
-        }
 
     private fun finnInntekterForForskuddFraGrunnlaget(grunnlag: HentGrunnlagDto): TransformerInntekterResponse {
         val transformerInntekterRequest = transformerInntekter(grunnlag)
@@ -534,17 +533,17 @@ class EvaluerRevurderForskuddService(
             GrunnlagDto(
                 type = Grunnlagstype.INNTEKT_RAPPORTERING_PERIODE,
                 innhold =
-                POJONode(
-                    InntektsrapporteringPeriode(
-                        periode = periode,
-                        manueltRegistrert = false,
-                        inntektsrapportering = inntektsrapportering,
-                        beløp = inntekt,
-                        opprinneligPeriode = ÅrMånedsperiode(LocalDate.now().minusYears(1), null),
-                        gjelderBarn = barnGrunnlagReferanse,
-                        valgt = true,
+                    POJONode(
+                        InntektsrapporteringPeriode(
+                            periode = periode,
+                            manueltRegistrert = false,
+                            inntektsrapportering = inntektsrapportering,
+                            beløp = inntekt,
+                            opprinneligPeriode = ÅrMånedsperiode(LocalDate.now().minusYears(1), null),
+                            gjelderBarn = barnGrunnlagReferanse,
+                            valgt = true,
+                        ),
                     ),
-                ),
                 referanse = "${Grunnlagstype.INNTEKT_RAPPORTERING_PERIODE}_${bmGrunnlagReferanse}_$periode",
                 gjelderReferanse = bmGrunnlagReferanse,
                 // Dette skal bare settes for Barnetillegg og Kontanstøtte inntektene
@@ -556,10 +555,10 @@ class EvaluerRevurderForskuddService(
         return beregnForskuddApi.beregn(
             BeregnGrunnlag(
                 periode =
-                ÅrMånedsperiode(
-                    beregnFraMåned,
-                    beregnFraMåned.plusMonths(1),
-                ),
+                    ÅrMånedsperiode(
+                        beregnFraMåned,
+                        beregnFraMåned.plusMonths(1),
+                    ),
                 stønadstype = Stønadstype.FORSKUDD,
                 søknadsbarnReferanse = barnGrunnlagReferanse,
                 grunnlagListe = grunnlag,
@@ -571,9 +570,9 @@ class EvaluerRevurderForskuddService(
         løpendeBeløp: BigDecimal,
         beregnetForskuddResultat: BeregnetForskuddResultat?,
     ): Boolean = !(beregnetForskuddResultat == null || beregnetForskuddResultat.beregnetForskuddPeriodeListe.isEmpty()) && løpendeBeløp >
-        beregnetForskuddResultat.beregnetForskuddPeriodeListe
-            .last()
-            .resultat.belop
+            beregnetForskuddResultat.beregnetForskuddPeriodeListe
+                .last()
+                .resultat.belop
 
     private fun opprettVirkningstidspunkt(
         gjelderReferanse: String,
@@ -583,12 +582,12 @@ class EvaluerRevurderForskuddService(
         type = Grunnlagstype.VIRKNINGSTIDSPUNKT,
         gjelderReferanse = gjelderReferanse,
         innhold =
-        POJONode(
-            VirkningstidspunktGrunnlag(
-                årsak = VirkningstidspunktÅrsakstype.REVURDERING_MÅNEDEN_ETTER,
-                virkningstidspunkt = beregnFraMåned.atDay(1),
+            POJONode(
+                VirkningstidspunktGrunnlag(
+                    årsak = VirkningstidspunktÅrsakstype.REVURDERING_MÅNEDEN_ETTER,
+                    virkningstidspunkt = beregnFraMåned.atDay(1),
+                ),
             ),
-        ),
     )
 
     private fun List<AinntektGrunnlagDto>.tilGrunnlagsobjekt(
@@ -599,32 +598,32 @@ class EvaluerRevurderForskuddService(
         type = Grunnlagstype.INNHENTET_INNTEKT_AINNTEKT,
         gjelderReferanse = gjelderReferanse,
         innhold =
-        POJONode(
-            InnhentetAinntekt(
-                hentetTidspunkt = hentetTidspunkt,
-                grunnlag =
-                map {
-                    InnhentetAinntekt.AinntektInnhentet(
-                        periode = Datoperiode(it.periodeFra, it.periodeTil),
-                        ainntektspostListe =
-                        it.ainntektspostListe.map { post ->
-                            InnhentetAinntekt.Ainntektspost(
-                                utbetalingsperiode = post.utbetalingsperiode,
-                                opptjeningsperiodeFra = post.opptjeningsperiodeFra,
-                                opptjeningsperiodeTil = post.opptjeningsperiodeTil,
-                                kategori = post.kategori,
-                                fordelType = post.fordelType,
-                                beløp = post.beløp,
-                                etterbetalingsperiodeFra = post.etterbetalingsperiodeFra,
-                                etterbetalingsperiodeTil = post.etterbetalingsperiodeTil,
-                                beskrivelse = post.beskrivelse,
-                                opplysningspliktigId = post.opplysningspliktigId,
-                                virksomhetId = post.virksomhetId,
+            POJONode(
+                InnhentetAinntekt(
+                    hentetTidspunkt = hentetTidspunkt,
+                    grunnlag =
+                        map {
+                            InnhentetAinntekt.AinntektInnhentet(
+                                periode = it.periode,
+                                ainntektspostListe =
+                                    it.ainntektspostListe.map { post ->
+                                        InnhentetAinntekt.Ainntektspost(
+                                            utbetalingsperiode = post.utbetalingsperiode,
+                                            opptjeningsperiodeFra = post.opptjeningsperiodeFra,
+                                            opptjeningsperiodeTil = post.opptjeningsperiodeTil,
+                                            kategori = post.kategori,
+                                            fordelType = post.fordelType,
+                                            beløp = post.beløp,
+                                            etterbetalingsperiodeFra = post.etterbetalingsperiodeFra,
+                                            etterbetalingsperiodeTil = post.etterbetalingsperiodeTil,
+                                            beskrivelse = post.beskrivelse,
+                                            opplysningspliktigId = post.opplysningspliktigId,
+                                            virksomhetId = post.virksomhetId,
+                                        )
+                                    },
                             )
                         },
-                    )
-                },
+                ),
             ),
-        ),
     )
 }
