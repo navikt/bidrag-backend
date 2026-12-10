@@ -22,6 +22,10 @@ kubectl exec --tty deployment/bidrag-tilgangskontroll-feature printenv | grep -E
 
 Deretter kan tokenet brukes til å logge inn på swagger-ui http://localhost:8080/swagger-ui.html
 
+### Entra-proxy
+
+Appen henter ansattinformasjon, enheter og gruppemedlemskap via Entra-proxyen. `ENTRA_PROXY_URL` og `ENTRAPROXY_SCOPE` settes per miljø i Nais. Gruppeoppslag bruker identen i tokenet ved brukerkall og den oppgitte identen ved applikasjonskall.
+
 ### Cache
 
 Tilgangsdata caches med [bidrag-cache](../../libs/bidrag-cache/README.md). Navn og avvikende levetider ligger i `CacheConfig.kt`.

@@ -7,7 +7,7 @@ import no.nav.bidrag.commons.web.MdcConstants
 import no.nav.bidrag.domene.enums.behandling.Behandlingstema
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.tilgangskontroll.konfigurasjon.UnleashFeatures
-import no.nav.bidrag.tilgangskontroll.konsumer.MicrosoftGraphConsumer
+import no.nav.bidrag.tilgangskontroll.konsumer.EntraProxyConsumer
 import no.nav.bidrag.tilgangskontroll.konsumer.SakPipKonsumer
 import no.nav.bidrag.tilgangskontroll.konsumer.TilgangsmaskinConsumer
 import no.nav.bidrag.tilgangskontroll.model.graph.BrukerGrupperResponse
@@ -28,7 +28,7 @@ private val LOGGER = KotlinLogging.logger {}
 class TilgangskontrollService(
     private val sakPipKonsumer: SakPipKonsumer,
     private val tilgangsmaskinConsumer: TilgangsmaskinConsumer,
-    private val microsoftGraphConsumer: MicrosoftGraphConsumer,
+    private val entraProxyConsumer: EntraProxyConsumer,
     private val kodeverkService: KodeverkService,
     @param:Value($$"${IDENTENTER_SOM_KAN_OPPRETTE_SAK_UTEN_BM}") private val identerSomKanOppretteSakUtenBm: List<String>,
 ) {
@@ -160,7 +160,7 @@ class TilgangskontrollService(
             )
         }
 
-        val brukergrupper = microsoftGraphConsumer.hentGrupperForBruker(navident)
+        val brukergrupper = entraProxyConsumer.hentGrupperForBruker(navident)
         søknadsgruppe.enheter.forEach { enhet ->
             brukergrupper?.value?.find { it.navn == "0000-GA-ENHET_$enhet" }?.let {
                 return TilgangskontrollResponse(
@@ -211,7 +211,7 @@ class TilgangskontrollService(
             )
         }
 
-        microsoftGraphConsumer
+        entraProxyConsumer
             .hentGrupperForBruker(navident)
             ?.value
             ?.find { it.navn == "0000-GA-TEMA_$tema" }
@@ -309,7 +309,7 @@ class TilgangskontrollService(
 
     private fun hentAdgrupper(): List<String> {
         val navident = TokenUtils.hentSaksbehandlerIdent()
-        val brukerGrupper = microsoftGraphConsumer.hentGrupperForBruker(navident)
+        val brukerGrupper = entraProxyConsumer.hentGrupperForBruker(navident)
         val brukerAdgrupper: List<String> = hentAlleAdgrupperForBruker(brukerGrupper)
         return brukerAdgrupper
     }
@@ -447,8 +447,8 @@ class TilgangskontrollService(
         val brukerAdgrupper: List<String> =
             brukerGrupper
                 ?.value
-                ?.filter { it.navn?.startsWith("0000-GA-") == true }
-                ?.map { it.navn!! }
+                ?.map { it.navn }
+                ?.filter { it.startsWith("0000-GA-") }
                 ?: emptyList()
         return brukerAdgrupper
     }

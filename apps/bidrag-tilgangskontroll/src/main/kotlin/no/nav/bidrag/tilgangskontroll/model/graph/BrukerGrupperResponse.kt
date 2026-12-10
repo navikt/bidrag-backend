@@ -1,15 +1,10 @@
 package no.nav.bidrag.tilgangskontroll.model.graph
 
+import com.fasterxml.jackson.annotation.JsonAlias
 import com.fasterxml.jackson.annotation.JsonProperty
-
-data class EnhetResponse(
-    val value: List<Gruppe>,
-)
 
 data class BrukerGrupperResponse(
     val value: List<Gruppe>?,
-    @param:JsonProperty("@odata.nextLink")
-    val nextLink: String? = null,
 )
 
 data class BrukerEnheterRespons(
@@ -17,22 +12,19 @@ data class BrukerEnheterRespons(
 )
 
 class BrukerinformasjonResponse(
-    @param:JsonProperty("@odata.nextLink")
-    val nextLink: String?,
     val value: List<Brukerinformasjon>?,
-)
-
-data class CheckMemberGroupsResponse(
-    val value: List<String>?,
 )
 
 data class Gruppe(
     @param:JsonProperty("id")
+    @param:JsonAlias("gruppeId")
     val id: String?,
     @param:JsonProperty("description")
+    @param:JsonAlias("beskrivelse")
     val beskrivelse: String?,
     @param:JsonProperty("displayName")
-    val navn: String?,
+    @param:JsonAlias("rolle")
+    val navn: String,
 )
 
 enum class Søknadsgruppe(

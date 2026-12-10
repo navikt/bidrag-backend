@@ -44,18 +44,17 @@ class ValkeySerialiseringTest {
 
     @Test
     fun `skal lese brukergrupper tilbake`() {
-        val verdi = BrukerGrupperResponse(listOf(Gruppe("id", "beskrivelse", "0000-GA-ENHET_4806")), "neste")
+        val verdi = BrukerGrupperResponse(listOf(Gruppe("id", "beskrivelse", "0000-GA-ENHET_4806")))
 
         rundtur(verdi) shouldBe verdi
     }
 
     @Test
     fun `skal lese brukerinformasjon tilbake`() {
-        val bruker = Brukerinformasjon("Navn", "Fornavn", "Tittel", "epost", "avdeling", "Etternavn", "id", "Z999999")
+        val bruker = Brukerinformasjon("Navn", "Fornavn", "epost", "Etternavn", "Z999999")
 
-        val lest = rundtur(BrukerinformasjonResponse("neste", listOf(bruker))).shouldBeInstanceOf<BrukerinformasjonResponse>()
+        val lest = rundtur(BrukerinformasjonResponse(listOf(bruker))).shouldBeInstanceOf<BrukerinformasjonResponse>()
 
-        lest.nextLink shouldBe "neste"
         lest.value shouldBe listOf(bruker)
     }
 
