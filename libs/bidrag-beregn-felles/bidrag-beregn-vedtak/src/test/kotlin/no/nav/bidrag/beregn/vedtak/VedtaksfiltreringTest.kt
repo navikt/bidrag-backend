@@ -1,6 +1,7 @@
 package no.nav.bidrag.beregn.vedtak
 
 import io.kotest.assertions.assertSoftly
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -23,8 +24,12 @@ import no.nav.bidrag.domene.enums.vedtak.Beslutningstype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakskilde
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
+import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.transport.behandling.vedtak.response.VedtakPeriodeDto
 import org.junit.jupiter.api.Disabled
+import java.math.BigDecimal
 import java.time.Year
+import java.time.YearMonth
 import kotlin.test.Test
 
 class VedtaksfiltreringTest {
@@ -340,5 +345,66 @@ class VedtaksfiltreringTest {
             vedtak.stønadsendring.shouldNotBeNull()
             vedtak.stønadsendring.periodeListe.first().delytelseId shouldBe "10000"
         }
+    }
+
+    @Test
+    fun `skal deduplisere manuelle vedtak med flere perioder i finneAlleManuelleVedtak`() {
+        // gitt
+        val baseVedtak = oppretteVedtakssett(
+            setOf(OppretteVedtakRequest(Y2K22, Y2K23, B1000, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG)),
+        ).first()
+        val flerperiodeVedtak = baseVedtak.copy(
+            stønadsendring = baseVedtak.stønadsendring.copy(
+                periodeListe = listOf(
+                    VedtakPeriodeDto(
+                        periode = ÅrMånedsperiode(YearMonth.of(2022, 1), YearMonth.of(2023, 1)),
+                        beløp = BigDecimal(1000),
+                        valutakode = "NOK",
+                        resultatkode = Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG.kode,
+                        delytelseId = "10000",
+                        grunnlagReferanseListe = emptyList(),
+                    ),
+                    VedtakPeriodeDto(
+                        periode = ÅrMånedsperiode(YearMonth.of(2023, 1), null),
+                        beløp = BigDecimal(1200),
+                        valutakode = "NOK",
+                        resultatkode = Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG.kode,
+                        delytelseId = "10001",
+                        grunnlagReferanseListe = emptyList(),
+                    ),
+                ),
+            ),
+        )
+
+        // hvis
+        val resultat = vedtaksfiltrering.finneAlleManuelleVedtak(listOf(flerperiodeVedtak))
+
+        // så
+        resultat shouldHaveSize 1
+        resultat.first().vedtaksid shouldBe flerperiodeVedtak.vedtaksid
+    }
+
+    @Test
+    fun `skal ikke la resultat fra annet vedtak for ett barn fjerne manuelle vedtak for et annet barn`() {
+        // gitt
+        val vedtakBarn1Rav = oppretteVedtakssett(
+            setOf(OppretteVedtakRequest(Y2K22, Y2K23, B1300, Beslutningsårsak.RESULTAT_FRA_ANNET_VEDTAK)),
+        ).first().copy(vedtaksid = 100)
+        val vedtakBarn2 = oppretteVedtakssett(
+            setOf(OppretteVedtakRequest(Y2K20, null, B1000, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG)),
+        ).first().let {
+            it.copy(
+                vedtaksid = 200,
+                stønadsendring = it.stønadsendring.copy(kravhaver = ba2.personident),
+            )
+        }
+
+        // hvis
+        val resultat = vedtaksfiltrering.finneAlleManuelleVedtak(listOf(vedtakBarn1Rav, vedtakBarn2))
+
+        // så
+        resultat shouldHaveSize 1
+        resultat.first().vedtaksid shouldBe 200
+        resultat.first().stønadsendring.kravhaver shouldBe ba2.personident
     }
 }
