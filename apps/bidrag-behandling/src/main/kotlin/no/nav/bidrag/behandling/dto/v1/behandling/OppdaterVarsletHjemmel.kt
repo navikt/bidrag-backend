@@ -6,8 +6,8 @@ import io.swagger.v3.oas.annotations.media.Schema
 import no.nav.bidrag.behandling.database.datamodell.json.VarsletHjemmel
 
 data class OppdaterVarsletHjemmelRequestDto(
-    @get:Schema(description = "Id til søknadsbarnet hjemlene gjelder for")
-    val idRolle: Long,
+    @get:Schema(description = "Id til søknadsbarnet hjemlene gjelder for. Uten id gjelder hjemlene alle søknadsbarna.")
+    val idRolle: Long? = null,
     @get:Schema(description = "Alle hjemler partene er varslet om for barnet. Erstatter det som er lagret fra før. Tom liste fjerner alle.")
     val varsletHjemmel: List<VarsletHjemmel> = emptyList(),
 )

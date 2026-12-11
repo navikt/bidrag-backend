@@ -188,7 +188,7 @@ class VirkningstidspunktService(
         .orElseThrow { behandlingNotFoundException(behandlingsid) }
         .let { behandling ->
             val søknadsbarn = request.validerOgFinnSøknadsbarn(behandling)
-            søknadsbarn.varsletHjemmelListe = request.varsletHjemmel
+            søknadsbarn.forEach { it.varsletHjemmelListe = request.varsletHjemmel }
             behandling
         }
 
@@ -800,9 +800,17 @@ class VirkningstidspunktService(
 
 // Forskotteringsloven § 3 følger av søknadstypen og skal ikke varsles som egen hjemmel. De andre hjemlene bygger på at bidraget er tatt opp
 // etter § 3.
-private fun OppdaterVarsletHjemmelRequestDto.validerOgFinnSøknadsbarn(behandling: Behandling): Rolle {
-    val søknadsbarn = behandling.søknadsbarn.find { it.id == idRolle }
-        ?: ugyldigForespørsel("Fant ikke søknadsbarn med id $idRolle i behandling ${behandling.id}")
+// Uten rolle-id gjelder hjemlene alle søknadsbarna, slik at de kan vurderes samlet.
+private fun OppdaterVarsletHjemmelRequestDto.validerOgFinnSøknadsbarn(behandling: Behandling): List<Rolle> {
+    val søknadsbarn =
+        if (idRolle == null) {
+            behandling.søknadsbarn.filter { !it.erRevurderingsbarn }
+        } else {
+            listOf(
+                behandling.søknadsbarn.find { it.id == idRolle }
+                    ?: ugyldigForespørsel("Fant ikke søknadsbarn med id $idRolle i behandling ${behandling.id}"),
+            )
+        }
     if (behandling.søknadstype?.erTattOppEtterForskotteringsloven() != true) {
         ugyldigForespørsel("Varslet hjemmel kan bare settes når bidraget er tatt opp etter forskotteringsloven § 3")
     }

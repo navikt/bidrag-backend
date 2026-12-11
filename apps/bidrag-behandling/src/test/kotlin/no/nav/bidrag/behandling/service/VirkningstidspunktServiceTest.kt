@@ -697,6 +697,21 @@ class VirkningstidspunktServiceTest : CommonMockServiceTest() {
         }
 
         @Test
+        fun `skal lagre varslet hjemmel for alle søknadsbarn når barn ikke er angitt`() {
+            val (behandling, barn1, barn2) = opprettBehandlingMedBarnIToSaker()
+            behandling.søknadstype = Behandlingstype.BEGRENSET_REVURDERING
+            val varsletBarnetillegg = VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD, YearMonth.parse("2025-02"))
+
+            virkningstidspunktService.oppdaterVarsletHjemmel(
+                behandling.id!!,
+                OppdaterVarsletHjemmelRequestDto(varsletHjemmel = listOf(varsletBarnetillegg)),
+            )
+
+            barn1.varsletHjemmelListe shouldBe listOf(varsletBarnetillegg)
+            barn2.varsletHjemmelListe shouldBe listOf(varsletBarnetillegg)
+        }
+
+        @Test
         fun `skal fjerne varslet hjemmel når listen er tom`() {
             val (behandling, barn1, _) = opprettBehandlingMedBarnIToSaker()
             behandling.søknadstype = Behandlingstype.BEGRENSET_REVURDERING
