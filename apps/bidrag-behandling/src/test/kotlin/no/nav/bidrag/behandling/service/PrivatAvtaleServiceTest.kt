@@ -80,6 +80,23 @@ class PrivatAvtaleServiceTest {
     }
 
     @Test
+    fun `skal opprette privat avtale for utland`() {
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(typeBehandling = TypeBehandling.BIDRAG, generateId = true)
+        every { behandlingService.hentBehandlingById(any()) } returns behandling
+
+        privatAvtaleService.opprettPrivatAvtale(
+            behandling.id!!,
+            BarnDto(
+                navn = "Barn i utlandet",
+                fødselsdato = LocalDate.of(2015, 1, 1),
+                gjelderUtland = true,
+            ),
+        )
+
+        behandling.privatAvtale.single().utenlandsk shouldBe true
+    }
+
+    @Test
     fun `skal oppdatere privat avtale - legge til ny periode`() {
         val behandling = opprettGyldigBehandlingForBeregningOgVedtak(typeBehandling = TypeBehandling.BIDRAG, generateId = true)
         every { behandlingService.hentBehandlingById(any()) } returns behandling

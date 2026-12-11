@@ -45,7 +45,11 @@ data class EndringSjekkGrensePeriodeBeregningGrunnlag(
 
 data class BeregnetBidragBeregningGrunnlag(val referanse: String, val beløp: BigDecimal?)
 
-data class LøpendeBidragBeregningGrunnlag(val referanse: String, val beløp: BigDecimal?)
+data class LøpendeBidragBeregningGrunnlag(
+    val referanse: String,
+    val beløp: BigDecimal?,
+    val valutakode: String? = null,
+)
 
 data class PrivatAvtaleBeregningGrunnlag(val referanse: String, val beløp: BigDecimal?)
 

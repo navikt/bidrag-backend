@@ -1,27 +1,23 @@
-package no.nav.bidrag.grunnlag.bo
+package no.nav.bidrag.transport.grunnlag
 
 import io.swagger.v3.oas.annotations.media.Schema
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
-import no.nav.bidrag.grunnlag.persistence.entity.Valutakursgrunnlag
-import no.nav.bidrag.grunnlag.persistence.entity.ValutakursgrunnlagKilde
-import no.nav.bidrag.grunnlag.persistence.entity.ValutakursgrunnlagStatus
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
-import kotlin.reflect.full.memberProperties
 
-data class ValutakursgrunnlagBo(
+data class ValutakursgrunnlagDto(
     @Schema(description = "Valutakursgrunnlag-id")
     val valutakursgrunnlagId: Int = 0,
 
-    @Schema(description = "Angir om nåværende tidspunkt er på eller etter brukFra og før brukTil. Beregnes ved lesing, uavhengig av kursstatus.")
+    @Schema(description = "Angir om nåværende tidspunkt er på eller etter brukFra og før brukTil, hvis satt. Beregnes ved lesing, uavhengig av kursstatus.")
     val aktiv: Boolean = true,
 
     @Schema(description = "Tidspunkt valutakursgrunnlaget tas i bruk")
     val brukFra: LocalDateTime = LocalDateTime.now(),
 
-    @Schema(description = "Tidspunkt valutakursgrunnlaget ikke lenger er aktivt, nøyaktig seks måneder etter brukFra. Sluttidspunktet er ekskludert.")
-    val brukTil: LocalDateTime = brukFra.plusMonths(6),
+    @Schema(description = "Eksklusivt sluttidspunkt, lik brukFra for neste grunnlag i samme valuta. Null for nyeste grunnlag.")
+    val brukTil: LocalDateTime? = null,
 
     @Schema(description = "Hentet tidspunkt")
     val hentetTidspunkt: LocalDateTime = LocalDateTime.now(),
@@ -53,13 +49,15 @@ data class ValutakursgrunnlagBo(
     @Schema(description = "Første dag i måneden kursen er hentet fra, eller null hvis ingen kurs ble funnet")
     val observasjonsdato: LocalDate? = null,
 )
+enum class ValutakursgrunnlagStatus {
+    FEILET,
+    HENTET,
+    OVERSTYRT,
+}
 
-fun ValutakursgrunnlagBo.toValutakursgrunnlagEntity() = with(::Valutakursgrunnlag) {
-    val propertiesByName = ValutakursgrunnlagBo::class.memberProperties.associateBy { it.name }
-    callBy(
-        parameters.mapNotNull { parameter ->
-            val name = parameter.name ?: return@mapNotNull null
-            propertiesByName[name]?.let { parameter to it.get(this@toValutakursgrunnlagEntity) }
-        }.toMap(),
-    ).also { it.status = status }
+enum class ValutakursgrunnlagKilde {
+    ECB,
+    NORGES_BANK,
+    FRANKFURTER,
+    MANUELL,
 }

@@ -2,11 +2,8 @@ package no.nav.bidrag.grunnlag.service
 
 import jakarta.persistence.EntityManager
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
-import no.nav.bidrag.grunnlag.bo.ValutakursgrunnlagBo
-import no.nav.bidrag.grunnlag.bo.toValutakursgrunnlagEntity
 import no.nav.bidrag.grunnlag.persistence.entity.Valutakursgrunnlag
-import no.nav.bidrag.grunnlag.persistence.entity.ValutakursgrunnlagKilde
-import no.nav.bidrag.grunnlag.persistence.entity.ValutakursgrunnlagStatus
+import no.nav.bidrag.grunnlag.persistence.entity.toValutakursgrunnlagEntity
 import no.nav.bidrag.grunnlag.persistence.repository.AinntektRepository
 import no.nav.bidrag.grunnlag.persistence.repository.AinntektspostRepository
 import no.nav.bidrag.grunnlag.persistence.repository.BarnetilleggRepository
@@ -19,6 +16,9 @@ import no.nav.bidrag.grunnlag.persistence.repository.SkattegrunnlagRepository
 import no.nav.bidrag.grunnlag.persistence.repository.SkattegrunnlagspostRepository
 import no.nav.bidrag.grunnlag.persistence.repository.UtvidetBarnetrygdOgSmaabarnstilleggRepository
 import no.nav.bidrag.grunnlag.persistence.repository.ValutakursgrunnlagRepository
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagKilde
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagStatus
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
@@ -50,7 +50,7 @@ class ValutakursgrunnlagPersistenceTest {
         Mockito.mock(EntityManager::class.java),
     )
     private val brukFra = LocalDateTime.of(2026, 7, 1, 0, 0)
-    private val grunnlag = ValutakursgrunnlagBo(
+    private val grunnlag = ValutakursgrunnlagDto(
         brukFra = brukFra,
         brukTil = brukFra.plusMonths(6),
         kurs = BigDecimal("10.5"),

@@ -560,7 +560,10 @@ class VedtakGrunnlagMapper(
                     .beregnIndeksreguleringPrivatAvtale(grunnlag)
             (beregningResutlat + grunnlag.grunnlagListe).toSet().toList()
         } else {
-            behandling.grunnlagslisteFraVedtak!!
+            val personGrunnlag = behandling.grunnlagslisteFraVedtak!!.hentPerson(gjelderBarn.ident, gjelderBarn.stønadstype)
+            behandling.grunnlagslisteFraVedtak!!.filter {
+                it.erPerson() || it.gjelderBarnReferanse == personGrunnlag!!.referanse
+            }
         }
     }
 

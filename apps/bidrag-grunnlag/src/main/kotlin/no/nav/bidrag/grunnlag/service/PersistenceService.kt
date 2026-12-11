@@ -18,7 +18,6 @@ import no.nav.bidrag.grunnlag.bo.SivilstandBo
 import no.nav.bidrag.grunnlag.bo.SkattegrunnlagBo
 import no.nav.bidrag.grunnlag.bo.SkattegrunnlagspostBo
 import no.nav.bidrag.grunnlag.bo.UtvidetBarnetrygdOgSmaabarnstilleggBo
-import no.nav.bidrag.grunnlag.bo.ValutakursgrunnlagBo
 import no.nav.bidrag.grunnlag.bo.toAinntektEntity
 import no.nav.bidrag.grunnlag.bo.toAinntektspostEntity
 import no.nav.bidrag.grunnlag.bo.toBarnetilleggEntity
@@ -29,7 +28,6 @@ import no.nav.bidrag.grunnlag.bo.toSivilstandEntity
 import no.nav.bidrag.grunnlag.bo.toSkattegrunnlagEntity
 import no.nav.bidrag.grunnlag.bo.toSkattegrunnlagspostEntity
 import no.nav.bidrag.grunnlag.bo.toUtvidetBarnetrygdOgSmaabarnstilleggEntity
-import no.nav.bidrag.grunnlag.bo.toValutakursgrunnlagEntity
 import no.nav.bidrag.grunnlag.comparator.AinntektPeriodComparator
 import no.nav.bidrag.grunnlag.comparator.Period
 import no.nav.bidrag.grunnlag.comparator.PeriodComparable
@@ -47,13 +45,12 @@ import no.nav.bidrag.grunnlag.persistence.entity.Skattegrunnlag
 import no.nav.bidrag.grunnlag.persistence.entity.Skattegrunnlagspost
 import no.nav.bidrag.grunnlag.persistence.entity.UtvidetBarnetrygdOgSmaabarnstillegg
 import no.nav.bidrag.grunnlag.persistence.entity.Valutakursgrunnlag
-import no.nav.bidrag.grunnlag.persistence.entity.ValutakursgrunnlagKilde
-import no.nav.bidrag.grunnlag.persistence.entity.ValutakursgrunnlagStatus
 import no.nav.bidrag.grunnlag.persistence.entity.toAinntektBo
 import no.nav.bidrag.grunnlag.persistence.entity.toAinntektspostBo
 import no.nav.bidrag.grunnlag.persistence.entity.toGrunnlagspakkeEntity
 import no.nav.bidrag.grunnlag.persistence.entity.toSkattegrunnlagBo
 import no.nav.bidrag.grunnlag.persistence.entity.toSkattegrunnlagspostBo
+import no.nav.bidrag.grunnlag.persistence.entity.toValutakursgrunnlagEntity
 import no.nav.bidrag.grunnlag.persistence.repository.AinntektRepository
 import no.nav.bidrag.grunnlag.persistence.repository.AinntektspostRepository
 import no.nav.bidrag.grunnlag.persistence.repository.BarnetilleggRepository
@@ -78,6 +75,9 @@ import no.nav.bidrag.transport.behandling.grunnlag.response.SivilstandDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.SkattegrunnlagDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.SkattegrunnlagspostDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.UtvidetBarnetrygdOgSmaabarnstilleggDto
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagKilde
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagStatus
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.http.HttpStatus
@@ -165,26 +165,51 @@ class PersistenceService(
     }
 
     @Transactional
-    fun opprettValutakursgrunnlag(valutakursgrunnlagBo: ValutakursgrunnlagBo): Valutakursgrunnlag {
-        val eksisterende = valutakursgrunnlagRepository.findByBasisvalutaAndBrukFra(valutakursgrunnlagBo.basisvaluta, valutakursgrunnlagBo.brukFra)
+    fun opprettValutakursgrunnlag(valutakursgrunnlagBo: ValutakursgrunnlagDto): Valutakursgrunnlag {
+        val eksisterende = låsOgHentEksisterendeValutakurs(valutakursgrunnlagBo.basisvaluta, valutakursgrunnlagBo.brukFra)
         if (eksisterende?.status == ValutakursgrunnlagStatus.OVERSTYRT) return eksisterende
-        val eksisterendeKurs = eksisterende?.kurs
-        if (valutakursgrunnlagBo.feiletHenting &&
-            eksisterende?.status == ValutakursgrunnlagStatus.HENTET &&
-            !eksisterende.feiletHenting && eksisterendeKurs != null &&
-            eksisterendeKurs.signum() > 0 && eksisterende.multiplikator == 0
-        ) {
+        if (valutakursgrunnlagBo.feiletHenting && eksisterende?.harGyldigHentetKurs() == true) {
             LOGGER.warn {
                 "Gjeninnhenting feilet for ${eksisterende.basisvaluta} fra ${eksisterende.brukFra}. Beholder eksisterende kursgrunnlag."
             }
             return eksisterende
         }
-        val nyValutakurs = valutakursgrunnlagBo.toValutakursgrunnlagEntity()
-        val lagret = valutakursgrunnlagRepository.saveAndFlush(
-            if (eksisterende == null) nyValutakurs else nyValutakurs.copy(valutakursgrunnlagId = eksisterende.valutakursgrunnlagId),
+
+        val neste = valutakursgrunnlagRepository.findFirstByBasisvalutaAndBrukFraAfterOrderByBrukFraAsc(
+            valutakursgrunnlagBo.basisvaluta,
+            valutakursgrunnlagBo.brukFra,
         )
-        entityManager.refresh(lagret)
-        return lagret
+        val nyValutakurs = valutakursgrunnlagBo.toValutakursgrunnlagEntity().apply {
+            brukTil = neste?.brukFra
+            validerPeriode()
+        }
+        oppdaterForrigeValutakursBrukTil(valutakursgrunnlagBo.basisvaluta, nyValutakurs.brukFra)
+
+        val entitet = eksisterende?.let { nyValutakurs.copy(valutakursgrunnlagId = it.valutakursgrunnlagId) } ?: nyValutakurs
+        return valutakursgrunnlagRepository.saveAndFlush(entitet).also(entityManager::refresh)
+    }
+
+    private fun låsOgHentEksisterendeValutakurs(basisvaluta: Valutakode, brukFra: LocalDateTime): Valutakursgrunnlag? {
+        valutakursgrunnlagRepository.findFirstByBasisvalutaOrderByBrukFraDesc(basisvaluta)?.let(entityManager::refresh)
+        return valutakursgrunnlagRepository.findByBasisvalutaAndBrukFra(basisvaluta, brukFra)?.also(entityManager::refresh)
+    }
+
+    private fun oppdaterForrigeValutakursBrukTil(basisvaluta: Valutakode, nyBrukFra: LocalDateTime) {
+        val forrige = valutakursgrunnlagRepository.findFirstByBasisvalutaAndBrukFraBeforeOrderByBrukFraDesc(basisvaluta, nyBrukFra) ?: return
+        entityManager.refresh(forrige)
+        if (forrige.brukTil != nyBrukFra) {
+            forrige.brukTil = nyBrukFra
+            valutakursgrunnlagRepository.flush()
+        }
+    }
+
+    private fun Valutakursgrunnlag.harGyldigHentetKurs(): Boolean {
+        val gjeldendeKurs = kurs
+        return status == ValutakursgrunnlagStatus.HENTET &&
+            !feiletHenting &&
+            gjeldendeKurs != null &&
+            gjeldendeKurs.signum() > 0 &&
+            multiplikator == 0
     }
 
     @Transactional
