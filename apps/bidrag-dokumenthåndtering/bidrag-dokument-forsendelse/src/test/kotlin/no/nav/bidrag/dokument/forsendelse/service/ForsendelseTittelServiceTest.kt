@@ -3,9 +3,11 @@ package no.nav.bidrag.dokument.forsendelse.service
 import com.ninjasquad.springmockk.MockkBean
 import io.kotest.matchers.shouldBe
 import io.mockk.every
+import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.verify
 import no.nav.bidrag.commons.unleash.UnleashFeaturesProvider
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.dokument.forsendelse.config.UnleashFeatures
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragBBMConsumer
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragBehandlingConsumer
@@ -15,6 +17,7 @@ import no.nav.bidrag.dokument.forsendelse.consumer.BidragVedtakConsumer
 import no.nav.bidrag.dokument.forsendelse.persistence.database.datamodell.BehandlingInfo
 import no.nav.bidrag.dokument.forsendelse.persistence.database.repository.ForsendelseRepository
 import no.nav.bidrag.dokument.forsendelse.service.dao.ForsendelseTjeneste
+import no.nav.bidrag.dokument.forsendelse.utils.GJELDER_IDENT
 import no.nav.bidrag.dokument.forsendelse.utils.GJELDER_IDENT_BA
 import no.nav.bidrag.dokument.forsendelse.utils.GJELDER_IDENT_BM
 import no.nav.bidrag.dokument.forsendelse.utils.GJELDER_IDENT_BP
@@ -41,6 +44,8 @@ import no.nav.bidrag.transport.dokument.forsendelse.MottakerIdentTypeTo
 import no.nav.bidrag.transport.dokument.forsendelse.MottakerTo
 import no.nav.bidrag.transport.dokument.forsendelse.OpprettDokumentForespørsel
 import no.nav.bidrag.transport.dokument.forsendelse.OpprettForsendelseForespørsel
+import no.nav.bidrag.transport.person.Identgruppe
+import no.nav.bidrag.transport.person.PersonidentDto
 import no.nav.bidrag.transport.sak.ReellMottakerDto
 import no.nav.bidrag.transport.sak.RolleDto
 import no.nav.bidrag.transport.samhandler.SamhandlerDto
@@ -74,6 +79,7 @@ class ForsendelseTittelServiceTest {
 
     @MockkBean
     lateinit var bbmConsumer: BidragBBMConsumer
+    private val identConsumer = mockk<IdentConsumer>(relaxed = true)
     lateinit var forsendelseTittelService: ForsendelseTittelService
 
     @BeforeEach
@@ -89,6 +95,7 @@ class ForsendelseTittelServiceTest {
                 samhandlerConsumer,
                 forsendelseRepository,
                 bbmConsumer,
+                identConsumer,
             )
         every { dokumentBestillingConsumer.dokumentmalDetaljer() } returns StubUtils.getDokumentMalDetaljerResponse()
 
@@ -240,6 +247,58 @@ class ForsendelseTittelServiceTest {
             forsendelseTittelService.opprettDokumentTittel(forespørsel, dokument)
 
         tittel shouldBe "Vedtak automatisk justering av barnebidrag til bidragsmottaker"
+    }
+
+    @Test
+    fun `Skal finne rollen til mottaker når mottaker har en tidligere ident enn den i saken`() {
+        val tidligereIdentBm = "55507608360"
+        every { identConsumer.hentPersonidenter(tidligereIdentBm) } returns
+            listOf(
+                PersonidentDto(GJELDER_IDENT_BM, false, Identgruppe.FOLKEREGISTERIDENT),
+                PersonidentDto(tidligereIdentBm, true, Identgruppe.FOLKEREGISTERIDENT),
+            )
+        val dokument = OpprettDokumentForespørsel(dokumentmalId = "BI01B05")
+        val forespørsel =
+            OpprettForsendelseForespørsel(
+                enhet = "",
+                saksnummer = "",
+                gjelderIdent = tidligereIdentBm,
+                mottaker = MottakerTo(identType = MottakerIdentTypeTo.FNR, ident = tidligereIdentBm),
+            )
+
+        forsendelseTittelService.opprettDokumentTittel(forespørsel, dokument) shouldBe "Vedtak automatisk justering av barnebidrag til bidragsmottaker"
+    }
+
+    @Test
+    fun `Skal finne verge når vergen er lagret på en tidligere ident enn mottakeren`() {
+        val tidligereIdentVerge = "41017512345"
+        val vergeIdent = GJELDER_IDENT
+        every { identConsumer.hentPersonidenter(vergeIdent) } returns
+            listOf(
+                PersonidentDto(vergeIdent, false, Identgruppe.FOLKEREGISTERIDENT),
+                PersonidentDto(tidligereIdentVerge, true, Identgruppe.FOLKEREGISTERIDENT),
+            )
+        every { sakService.hentSak(any()) } returns
+            opprettSak().copy(
+                roller =
+                listOf(
+                    RolleDto(
+                        Personident(GJELDER_IDENT_BA),
+                        Rolletype.BARN,
+                        reellMottaker = ReellMottakerDto(ReellMottaker(tidligereIdentVerge), verge = true),
+                    ),
+                ),
+            )
+        val dokument = OpprettDokumentForespørsel(dokumentmalId = "BI01B05")
+        val forespørsel =
+            OpprettForsendelseForespørsel(
+                enhet = "",
+                saksnummer = "",
+                gjelderIdent = GJELDER_IDENT_BA,
+                mottaker = MottakerTo(identType = MottakerIdentTypeTo.FNR, ident = vergeIdent),
+            )
+
+        forsendelseTittelService.opprettDokumentTittel(forespørsel, dokument) shouldBe "Vedtak automatisk justering av barnebidrag til verge"
     }
 
     @Test

@@ -2,7 +2,9 @@ package no.nav.bidrag.arbeidsflyt
 
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
+import no.nav.bidrag.commons.cache.IDENT_CACHER
 import no.nav.bidrag.commons.cache.InvaliderCacheFørStartenAvArbeidsdag
+import no.nav.bidrag.commons.cache.identCache
 import org.springframework.cache.CacheManager
 import org.springframework.cache.annotation.EnableCaching
 import org.springframework.cache.caffeine.CaffeineCacheManager
@@ -45,6 +47,7 @@ class CacheConfig {
             )
 
         return CaffeineCacheManager().also { cacheManager ->
+            IDENT_CACHER.forEach { cacheManager.registerCustomCache(it, identCache()) }
             cacheDefinitions.forEach { cacheDefinition ->
                 cacheManager.registerCustomCache(cacheDefinition.name, cacheDefinition.cache)
             }

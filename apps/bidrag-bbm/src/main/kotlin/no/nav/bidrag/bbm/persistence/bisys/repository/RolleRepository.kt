@@ -6,9 +6,9 @@ import org.springframework.data.repository.CrudRepository
 
 interface RolleRepository : CrudRepository<Rolle, String> {
     @Query(
-        "select distinct r.saksnummer from Rolle r where r.fnr = :personident and r.rolletype = 'BP'  ",
+        "select distinct r.saksnummer from Rolle r where r.fnr in :personidenter and r.rolletype = 'BP'  ",
     )
-    fun finnBPsSaker(personident: String): List<String>
+    fun finnBPsSaker(personidenter: Collection<String>): List<String>
 
     @Query(
         "select r from Rolle r where r.saksnummer = :saksnummer and r.rolletype in ('BP', 'BM', 'RM')  ",
@@ -16,11 +16,11 @@ interface RolleRepository : CrudRepository<Rolle, String> {
     fun finnBmBpRmISak(saksnummer: String): List<Rolle>
 
     @Query(
-        "select r from Rolle r where r.saksnummer = :saksnummer and r.fnr = :personident and r.rolletype in ('BA', 'RM')  ",
+        "select r from Rolle r where r.saksnummer = :saksnummer and r.fnr in :personidenter and r.rolletype in ('BA', 'RM')  ",
     )
     fun finnBaRmISak(
         saksnummer: String,
-        personident: String,
+        personidenter: Collection<String>,
     ): List<Rolle>
 
     @Query(

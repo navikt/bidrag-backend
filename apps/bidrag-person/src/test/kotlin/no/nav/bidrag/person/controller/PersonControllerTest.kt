@@ -13,11 +13,13 @@ import no.nav.bidrag.domene.enums.person.Familierelasjon
 import no.nav.bidrag.domene.enums.person.SivilstandskodePDL
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.person.consumer.KrrConsumer
+import no.nav.bidrag.person.consumer.PDL_MAKS_IDENTER_PER_BULKKALL
 import no.nav.bidrag.person.query.HentSivilstand
 import no.nav.bidrag.transport.person.ForelderBarnRelasjonDto
 import no.nav.bidrag.transport.person.Fødselsdatoer
 import no.nav.bidrag.transport.person.GeografiskTilknytningDto
 import no.nav.bidrag.transport.person.Graderingsinfo
+import no.nav.bidrag.transport.person.HentePersonidenterBulkRequest
 import no.nav.bidrag.transport.person.HentePersonidenterRequest
 import no.nav.bidrag.transport.person.HusstandsmedlemmerDto
 import no.nav.bidrag.transport.person.Identgruppe
@@ -36,8 +38,10 @@ import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.resttestclient.getForEntity
 import org.springframework.boot.resttestclient.postForEntity
 import org.springframework.cache.CacheManager
+import org.springframework.core.ParameterizedTypeReference
 import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.validation.annotation.Validated
@@ -493,6 +497,41 @@ internal class PersonControllerTest : AbstractControllerTest() {
             landkode?.land?.verdi shouldBe "UJ"
             landkode?.land3?.verdi shouldBe "XXA"
             responseEntity.statusCode shouldBe HttpStatus.OK
+        }
+    }
+
+    @Nested
+    internal inner class HentePersonidenterBulk {
+        private fun hentBulk(identer: Set<String>) = httpHeaderTestRestTemplate.exchange(
+            "${baseURL()}/personidenter/bulk",
+            HttpMethod.POST,
+            HttpEntity(HentePersonidenterBulkRequest(identer), HttpHeaders().apply { contentType = MediaType.APPLICATION_JSON }),
+            object : ParameterizedTypeReference<Map<String, List<PersonidentDto>>>() {},
+        )
+
+        @Test
+        fun `skal hente identene til flere personer og utelate identer som PDL ikke kjenner`() {
+            stubPDLEndpoint("pdl/pdl_hent_identer_bulk_respons.json")
+
+            val respons = hentBulk(setOf(PERSON_FNR_2, PERSON_NPID, PERSON_FNR_3))
+
+            respons.statusCode shouldBe HttpStatus.OK
+            val identer = respons.body!!
+            identer.keys shouldBe setOf(PERSON_FNR_2, PERSON_NPID)
+            identer.getValue(PERSON_FNR_2).map { it.ident }.toSet() shouldBe setOf(PERSON_FNR_2, PERSON_FNR)
+            identer.getValue(PERSON_FNR_2).single { !it.historisk }.ident shouldBe PERSON_FNR
+            identer.getValue(PERSON_NPID).single().gruppe shouldBe Identgruppe.NPID
+        }
+
+        @Test
+        fun `skal dele forespørselen i flere kall til PDL når den har flere identer enn grensen`() {
+            stubPDLEndpoint("pdl/pdl_hent_identer_bulk_respons.json")
+            val identer = (1..PDL_MAKS_IDENTER_PER_BULKKALL + 1).map { it.toString().padStart(11, '0') }.toSet()
+
+            val respons = hentBulk(identer)
+
+            respons.statusCode shouldBe HttpStatus.OK
+            WireMock.verify(2, WireMock.postRequestedFor(WireMock.urlMatching("/pdl/graphql")))
         }
     }
 

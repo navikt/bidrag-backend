@@ -1,5 +1,6 @@
 package no.nav.bidrag.behandling.service.forholdsmessigfordeling
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
@@ -18,6 +19,8 @@ import no.nav.bidrag.behandling.database.datamodell.Behandling
 import no.nav.bidrag.behandling.database.datamodell.PrivatAvtale
 import no.nav.bidrag.behandling.database.datamodell.Rolle
 import no.nav.bidrag.behandling.database.repository.BehandlingRepository
+import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.KanoniskPersonidentitetException
 import no.nav.bidrag.domene.enums.behandling.Behandlingstatus
 import no.nav.bidrag.domene.enums.behandling.Behandlingstema
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
@@ -32,10 +35,13 @@ import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.organisasjon.Enhetsnummer
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.generer.testdata.person.genererFødselsnummer
 import no.nav.bidrag.transport.behandling.beregning.felles.HentBPsÅpneSøknaderResponse
 import no.nav.bidrag.transport.behandling.beregning.felles.HentSøknad
 import no.nav.bidrag.transport.behandling.beregning.felles.PartISøknad
 import no.nav.bidrag.transport.behandling.hendelse.BehandlingStatusType
+import no.nav.bidrag.transport.person.Identgruppe
+import no.nav.bidrag.transport.person.PersonidentDto
 import no.nav.bidrag.transport.sak.BidragssakDto
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -57,6 +63,9 @@ class ForholdsmessigFordelingKravhaverServiceTest {
     @MockK
     lateinit var bbmConsumer: BidragBBMConsumer
 
+    @MockK(relaxed = true)
+    lateinit var identConsumer: IdentConsumer
+
     private lateinit var service: ForholdsmessigFordelingKravhaverService
 
     @BeforeEach
@@ -69,6 +78,7 @@ class ForholdsmessigFordelingKravhaverServiceTest {
                     behandlingRepository = behandlingRepository,
                     beløpshistorikkConsumer = beløpshistorikkConsumer,
                     bbmConsumer = bbmConsumer,
+                    identConsumer = identConsumer,
                 ),
             )
     }
@@ -120,6 +130,21 @@ class ForholdsmessigFordelingKravhaverServiceTest {
         hentÅpenSøknad(Stønadstype.BIDRAG18AAR, "barn2") shouldBe null
         hentÅpenSøknad(Stønadstype.BIDRAG18AAR, null) shouldBe null
         hentÅpenSøknad(Stønadstype.BIDRAG18AAR, "barn1")?.søknadsid shouldBe 1
+    }
+
+    @Test
+    fun `hentÅpenSøknadFFForBP skal gjenbruke 18 års søknad som er lagret på en tidligere ident til barnet`() {
+        val tidligereIdent = "41017512345"
+        val gjeldendeIdent = "01017512345"
+        every { identConsumer.hentPersonidenter(gjeldendeIdent) } returns
+            listOf(
+                PersonidentDto(gjeldendeIdent, false, Identgruppe.FOLKEREGISTERIDENT),
+                PersonidentDto(tidligereIdent, true, Identgruppe.FOLKEREGISTERIDENT),
+            )
+        every { bbmConsumer.hentÅpneSøknaderForBp(any()) } returns
+            HentBPsÅpneSøknaderResponse(listOf(åpenFFSøknad(1, listOf(tidligereIdent), Behandlingstema.BIDRAG_18_ÅR)))
+
+        hentÅpenSøknad(Stønadstype.BIDRAG18AAR, gjeldendeIdent)?.søknadsid shouldBe 1
     }
 
     @Test
@@ -465,6 +490,134 @@ class ForholdsmessigFordelingKravhaverServiceTest {
             ukjentPart = false,
             roller = emptyList(),
         )
+    }
+
+    @Nested
+    inner class `Barn med ny ident` {
+        private val tidligereIdent = genererFødselsnummer()
+        private val gjeldendeIdent = genererFødselsnummer()
+
+        @BeforeEach
+        fun setUpIdenter() {
+            mockkStatic(MODEL_KT)
+            every { finnBeregningsperiodeForKravhavere(any(), any()) } returns ÅrMånedsperiode(LØPER_FRA, null)
+            every { behandlingRepository.finnÅpneBidragsbehandlingerForBp(any(), any()) } returns emptyList()
+            every { sakConsumer.hentSak(SAKSNUMMER) } returns
+                BidragssakDto(
+                    eierfogd = Enhetsnummer(ENHET),
+                    saksnummer = Saksnummer(SAKSNUMMER),
+                    saksstatus = Bidragssakstatus.IN,
+                    kategori = Sakskategori.NASJONAL,
+                    opprettetDato = ELDSTE_SØKT_FOM.atDay(1),
+                    levdeAdskilt = false,
+                    ukjentPart = false,
+                    roller = emptyList(),
+                )
+            val identer =
+                listOf(
+                    PersonidentDto(gjeldendeIdent, false, Identgruppe.FOLKEREGISTERIDENT),
+                    PersonidentDto(tidligereIdent, true, Identgruppe.FOLKEREGISTERIDENT),
+                )
+            every { identConsumer.hentPersonidenterBulk(any()) } answers {
+                firstArg<Set<String>>().filter { it == tidligereIdent || it == gjeldendeIdent }.associateWith { identer }
+            }
+        }
+
+        @AfterEach
+        fun tearDown() {
+            unmockkStatic(MODEL_KT)
+        }
+
+        @Test
+        fun `skal gi ett barn når åpen søknad har tidligere ident og løpende bidrag har gjeldende ident`() {
+            val behandling =
+                mockk<Behandling>(relaxed = true) {
+                    every { id } returns BEHANDLING_ID
+                    every { bidragspliktig } returns mockk<Rolle> { every { ident } returns BIDRAGSPLIKTIG }
+                    every { eldsteSøktFomDato } returns ELDSTE_SØKT_FOM.atDay(1)
+                    every { omgjøringsdetaljer } returns null
+                    every { erKlageEllerOmgjøring } returns false
+                    every { privatAvtale } returns mutableSetOf()
+                }
+            every { behandling.finnOpphørsdato(any(), any()) } returns null
+            every { service.hentÅpneSøknader(any(), any(), any(), any()) } returns
+                listOf(åpenFFSøknad(1, listOf(tidligereIdent), Behandlingstema.BIDRAG).copy(saksnummer = SAKSNUMMER, behandlingstype = Behandlingstype.ENDRING))
+            every { service.hentSisteLøpendeStønader(any(), any()) } returns
+                listOf(
+                    LøpendeBidragSakPeriode(
+                        sak = Saksnummer(SAKSNUMMER),
+                        type = Stønadstype.BIDRAG,
+                        kravhaver = Personident(gjeldendeIdent),
+                        valutakode = Valutakode.NOK.name,
+                        periodeFra = LØPER_FRA,
+                        periodeTil = null,
+                    ),
+                )
+
+            val resultat = service.hentAlleÅpneEllerLøpendeBidraggsakerForBP(behandling)
+
+            resultat.size shouldBe 1
+            resultat.single().åpneSøknader.map { it.søknadsid } shouldBe listOf(1L)
+            resultat.single().løperBidragFra shouldBe LØPER_FRA
+        }
+
+        @Test
+        fun `skal holde bidrag og 18 års bidrag for samme barn med ulike identer fra hverandre`() {
+            val behandling = behandlingForBp()
+            every { service.hentÅpneSøknader(any(), any(), any(), any()) } returns emptyList()
+            every { service.hentSisteLøpendeStønader(any(), any()) } returns emptyList()
+            val ordinær = åpenBehandling(2L, tidligereIdent, Stønadstype.BIDRAG)
+            val atten = åpenBehandling(3L, gjeldendeIdent, Stønadstype.BIDRAG18AAR)
+            every { behandlingRepository.finnÅpneBidragsbehandlingerForBp(any(), any()) } returns listOf(ordinær, atten)
+
+            val resultat = service.hentAlleÅpneEllerLøpendeBidraggsakerForBP(behandling)
+
+            resultat.associate { it.stønadstype to it.åpneBehandlinger.map { b -> b.id }.toSet() } shouldBe
+                mapOf(Stønadstype.BIDRAG to setOf(2L), Stønadstype.BIDRAG18AAR to setOf(3L))
+        }
+
+        @Test
+        fun `skal kaste feilen videre når bidrag-person feiler`() {
+            val behandling = behandlingForBp()
+            every { identConsumer.hentPersonidenterBulk(any()) } throws RuntimeException("bidrag-person feiler")
+            every { service.hentÅpneSøknader(any(), any(), any(), any()) } returns
+                listOf(åpenFFSøknad(1, listOf(tidligereIdent), Behandlingstema.BIDRAG).copy(saksnummer = SAKSNUMMER, behandlingstype = Behandlingstype.ENDRING))
+            every { service.hentSisteLøpendeStønader(any(), any()) } returns emptyList()
+
+            shouldThrow<KanoniskPersonidentitetException> { service.hentAlleÅpneEllerLøpendeBidraggsakerForBP(behandling) }
+        }
+
+        private fun behandlingForBp() = mockk<Behandling>(relaxed = true) {
+            every { id } returns BEHANDLING_ID
+            every { bidragspliktig } returns mockk<Rolle> { every { ident } returns BIDRAGSPLIKTIG }
+            every { eldsteSøktFomDato } returns ELDSTE_SØKT_FOM.atDay(1)
+            every { omgjøringsdetaljer } returns null
+            every { erKlageEllerOmgjøring } returns false
+            every { privatAvtale } returns mutableSetOf()
+        }
+
+        private fun åpenBehandling(
+            behandlingId: Long,
+            barnIdent: String,
+            type: Stønadstype,
+        ): Behandling {
+            val barn =
+                mockk<Rolle>(relaxed = true) {
+                    every { ident } returns barnIdent
+                    every { stønadstype } returns null
+                    every { opphørsdato } returns null
+                }
+            return mockk<Behandling>(relaxed = true) {
+                every { id } returns behandlingId
+                every { søknadstype } returns Behandlingstype.ENDRING
+                every { erKlageEllerOmgjøring } returns false
+                every { stonadstype } returns type
+                every { saksnummer } returns SAKSNUMMER
+                every { søknadsbarn } returns listOf(barn)
+                every { privatAvtale } returns mutableSetOf()
+                every { bidragsmottaker } returns null
+            }
+        }
     }
 
     private fun sakKravhaver(

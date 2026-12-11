@@ -91,6 +91,7 @@ import no.nav.bidrag.behandling.transformers.grunnlag.inntekterOgYtelser
 import no.nav.bidrag.behandling.transformers.grunnlag.summertAinntektstyper
 import no.nav.bidrag.behandling.transformers.grunnlag.summertSkattegrunnlagstyper
 import no.nav.bidrag.behandling.transformers.inntekt.opprettTransformerInntekterRequest
+import no.nav.bidrag.behandling.transformers.kanoniskPersonidentitet
 import no.nav.bidrag.behandling.transformers.konverterTilStønadDto
 import no.nav.bidrag.behandling.transformers.kreverGrunnlag
 import no.nav.bidrag.behandling.transformers.opprettHentGrunnlagDto
@@ -113,6 +114,7 @@ import no.nav.bidrag.beregn.inntekt.InntektApi
 import no.nav.bidrag.beregn.sivilstand.SivilstandApi
 import no.nav.bidrag.beregn.sivilstand.dto.Sivilstand
 import no.nav.bidrag.commons.service.organisasjon.EnhetProvider
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.commons.util.RequestContextAsyncContext
 import no.nav.bidrag.commons.util.SecurityCoroutineContext
 import no.nav.bidrag.commons.util.secureLogger
@@ -192,6 +194,7 @@ class GrunnlagService(
     private val behandlingRepository: BehandlingRepository? = null,
     private val bestillAsyncJobService: BestillAsyncJobService? = null,
     private val feilrettingService: FeilrettingService? = null,
+    private val identConsumer: IdentConsumer? = null,
 ) {
     @Value($$"${egenskaper.grunnlag.min-antall-minutter-siden-forrige-innhenting:60}")
     lateinit var grenseInnhenting: String
@@ -613,7 +616,7 @@ class GrunnlagService(
         val sakerBp =
             sakConsumer!!
                 .hentSakerPerson(bidragspliktigIdent)
-                .filtrerSakerHvorPersonErBP(bidragspliktigIdent)
+                .filtrerSakerHvorPersonErBP(identConsumer.kanoniskPersonidentitet(bidragspliktigIdent))
         val barnBPMedLøpendeBidragOverHelePerioden =
             åpneSakerBp
                 .filter {

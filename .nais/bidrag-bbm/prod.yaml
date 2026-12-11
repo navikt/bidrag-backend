@@ -10,6 +10,8 @@ env:
   BBM_DB_SCHEMA: BI460P
   BISYS_DB_SCHEMA: BI464P
   JAVA_TOOL_OPTIONS: -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/tmp -XX:MaxRAMPercentage=80.0
+  BIDRAG_PERSON_URL: https://bidrag-person.intern.nav.no/bidrag-person
+  BIDRAG_PERSON_SCOPE: prod-fss.bidrag.bidrag-person
 
 azure_access_inbound:
   - application: bidrag-behandling

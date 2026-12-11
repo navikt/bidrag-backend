@@ -4,6 +4,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.bidrag.commons.CorrelationId
 import no.nav.bidrag.commons.web.client.AbstractRestClient
 import no.nav.bidrag.domene.ident.Personident
+import no.nav.bidrag.transport.person.HentePersonidenterBulkRequest
 import no.nav.bidrag.transport.person.HentePersonidenterRequest
 import no.nav.bidrag.transport.person.Identgruppe
 import no.nav.bidrag.transport.person.PersonDto
@@ -24,12 +25,22 @@ class BidragPersonOppslagClient(
     restOperations: RestOperations,
 ) : AbstractRestClient(restOperations, "bidrag-person") {
     private val personidenterUri = URI.create("${personUrl.trimEnd('/')}$PERSON_PATH")
+    private val personidenterBulkUri = URI.create("${personUrl.trimEnd('/')}$PERSON_BULK_PATH")
     private val informasjonUri = URI.create("${personUrl.trimEnd('/')}$INFORMASJON_PATH")
 
     companion object {
         const val PERSON_PATH = "/personidenter"
+        const val PERSON_BULK_PATH = "/personidenter/bulk"
         const val INFORMASJON_PATH = "/informasjon"
     }
+
+    /** Returnerer identene til hver person. Identer som PDL ikke kjenner, er ikke med i svaret. Feil kastes videre. */
+    fun hentPersonidenterBulk(
+        identer: Set<String>,
+        grupper: Set<Identgruppe>,
+        inkludereHistoriske: Boolean,
+    ): Map<String, List<PersonidentDto>> = postForEntity<Map<String, List<PersonidentDto>>>(personidenterBulkUri, HentePersonidenterBulkRequest(identer, grupper, inkludereHistoriske))
+        ?: emptyMap()
 
     fun hentPersonidenter(
         ident: String,

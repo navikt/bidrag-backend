@@ -78,7 +78,9 @@ import no.nav.bidrag.transport.dokument.OpprettJournalpostResponse
 import no.nav.bidrag.transport.dokument.forsendelse.OpprettForsendelseRespons
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import no.nav.bidrag.transport.felles.tilJsonString
+import no.nav.bidrag.transport.person.Identgruppe
 import no.nav.bidrag.transport.person.PersonDto
+import no.nav.bidrag.transport.person.PersonidentDto
 import no.nav.bidrag.transport.sak.BidragssakDto
 import no.nav.bidrag.transport.tilgang.TilgangskontrollResponse
 import org.junit.Assert
@@ -202,6 +204,9 @@ fun stubIdentConsumer(identConsumer: IdentConsumer? = null): IdentConsumer {
     every { personConsumerMock.hentAlleIdenter(any<String>()) }.answers {
         val personId = firstArg<String>()
         listOf(personId)
+    }
+    every { personConsumerMock.hentPersonidenter(any<String>()) }.answers {
+        listOf(PersonidentDto(firstArg<String>(), false, Identgruppe.FOLKEREGISTERIDENT))
     }
     mockkObject(AppContext)
     every {

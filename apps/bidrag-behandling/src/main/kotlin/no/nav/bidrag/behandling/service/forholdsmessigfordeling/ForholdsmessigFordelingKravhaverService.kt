@@ -16,8 +16,12 @@ import no.nav.bidrag.behandling.transformers.barn
 import no.nav.bidrag.behandling.transformers.behandling.finnes
 import no.nav.bidrag.behandling.transformers.filtrerSakerHvorPersonErBP
 import no.nav.bidrag.behandling.transformers.filtrerUtPrivatAvtalerSomIkkeErInnenforBeregningsperiode
+import no.nav.bidrag.behandling.transformers.identverdier
+import no.nav.bidrag.behandling.transformers.kanoniskPersonidentitet
 import no.nav.bidrag.behandling.transformers.tilDato18årsBidrag
 import no.nav.bidrag.commons.service.forsendelse.bidragsmottaker
+import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.hentGjeldendeIdenter
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.tilStønadstype
@@ -27,6 +31,7 @@ import no.nav.bidrag.domene.enums.sak.Arbeidsfordeling
 import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
+import no.nav.bidrag.domene.ident.Ident
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.belopshistorikk.request.LøpendeBidragPeriodeRequest
@@ -46,6 +51,7 @@ class ForholdsmessigFordelingKravhaverService(
     private val behandlingRepository: BehandlingRepository,
     private val beløpshistorikkConsumer: BidragBeløpshistorikkConsumer,
     private val bbmConsumer: BidragBBMConsumer,
+    private val identConsumer: IdentConsumer? = null,
 ) {
     fun finnEnhetForBarnIBehandling(behandling: Behandling, utløsendeEnhet: String? = behandling.behandlerEnhet): String {
         if (behandling.erIForholdsmessigFordeling) return behandling.behandlerEnhet
@@ -125,7 +131,7 @@ class ForholdsmessigFordelingKravhaverService(
         val løpendeBidraggsakerBP = hentSisteLøpendeStønader(Personident(bidragspliktigFnr), beregningsperiode)
         val åpneBehandlinger =
             behandlingRepository
-                .finnÅpneBidragsbehandlingerForBp(bidragspliktigFnr, behandling.id!!)
+                .finnÅpneBidragsbehandlingerForBp(identConsumer.kanoniskPersonidentitet(bidragspliktigFnr).identverdier(), behandling.id!!)
                 .filter {
                     it.søknadstype != null && !behandlingstyperSomIkkeSkalInkluderesIFF.contains(it.søknadstype)
                 }.filter {
@@ -144,6 +150,26 @@ class ForholdsmessigFordelingKravhaverService(
                 omgjøringsdetaljer = behandling.omgjøringsdetaljer,
             )
 
+        // Samme barn kan være lagret med ulike identer i åpne behandlinger, søknader i BBM og løpende bidrag,
+        // så barna sammenlignes med gjeldende ident.
+        val gjeldendeIdent =
+            gjeldendeIdenter(
+                åpneBehandlinger.flatMap { b -> b.søknadsbarn.mapNotNull { it.ident } } +
+                    åpneSøknader.flatMap { s -> s.parterUnderBehandling.mapNotNull { it.personident } } +
+                    løpendeBidraggsakerBP.map { it.kravhaver.verdi } +
+                    eksisterendeRelevanteKravhavere.orEmpty().map { it.kravhaver },
+            )
+
+        fun Collection<SakKravhaver>.finnForBarn(
+            ident: String,
+            type: Stønadstype?,
+        ) = find { gjeldendeIdent(it.kravhaver) == gjeldendeIdent(ident) && (type == null || type == it.stønadstype) }
+
+        fun løpendeBidragForBarn(
+            ident: String,
+            type: Stønadstype?,
+        ) = løpendeBidraggsakerBP.find { gjeldendeIdent(it.kravhaver.verdi) == gjeldendeIdent(ident) && (type == null || it.type == type) }
+
         val sakKravhaverListe = mutableSetOf<SakKravhaver>()
 
         åpneBehandlinger
@@ -152,8 +178,8 @@ class ForholdsmessigFordelingKravhaverService(
 
                 åpenBehandling.søknadsbarn.forEach { barn ->
                     val stønadstype = barn.stønadstype ?: åpenBehandling.stonadstype
-                    val løpendeBidrag = løpendeBidraggsakerBP.find { it.kravhaver.verdi == barn.ident && it.type == stønadstype }
-                    val eksisterende = sakKravhaverListe.hentForKravhaver(barn.ident!!, barn.stønadstype)
+                    val løpendeBidrag = løpendeBidraggsakerBP.find { gjeldendeIdent(it.kravhaver.verdi) == gjeldendeIdent(barn.ident!!) && it.type == stønadstype }
+                    val eksisterende = sakKravhaverListe.finnForBarn(barn.ident!!, stønadstype)
                     if (eksisterende != null) {
                         eksisterende.åpneBehandlinger.add(åpenBehandling)
                     } else {
@@ -200,12 +226,8 @@ class ForholdsmessigFordelingKravhaverService(
                     .filter { it.rolletype == Rolletype.BARN }
                     .forEach { barnFnr ->
                         val stønadstype = åpenSøknad.behandlingstema.tilStønadstype()
-                        val løpendeBidrag = løpendeBidraggsakerBP.hentBidragSakForKravhaver(barnFnr.personident!!, stønadstype)
-                        val eksisterende =
-                            sakKravhaverListe.hentForKravhaver(
-                                barnFnr.personident!!,
-                                stønadstype,
-                            )
+                        val løpendeBidrag = løpendeBidragForBarn(barnFnr.personident!!, stønadstype)
+                        val eksisterende = sakKravhaverListe.finnForBarn(barnFnr.personident!!, stønadstype)
                         if (eksisterende != null) {
                             eksisterende.åpneSøknader.add(åpenSøknad)
                         } else {
@@ -227,11 +249,11 @@ class ForholdsmessigFordelingKravhaverService(
                     }
             }
 
-        val kravhaverFraÅpneSaker = sakKravhaverListe.map { it.kravhaver to it.stønadstype }
+        val kravhaverFraÅpneSaker = sakKravhaverListe.map { gjeldendeIdent(it.kravhaver) to it.stønadstype }
 
         val løpendeBidragsaker =
             løpendeBidraggsakerBP
-                .filter { lb -> !kravhaverFraÅpneSaker.finnes(lb.kravhaver.verdi, lb.type) }
+                .filter { lb -> !kravhaverFraÅpneSaker.finnes(gjeldendeIdent(lb.kravhaver.verdi), lb.type) }
                 .filter { kanOppretteRevurderingssøknadForSak(it.sak.verdi) }
                 .mapNotNull {
                     if (it.valutakoder.isNotEmpty() && it.valutakoder.any { it != Valutakode.NOK }) return@mapNotNull null
@@ -255,11 +277,12 @@ class ForholdsmessigFordelingKravhaverService(
                         opphørsdato = opphørsdato,
                         privatAvtale = behandling.privatAvtale.find { pa -> pa.gjelderPerson(it.kravhaver.verdi, it.type) },
                     )
-                }.distinctBy { it.distinctKey }
+                }.distinctBy { gjeldendeIdent(it.kravhaver) to it.stønadstype }
         val bidragsaker = løpendeBidragsaker + sakKravhaverListe
         return bidragsaker
             .filter {
-                eksisterendeRelevanteKravhavere?.hentForKravhaver(it.kravhaver, it.stønadstype) == null
+                eksisterendeRelevanteKravhavere == null ||
+                    eksisterendeRelevanteKravhavere.finnForBarn(it.kravhaver, it.stønadstype) == null
             }.sortedWith { a, b ->
                 val aHasOpen = a.åpneSøknader.isNotEmpty() || a.åpneBehandlinger.isNotEmpty()
                 val bHasOpen = b.åpneSøknader.isNotEmpty() || b.åpneBehandlinger.isNotEmpty()
@@ -268,8 +291,20 @@ class ForholdsmessigFordelingKravhaverService(
                     !aHasOpen && bHasOpen -> 1
                     else -> 0
                 }
-            }.distinctBy { it.saksnummer to it.distinctKey }
+            }.distinctBy { Triple(it.saksnummer, gjeldendeIdent(it.kravhaver), it.stønadstype) }
             .toSet()
+    }
+
+    /**
+     * Gir gjeldende ident for hver av identene, i ett oppslag mot bidrag-person.
+     * En ident som PDL ikke kjenner, sammenlignes som den er. En teknisk feil kastes videre, fordi en sammenligning på
+     * bare den gitte identen kan gi samme barn to ganger i forholdsmessig fordeling.
+     */
+    private fun gjeldendeIdenter(identer: Collection<String>): (String) -> String {
+        val personidenter = identer.filter { it.isNotEmpty() && Ident(it).erPersonIdent() }.distinct()
+        if (identConsumer == null || personidenter.isEmpty()) return { it }
+        val gjeldende = identConsumer.hentGjeldendeIdenter(personidenter)
+        return { ident -> gjeldende[ident] ?: ident }
     }
 
     fun opprettGrunnlagLøpendeBidrag(
@@ -318,15 +353,18 @@ class ForholdsmessigFordelingKravhaverService(
         omgjøringsdetaljer: Omgjøringsdetaljer?,
         erKlageEllerOmgjøring: Boolean = omgjøringsdetaljer != null,
         barnIdent: String? = null,
-    ) = hentÅpneSøknader(bidragspliktigFnr, behandlingstype, omgjøringsdetaljer, erKlageEllerOmgjøring)
-        .filter { it.behandlingstype.erForholdsmessigFordeling }
-        .find {
-            (it.innkreving == medInnkreving) &&
-                it.saksnummer == saksnummer &&
-                it.søknadFomDato == søktFomDato &&
-                it.behandlingstema.tilStønadstype() == stønadstype &&
-                (stønadstype != Stønadstype.BIDRAG18AAR || it.søknadGjelderKunBarn(barnIdent))
-        }
+    ): HentSøknad? {
+        val barnet = barnIdent?.takeIf { stønadstype == Stønadstype.BIDRAG18AAR }?.let { identConsumer.kanoniskPersonidentitet(it) }
+        return hentÅpneSøknader(bidragspliktigFnr, behandlingstype, omgjøringsdetaljer, erKlageEllerOmgjøring)
+            .filter { it.behandlingstype.erForholdsmessigFordeling }
+            .find {
+                (it.innkreving == medInnkreving) &&
+                    it.saksnummer == saksnummer &&
+                    it.søknadFomDato == søktFomDato &&
+                    it.behandlingstema.tilStønadstype() == stønadstype &&
+                    (stønadstype != Stønadstype.BIDRAG18AAR || it.søknadGjelderKunBarn(barnet))
+            }
+    }
 
     fun hentÅpneSøknaderRevurdering(bidragspliktigFnr: String): List<HentSøknad> = bbmConsumer
         .hentÅpneSøknaderForBp(bidragspliktigFnr)
@@ -356,7 +394,7 @@ class ForholdsmessigFordelingKravhaverService(
                 .thenBy { it.søknadFomDato },
         )
 
-    fun hentSakerBp(bpIdent: String) = sakConsumer.hentSakerPerson(bpIdent).filtrerSakerHvorPersonErBP(bpIdent)
+    fun hentSakerBp(bpIdent: String) = sakConsumer.hentSakerPerson(bpIdent).filtrerSakerHvorPersonErBP(identConsumer.kanoniskPersonidentitet(bpIdent))
 
     fun hentBarnUtenLøpendeBidrag(
         behandling: Behandling,

@@ -1,0 +1,38 @@
+{
+  "data": {
+    "identerBulk": [
+      {
+        "code": "ok",
+        "ident": "{ident2}",
+        "identer": [
+          {
+            "ident": "{ident2}",
+            "gruppe": "FOLKEREGISTERIDENT",
+            "historisk": true
+          },
+          {
+            "ident": "{ident}",
+            "gruppe": "FOLKEREGISTERIDENT",
+            "historisk": false
+          }
+        ]
+      },
+      {
+        "code": "ok",
+        "ident": "{npid}",
+        "identer": [
+          {
+            "ident": "{npid}",
+            "gruppe": "NPID",
+            "historisk": false
+          }
+        ]
+      },
+      {
+        "code": "not_found",
+        "ident": "{ident3}",
+        "identer": null
+      }
+    ]
+  }
+}

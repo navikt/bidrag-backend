@@ -399,6 +399,10 @@ class PersonService(
 
     private fun hentKontonummer(ident: Personident): KontonummerDto? = kontoregisterConsumer.hentKontonummer(ident)
 
+    fun hentePersonidenterBulk(identer: Set<String>, inkludereHistoriske: Boolean, identgrupper: Set<Identgruppe>): Map<String, List<PersonidentDto>> = pdlConsumer.hentePersonidenterBulk(identer, identgrupper, inkludereHistoriske).mapValues { (_, identerTilPerson) ->
+        identerTilPerson.map { PersonidentDto(it.ident, it.historisk, Identgruppe.valueOf(it.gruppe)) }
+    }
+
     fun hentePersonidenter(ident: String, inkludereHistoriske: Boolean, identgrupper: Set<Identgruppe>): List<PersonidentDto> {
         val hentIdenterResponse: HentIdenterResponse = pdlConsumer.hentePersonidenter(ident, identgrupper, inkludereHistoriske)
         return hentIdenterResponse.hentIdenter.identer.map {
