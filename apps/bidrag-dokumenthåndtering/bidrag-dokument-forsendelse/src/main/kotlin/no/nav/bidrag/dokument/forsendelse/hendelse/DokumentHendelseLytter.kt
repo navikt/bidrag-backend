@@ -5,6 +5,7 @@ import jakarta.transaction.Transactional
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock
 import no.nav.bidrag.commons.security.SikkerhetsKontekst.medApplikasjonKontekst
 import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.KanoniskPersonidentitetException
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragDokumentConsumer
 import no.nav.bidrag.dokument.forsendelse.model.KunneIkkeLeseMeldingFraHendelse
 import no.nav.bidrag.dokument.forsendelse.persistence.database.datamodell.Dokument
@@ -111,6 +112,9 @@ class DokumentHendelseLytter(
                 }
             }
             return listOf(dokument)
+        } catch (e: KanoniskPersonidentitetException) {
+            // Kastes videre, slik at synkroniseringen rulles tilbake og dokumentet prøves på nytt i neste kjøring.
+            throw e
         } catch (e: Exception) {
             log.error(e) { "Det skjedde en feil ved oppdatering av status på dokument ${dokument.dokumentreferanse}" }
             return emptyList()
