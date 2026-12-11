@@ -640,6 +640,45 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
 
     @Test
     @Suppress("NonAsciiCharacters")
+    fun `finnBeregningForPeriode skal ikke bruke det omgjorte vedtaket når det har en periode med senere fra-dato enn omgjøringen med uendret bidrag`() {
+        val løpendeBidragOgBeregninger = LøpendeBidragOgBeregninger(
+            beregnetBeløpListe = BidragBeregningResponsDto(
+                listOf(
+                    beregning(vedtaksid = 3, periodeFom = YearMonth.of(2024, 7), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_3),
+                    beregning(vedtaksid = 4, periodeFom = YearMonth.of(2024, 1), samværsklasse = null, uendretBidrag = true),
+                    beregning(vedtaksid = 2, periodeFom = YearMonth.of(2023, 1), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2),
+                ),
+            ),
+            løpendeBidragListe = emptyList(),
+            omgjorteVedtak = mapOf(4 to 3),
+        )
+
+        val beregning = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 8))
+
+        beregning?.vedtaksid shouldBe 2
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `finnBeregningForPeriode skal ikke gi beregningen fra det omgjorte vedtaket når det ikke finnes et vedtak før`() {
+        val løpendeBidragOgBeregninger = LøpendeBidragOgBeregninger(
+            beregnetBeløpListe = BidragBeregningResponsDto(
+                listOf(
+                    beregning(vedtaksid = 4, periodeFom = YearMonth.of(2024, 7), samværsklasse = null, uendretBidrag = true),
+                    beregning(vedtaksid = 3, periodeFom = YearMonth.of(2024, 7), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_3),
+                ),
+            ),
+            løpendeBidragListe = emptyList(),
+            omgjorteVedtak = mapOf(4 to 3),
+        )
+
+        val beregning = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 7))
+
+        beregning shouldBe null
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
     fun `skal håndtere flere kravhavere`() {
         val bpReferanse = "person_PERSON_BIDRAGSPLIKTIG_12345"
         val bMIdent1 = Personident(personIdentBidragsmottaker)

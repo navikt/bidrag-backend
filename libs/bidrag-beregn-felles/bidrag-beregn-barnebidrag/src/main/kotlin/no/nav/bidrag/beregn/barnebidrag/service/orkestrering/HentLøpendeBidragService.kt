@@ -330,19 +330,29 @@ internal fun LøpendeBidragOgBeregninger.finnBeregningForPeriode(
         .filter { it.saksnummer == løpendeBidrag.sak.verdi }
         .sortedByDescending { it.periode?.fom }
     val vedtakUtenEgenBeregning = mutableSetOf<Int>()
+    fun utelatVedtakOgOmgjorteVedtak(vedtaksid: Int) {
+        var gjeldendeVedtaksid = vedtaksid
+        while (vedtakUtenEgenBeregning.add(gjeldendeVedtaksid)) {
+            gjeldendeVedtaksid = omgjorteVedtak[gjeldendeVedtaksid] ?: break
+        }
+    }
+    // Et vedtak med uendret bidrag i perioden erstatter vedtaket det omgjør, også når det omgjorte vedtaket har en periode med senere
+    // fra-dato. Disse vedtakene utelates derfor før beregningen velges etter fra-dato.
+    beregningerForStønad
+        .filter { it.uendretBidrag && it.periode!!.fom <= periodeFom && (it.periode!!.til == null || it.periode!!.til!! > periodeFom) }
+        .forEach { beregning -> beregning.vedtaksid?.let { utelatVedtakOgOmgjorteVedtak(it) } }
     while (true) {
         val beregning = beregningerForStønad
             .filter { it.vedtaksid == null || it.vedtaksid !in vedtakUtenEgenBeregning }
             .find { it.periode!!.fom.isBefore(periodeFom.plusMonths(1)) } ?: break
         if (!beregning.uendretBidrag) return beregning
 
-        var vedtaksid = beregning.vedtaksid ?: break
-        while (vedtakUtenEgenBeregning.add(vedtaksid)) {
-            vedtaksid = omgjorteVedtak[vedtaksid] ?: break
-        }
+        utelatVedtakOgOmgjorteVedtak(beregning.vedtaksid ?: break)
     }
     // Hvis manuelt vedtak ikke har matchende periode så må seneste periode brukes
-    return beregnetBeløpListe.beregningListe.lastOrNull { !it.uendretBidrag }
+    return beregnetBeløpListe.beregningListe.lastOrNull {
+        !it.uendretBidrag && (it.vedtaksid == null || it.vedtaksid !in vedtakUtenEgenBeregning)
+    }
 }
 
 // Skal returnere alle vedtak som overlapper med beregningsperioden. Listen med vedtak er sortert på vedtakstidspunkt descending slik at
