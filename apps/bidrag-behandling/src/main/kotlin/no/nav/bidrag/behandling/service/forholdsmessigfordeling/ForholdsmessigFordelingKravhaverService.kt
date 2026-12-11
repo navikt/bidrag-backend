@@ -96,7 +96,7 @@ class ForholdsmessigFordelingKravhaverService(
                 sak = sak.sak,
                 kravhaver = sak.kravhaver,
                 type = sak.type,
-                valutakoder = sak.periodeListe.mapNotNull { Valutakode.fraKode(it.valutakode) },
+                valutakoder = sak.periodeListe.map { Valutakode.valueOf(it.valutakode) },
                 periodeFra = sak.periodeListe.minOf { it.periode.fom },
                 periodeTil =
                 sak.periodeListe
