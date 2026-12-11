@@ -3,6 +3,7 @@ package no.nav.bidrag.behandling.service
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.comparables.shouldBeGreaterThan
+import io.kotest.matchers.comparables.shouldBeGreaterThanOrEqualTo
 import io.kotest.matchers.comparables.shouldBeLessThanOrEqualTo
 import io.kotest.matchers.shouldBe
 import io.mockk.every
@@ -14,6 +15,7 @@ import no.nav.bidrag.behandling.database.datamodell.json.Omgjøringsdetaljer
 import no.nav.bidrag.behandling.database.datamodell.json.VarsletHjemmel
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
 import no.nav.bidrag.behandling.dto.v2.vedtak.FatteVedtakRequestDto
+import no.nav.bidrag.behandling.transformers.byggSluttberegningV2
 import no.nav.bidrag.behandling.transformers.vedtak.tilVedtakDto
 import no.nav.bidrag.behandling.utils.stubPersonConsumer
 import no.nav.bidrag.behandling.utils.testdata.TestDataPerson
@@ -176,6 +178,7 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
         val behandlingFraVedtak = vedtakService.konverterVedtakTilBehandlingForLesemodus(1)!!
 
         behandlingFraVedtak.søknadsbarn.first().varsletHjemmelListe shouldBe varsletHjemmel
+        behandlingFraVedtak.søknadstype shouldBe behandling.søknadstype
     }
 
     @Test
@@ -434,6 +437,11 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
     private fun OpprettPeriodeRequestDto.skalVæreJustertTilForskuddet(vedtak: OpprettVedtakRequestDto) {
         beløp?.setScale(0) shouldBe forskudd
         sluttberegning(vedtak).bidragJustertTilForskuddssats shouldBe true
+        // Detaljene som vises i skjermbildet og i notatet
+        val detaljer = vedtak.tilVedtakDto().grunnlagListe.byggSluttberegningV2(grunnlagReferanseListe)!!
+        detaljer.bidragJustertTilForskuddssats shouldBe true
+        detaljer.løpendeForskudd?.setScale(0) shouldBe forskudd
+        detaljer.bruttoBidragEtterBegrensetRevurdering shouldBeGreaterThanOrEqualTo forskudd
     }
 
     private fun OpprettPeriodeRequestDto.skalVæreHøyereEnnForskuddet(vedtak: OpprettVedtakRequestDto) {

@@ -235,6 +235,7 @@ fun Behandling.byggGrunnlagSøknad(søknadsbarn: List<Rolle> = this.søknadsbarn
                     søktFraDato = søktFomDato,
                     søktAv = soknadFra,
                     begrensetRevurdering = søknadstype?.erTattOppEtterForskotteringsloven() == true,
+                    behandlingstype = søknadstype,
                     innkrevingsgrunnlag = erInnkreving,
                     saksnummer = saksnummer,
                     egetTiltak =
