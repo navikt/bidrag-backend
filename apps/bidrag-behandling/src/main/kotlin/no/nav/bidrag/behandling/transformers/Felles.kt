@@ -17,6 +17,7 @@ import no.nav.bidrag.behandling.service.hentVedtak
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregningsperiode
 import no.nav.bidrag.behandling.transformers.vedtak.personIdentNav
 import no.nav.bidrag.commons.util.secureLogger
+import no.nav.bidrag.domene.enums.behandling.HjemmelEgetTiltak
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
@@ -224,6 +225,19 @@ fun Behandling.erTattOppEtterForskotteringsloven(søknadsbarn: Rolle): Boolean =
 }
 
 fun Behandling.harBarnTattOppEtterForskotteringsloven(): Boolean = søknadsbarn.any { erTattOppEtterForskotteringsloven(it) }
+
+// Hjemlene partene til barnet kan være varslet om. Et revurderingsbarn er ikke selv tatt opp etter forskotteringsloven, men alle parter i en
+// forholdsmessig fordeling skal varsles. Partene til revurderingsbarnet kan derfor være varslet om barnelova § 75 andre ledd når et annet
+// barn i behandlingen er tatt opp etter forskotteringsloven.
+fun Behandling.hjemlerSomKanVarsles(søknadsbarn: Rolle): Set<HjemmelEgetTiltak> = when {
+    søknadsbarn.erRevurderingsbarn ->
+        if (harBarnTattOppEtterForskotteringsloven()) setOf(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_75_ANDRE_LEDD) else emptySet()
+
+    erTattOppEtterForskotteringsloven(søknadsbarn) ->
+        setOf(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD, HjemmelEgetTiltak.BARNELOVA_PARAGRAF_75_ANDRE_LEDD)
+
+    else -> emptySet()
+}
 
 private fun Behandling.finnesLøpendeBidragFørVedtaketSomOmgjøres(rolle: Rolle): Boolean {
     val beløpshistorikk =

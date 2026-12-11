@@ -13,6 +13,7 @@ import no.nav.bidrag.behandling.dto.v2.validering.BoforholdPeriodeseringsfeil
 import no.nav.bidrag.behandling.dto.v2.validering.SivilstandPeriodeseringsfeil
 import no.nav.bidrag.behandling.dto.v2.validering.VirkningstidspunktFeilDto
 import no.nav.bidrag.behandling.dto.v2.validering.VirkningstidspunktFeilV2Dto
+import no.nav.bidrag.domene.enums.behandling.HjemmelEgetTiltak
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.rolle.SøktAvType
 import no.nav.bidrag.domene.enums.vedtak.BeregnTil
@@ -126,8 +127,8 @@ data class VirkningstidspunktBarnDtoV2(
     val beregnTilDato: LocalDate? = null,
     @get:Schema(description = "Hjemler partene er varslet om for barnet, når Nav har tatt opp bidraget på eget initiativ")
     val varsletHjemmel: List<VarsletHjemmel> = emptyList(),
-    @get:Schema(description = "Bidraget for barnet er tatt opp etter forskotteringsloven § 3. Da kan partene være varslet om flere hjemler")
-    val erTattOppEtterForskotteringsloven: Boolean = false,
+    @get:Schema(description = "Hjemlene partene til barnet kan være varslet om. Tom når ingen hjemmel kan varsles for barnet")
+    val hjemlerSomKanVarsles: List<HjemmelEgetTiltak> = emptyList(),
     val globalOpphørsdato: LocalDate? = null,
     @get:Schema(description = "Løpende opphørsvedtak detaljer. Er satt hvis det finnes en vedtak hvor bidraget er opphørt")
     val eksisterendeOpphør: EksisterendeOpphørsvedtakDto? = null,

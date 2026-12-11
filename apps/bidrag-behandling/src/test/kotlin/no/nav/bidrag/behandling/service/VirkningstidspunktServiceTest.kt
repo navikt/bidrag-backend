@@ -17,6 +17,7 @@ import no.nav.bidrag.behandling.database.datamodell.Samvær
 import no.nav.bidrag.behandling.database.datamodell.Samværsperiode
 import no.nav.bidrag.behandling.database.datamodell.Tilleggsstønad
 import no.nav.bidrag.behandling.database.datamodell.Underholdskostnad
+import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordeling
 import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordelingRolle
 import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordelingSøknadBarn
 import no.nav.bidrag.behandling.database.datamodell.json.VarsletHjemmel
@@ -747,6 +748,84 @@ class VirkningstidspunktServiceTest : CommonMockServiceTest() {
             barn1.varsletHjemmelListe = varsletHjemmel
 
             barn1.kopierRolle(behandling, bmFnr = null).varsletHjemmelListe shouldBe varsletHjemmel
+        }
+
+        private fun Behandling.medRevurderingsbarn(barnTattOppEtterForskotteringsloven: Rolle, revurderingsbarn: Rolle) {
+            fun søknader(søknadsid: Long, behandlingstype: Behandlingstype) = mutableSetOf(
+                ForholdsmessigFordelingSøknadBarn(
+                    mottattDato = mottattdato,
+                    søknadFomDato = søktFomDato,
+                    søktAvType = soknadFra,
+                    søknadsid = søknadsid,
+                    behandlingstype = behandlingstype,
+                    behandlingstema = null,
+                    saksnummer = saksnummer,
+                ),
+            )
+            forholdsmessigFordeling = ForholdsmessigFordeling(erHovedbehandling = true)
+            barnTattOppEtterForskotteringsloven.forholdsmessigFordeling =
+                ForholdsmessigFordelingRolle(
+                    tilhørerSak = saksnummer,
+                    behandlerenhet = behandlerEnhet,
+                    delAvOpprinneligBehandling = true,
+                    erRevurdering = false,
+                    bidragsmottaker = bidragsmottaker?.ident,
+                    søknader = søknader(100, Behandlingstype.BEGRENSET_REVURDERING),
+                )
+            revurderingsbarn.forholdsmessigFordeling =
+                ForholdsmessigFordelingRolle(
+                    tilhørerSak = saksnummer,
+                    behandlerenhet = behandlerEnhet,
+                    delAvOpprinneligBehandling = false,
+                    erRevurdering = true,
+                    bidragsmottaker = bidragsmottaker?.ident,
+                    søknader = søknader(200, Behandlingstype.FORHOLDSMESSIG_FORDELING),
+                )
+        }
+
+        @Test
+        fun `skal lagre varsel om forholdsmessig fordeling for et revurderingsbarn`() {
+            val (behandling, barn1, revurderingsbarn) = opprettBehandlingMedBarnIToSaker()
+            behandling.medRevurderingsbarn(barn1, revurderingsbarn)
+            val varsletFordeling = VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_75_ANDRE_LEDD, YearMonth.parse("2025-03"))
+
+            virkningstidspunktService.oppdaterVarsletHjemmel(
+                behandling.id!!,
+                OppdaterVarsletHjemmelRequestDto(idRolle = revurderingsbarn.id!!, varsletHjemmel = listOf(varsletFordeling)),
+            )
+
+            revurderingsbarn.varsletHjemmelListe shouldBe listOf(varsletFordeling)
+            barn1.varsletHjemmelListe shouldHaveSize 0
+        }
+
+        @Test
+        fun `skal avvise varsel om barnetillegg for et revurderingsbarn`() {
+            val (behandling, barn1, revurderingsbarn) = opprettBehandlingMedBarnIToSaker()
+            behandling.medRevurderingsbarn(barn1, revurderingsbarn)
+            val varsletBarnetillegg = VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD, YearMonth.parse("2025-02"))
+
+            shouldThrow<HttpClientErrorException> {
+                virkningstidspunktService.oppdaterVarsletHjemmel(
+                    behandling.id!!,
+                    OppdaterVarsletHjemmelRequestDto(idRolle = revurderingsbarn.id!!, varsletHjemmel = listOf(varsletBarnetillegg)),
+                )
+            }
+        }
+
+        @Test
+        fun `skal bare lagre varsel om forholdsmessig fordeling for revurderingsbarn når barn ikke er angitt`() {
+            val (behandling, barn1, revurderingsbarn) = opprettBehandlingMedBarnIToSaker()
+            behandling.medRevurderingsbarn(barn1, revurderingsbarn)
+            val varsletBarnetillegg = VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD, YearMonth.parse("2025-02"))
+            val varsletFordeling = VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_75_ANDRE_LEDD, YearMonth.parse("2025-03"))
+
+            virkningstidspunktService.oppdaterVarsletHjemmel(
+                behandling.id!!,
+                OppdaterVarsletHjemmelRequestDto(varsletHjemmel = listOf(varsletBarnetillegg, varsletFordeling)),
+            )
+
+            barn1.varsletHjemmelListe shouldBe listOf(varsletBarnetillegg, varsletFordeling)
+            revurderingsbarn.varsletHjemmelListe shouldBe listOf(varsletFordeling)
         }
 
         @Test

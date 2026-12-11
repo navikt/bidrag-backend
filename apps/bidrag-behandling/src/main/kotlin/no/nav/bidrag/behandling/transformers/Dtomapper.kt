@@ -1210,7 +1210,7 @@ class Dtomapper(
                         beregnTil = it.beregnTil ?: BeregnTil.INNEVÆRENDE_MÅNED,
                         beregnTilDato = finnBeregnTilDatoBehandling(it),
                         varsletHjemmel = it.varsletHjemmelListe,
-                        erTattOppEtterForskotteringsloven = erTattOppEtterForskotteringsloven(it),
+                        hjemlerSomKanVarsles = hjemlerSomKanVarsles(it).toList(),
                         virkningstidspunkt = it.virkningstidspunkt ?: virkningstidspunkt,
                         opprinneligVedtakstidspunkt =
                         omgjøringsdetaljer?.sisteVedtakstidspunktBeregnetUtNåværendeMåned?.toLocalDate()

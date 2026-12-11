@@ -18,7 +18,7 @@ import no.nav.bidrag.behandling.dto.v1.behandling.OppdatereVirkningstidspunktBeg
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
 import no.nav.bidrag.behandling.service.forholdsmessigfordeling.ForholdsmessigFordelingService
 import no.nav.bidrag.behandling.transformers.erBidrag
-import no.nav.bidrag.behandling.transformers.erTattOppEtterForskotteringsloven
+import no.nav.bidrag.behandling.transformers.hjemlerSomKanVarsles
 import no.nav.bidrag.behandling.transformers.tilType
 import no.nav.bidrag.behandling.transformers.valider
 import no.nav.bidrag.behandling.transformers.validerKanOppdatere
@@ -191,7 +191,9 @@ class VirkningstidspunktService(
         .let { behandling ->
             behandling.validerKanOppdatere()
             val søknadsbarn = request.validerOgFinnSøknadsbarn(behandling)
-            søknadsbarn.forEach { it.varsletHjemmelListe = request.varsletHjemmel }
+            søknadsbarn.forEach { barn ->
+                barn.varsletHjemmelListe = request.varsletHjemmel.filter { it.hjemmel in behandling.hjemlerSomKanVarsles(barn) }
+            }
             behandling
         }
 
@@ -689,12 +691,19 @@ class VirkningstidspunktService(
             behandling,
             tvingEndring = true,
         )
-        // Varslet hjemmel gjelder bare barna som er tatt opp etter forskotteringsloven
-        val barnMedVarsletHjemmel = søknadsbarn.filter { !it.erRevurderingsbarn && behandling.erTattOppEtterForskotteringsloven(it) }
+        // Varslet hjemmel hentes fra et barn som er tatt opp etter forskotteringsloven, og hvert barn får hjemlene som kan varsles for barnet
+        val barnMedVarsletHjemmel = søknadsbarn.filter { behandling.hjemlerSomKanVarsles(it).isNotEmpty() }
+        val barnTattOppEtterForskotteringsloven = barnMedVarsletHjemmel.filter { !it.erRevurderingsbarn }
         val varsletHjemmel =
-            (barnMedEldstVirkningstidspunkt.takeIf { it in barnMedVarsletHjemmel } ?: barnMedVarsletHjemmel.firstOrNull())?.varsletHjemmelListe
+            (
+                barnMedEldstVirkningstidspunkt.takeIf { it in barnTattOppEtterForskotteringsloven }
+                    ?: barnTattOppEtterForskotteringsloven.firstOrNull()
+                    ?: barnMedVarsletHjemmel.firstOrNull()
+                )?.varsletHjemmelListe
         if (varsletHjemmel != null) {
-            barnMedVarsletHjemmel.forEach { it.varsletHjemmelListe = varsletHjemmel }
+            barnMedVarsletHjemmel.forEach { barn ->
+                barn.varsletHjemmelListe = varsletHjemmel.filter { it.hjemmel in behandling.hjemlerSomKanVarsles(barn) }
+            }
         }
         var nyNotat = barnMedEldstVirkningstidspunkt.notat.find { it.type == NotatGrunnlag.NotatType.VIRKNINGSTIDSPUNKT }?.innhold ?: ""
         søknadsbarn.forEach {
@@ -814,18 +823,22 @@ class VirkningstidspunktService(
 private fun OppdaterVarsletHjemmelRequestDto.validerOgFinnSøknadsbarn(behandling: Behandling): List<Rolle> {
     val søknadsbarn =
         if (idRolle == null) {
-            behandling.søknadsbarn.filter { !it.erRevurderingsbarn && behandling.erTattOppEtterForskotteringsloven(it) }
+            behandling.søknadsbarn.filter { behandling.hjemlerSomKanVarsles(it).isNotEmpty() }
         } else {
             listOf(
                 behandling.søknadsbarn.find { it.id == idRolle }
                     ?: ugyldigForespørsel("Fant ikke søknadsbarn med id $idRolle i behandling ${behandling.id}"),
             )
         }
-    if (søknadsbarn.isEmpty() || søknadsbarn.any { !behandling.erTattOppEtterForskotteringsloven(it) }) {
+    if (søknadsbarn.isEmpty() || søknadsbarn.any { behandling.hjemlerSomKanVarsles(it).isEmpty() }) {
         ugyldigForespørsel("Varslet hjemmel kan bare settes når bidraget er tatt opp etter forskotteringsloven § 3")
     }
     if (varsletHjemmel.any { it.hjemmel == HjemmelEgetTiltak.FORSKOTTERINGSLOVEN_PARAGRAF_3 }) {
         ugyldigForespørsel("Forskotteringsloven § 3 følger av søknadstypen og kan ikke settes som varslet hjemmel")
+    }
+    // Uten rolle-id lagres bare hjemlene som kan varsles for hvert barn
+    if (idRolle != null && varsletHjemmel.any { it.hjemmel !in behandling.hjemlerSomKanVarsles(søknadsbarn.single()) }) {
+        ugyldigForespørsel("Hjemmelen kan ikke varsles for barnet")
     }
     if (varsletHjemmel.distinctBy { it.hjemmel }.size != varsletHjemmel.size) {
         ugyldigForespørsel("Samme hjemmel kan bare varsles én gang per barn")
