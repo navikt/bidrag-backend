@@ -6,7 +6,11 @@ import { dateToDDMMYYYY, sortByAge } from "~/utils/date-utils";
 import NotatBegrunnelse from "~/components/NotatBegrunnelse";
 import { useNotatFelles } from "~/components/notat_felles/NotatContext";
 import { DataViewTable } from "~/components/DataViewTable";
-import { NotatVirkningstidspunktBarnDto, Stonadstype } from "~/types/Api";
+import {
+  NotatVarsletHjemmelDto,
+  NotatVirkningstidspunktBarnDto,
+  Stonadstype,
+} from "~/types/Api";
 import Beregningsperiode from "~/routes/notat.bidrag/Beregningsperiode";
 import {
   TypeInnhold,
@@ -27,6 +31,30 @@ export default function Virkningstidspunkt() {
         <VirkningstidspunktPerBarn barnListe={virkningstidspunkt.barn} />
       )}
     </div>
+  );
+}
+
+// Hjemlene partene er varslet om, med måneden hver hjemmel gjelder fra
+function VarsletHjemmel({
+  barnListe,
+}: {
+  barnListe: NotatVirkningstidspunktBarnDto[];
+}) {
+  const varsletHjemmel = barnListe
+    .map((barn) => barn.varsletHjemmel ?? [])
+    .reduce<NotatVarsletHjemmelDto[]>(
+      (flest, neste) => (neste.length > flest.length ? neste : flest),
+      [],
+    );
+  if (varsletHjemmel.length == 0) return null;
+  return (
+    <DataViewTable
+      labelColWidth={"100px"}
+      data={varsletHjemmel.map((varslet, i) => ({
+        label: i == 0 ? "Varslet hjemmel" : "",
+        value: `${varslet.hjemmelVisningsnavn}, fra ${varslet.gjelderFra.slice(5, 7)}.${varslet.gjelderFra.slice(0, 4)}`,
+      }))}
+    />
   );
 }
 
@@ -164,6 +192,7 @@ function VirkningstidspunktPerBarn({
                   />
                 )}
                 <Beregningsperiode virkningstidspunkt={barn} />
+                <VarsletHjemmel barnListe={[barn]} />
                 <NotatBegrunnelse data={barn.begrunnelse} />
                 {data.stønadstype == Stonadstype.BIDRAG18AAR && (
                   <NotatBegrunnelse
@@ -260,6 +289,7 @@ function VirkningstidspunktFelles({
         />
       )}
       <Beregningsperiode virkningstidspunkt={virkningstidspunktBarn} />
+      <VarsletHjemmel barnListe={barnListe} />
       <NotatBegrunnelse data={virkningstidspunktBarn.begrunnelse} />
       {data.stønadstype == Stonadstype.BIDRAG18AAR && (
         <NotatBegrunnelse

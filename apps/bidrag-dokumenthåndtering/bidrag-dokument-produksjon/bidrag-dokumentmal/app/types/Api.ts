@@ -1003,6 +1003,8 @@ export interface NotatGebyrDetaljerDto {
   beløpGebyrsats: number;
   /** @deprecated */
   rolle: DokumentmalPersonDto;
+  /** Gebyr er ikke beregnet ilagt fordi bidraget er tatt opp etter forskotteringsloven og ikke fastsettes for første gang */
+  ikkeFørstegangsfastsettelse?: boolean;
   erManueltOverstyrt: boolean;
   gebyrResultatVisningsnavn: string;
 }
@@ -1375,7 +1377,15 @@ export interface NotatVedtakDetaljerDto {
   )[];
 }
 
+export interface NotatVarsletHjemmelDto {
+  hjemmel: string;
+  gjelderFra: string;
+  hjemmelVisningsnavn: string;
+}
+
 export interface NotatVirkningstidspunktBarnDto {
+  /** Hjemler partene er varslet om for barnet, når Nav har tatt opp bidraget på eget initiativ */
+  varsletHjemmel?: NotatVarsletHjemmelDto[];
   rolle: DokumentmalPersonDto;
   stønadstype?: Stonadstype | null;
   behandlingstype?: Behandlingstype | null;
