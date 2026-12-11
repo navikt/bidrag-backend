@@ -69,7 +69,7 @@ class ForholdsmessigFordelingKravhaverService(
     ): Boolean {
         return parter.filterBarnUnderBehandling()
             .none { sb ->
-                val løpendebidrag = løpendeBidraggsaker.find { it.kravhaver.verdi == sb.personident } ?: return@none true
+                val løpendebidrag = løpendeBidraggsaker.find { it.kravhaver.verdi == sb.personident } ?: return@none false
                 løpendebidrag.valutakoder.any { it != Valutakode.NOK }
             }
     }
