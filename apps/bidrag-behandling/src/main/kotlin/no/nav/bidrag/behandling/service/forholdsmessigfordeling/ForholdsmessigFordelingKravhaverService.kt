@@ -181,7 +181,12 @@ class ForholdsmessigFordelingKravhaverService(
         åpneSøknader
             .filter { it.behandlingsid != behandling.id }
             .filter { kanOppretteRevurderingssøknadForSak(it.saksnummer) }
-            .filter { kanOppretteRevurderingssøknadForBarn(it.partISøknadListe, løpendeBidraggsakerBP) }
+            .filter { søknad ->
+                kanOppretteRevurderingssøknadForBarn(
+                    søknad.partISøknadListe,
+                    løpendeBidraggsakerBP.filter { it.type == søknad.behandlingstema.tilStønadstype() },
+                )
+            }
             .filter { søknad ->
                 søknad.behandlingsid == null ||
                     (
