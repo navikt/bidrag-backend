@@ -30,12 +30,19 @@ fun IdentConsumer.sammePersonSom(ident: String?): (String?) -> Boolean {
 
 /**
  * Gjeldende ident for hver av identene, i ett oppslag mot bidrag-person uten cache.
- * Identer som PDL ikke kjenner, er ikke med i svaret, slik at kalleren kan beholde dem. Andre feil kastes videre.
+ * Identer som PDL ikke kjenner, er ikke med i svaret, slik at kalleren kan beholde dem. En feil i bidrag-person kastes som
+ * [KanoniskPersonidentitetException], som ved oppslaget av én person.
  */
 fun IdentConsumer.hentGjeldendeIdenter(identer: Collection<String>): Map<String, String> {
     val unike = identer.filter { it.isNotEmpty() }.toSet()
     if (unike.isEmpty()) return emptyMap()
-    return hentPersonidenterBulk(unike)
+    val personidenter =
+        try {
+            hentPersonidenterBulk(unike)
+        } catch (e: Exception) {
+            throw KanoniskPersonidentitetException("Kunne ikke hente identene til personene fra bidrag-person", e)
+        }
+    return personidenter
         .filterValues { it.isNotEmpty() }
         .mapValues { (ident, personidenter) ->
             personidenter.firstOrNull { it.gruppe == Identgruppe.FOLKEREGISTERIDENT && !it.historisk }?.ident

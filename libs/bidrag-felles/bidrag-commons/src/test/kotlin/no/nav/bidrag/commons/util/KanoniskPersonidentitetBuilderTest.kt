@@ -140,6 +140,7 @@ class KanoniskPersonidentitetBuilderTest {
     fun `hentGjeldendeIdenter skal kaste feilen videre når bidrag-person feiler`() {
         every { identConsumer.hentPersonidenterBulk(any()) } throws bidragPersonNede
 
-        shouldThrow<HttpServerErrorException> { identConsumer.hentGjeldendeIdenter(listOf(dnr.verdi)) }
+        val feil = shouldThrow<KanoniskPersonidentitetException> { identConsumer.hentGjeldendeIdenter(listOf(dnr.verdi)) }
+        feil.cause shouldBe bidragPersonNede
     }
 }

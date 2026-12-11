@@ -20,6 +20,7 @@ import no.nav.bidrag.behandling.database.datamodell.PrivatAvtale
 import no.nav.bidrag.behandling.database.datamodell.Rolle
 import no.nav.bidrag.behandling.database.repository.BehandlingRepository
 import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.KanoniskPersonidentitetException
 import no.nav.bidrag.domene.enums.behandling.Behandlingstatus
 import no.nav.bidrag.domene.enums.behandling.Behandlingstema
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
@@ -583,7 +584,7 @@ class ForholdsmessigFordelingKravhaverServiceTest {
                 listOf(åpenFFSøknad(1, listOf(tidligereIdent), Behandlingstema.BIDRAG).copy(saksnummer = SAKSNUMMER, behandlingstype = Behandlingstype.ENDRING))
             every { service.hentSisteLøpendeStønader(any(), any()) } returns emptyList()
 
-            shouldThrow<RuntimeException> { service.hentAlleÅpneEllerLøpendeBidraggsakerForBP(behandling) }
+            shouldThrow<KanoniskPersonidentitetException> { service.hentAlleÅpneEllerLøpendeBidraggsakerForBP(behandling) }
         }
 
         private fun behandlingForBp() = mockk<Behandling>(relaxed = true) {
