@@ -48,6 +48,7 @@ import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.RestClientResponseException
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 import kotlin.collections.set
 
@@ -148,6 +149,7 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService) {
                 omgjorteVedtak = manuelleVedtakFiltrertMotBeregningsperiode
                     .mapNotNull { vedtak -> vedtak.stønadsendring.omgjørVedtakId?.let { vedtak.vedtaksid to it } }
                     .toMap(),
+                vedtakstidspunkt = manuelleVedtakFiltrertMotBeregningsperiode.associate { it.vedtaksid to it.vedtakstidspunkt },
             )
         } catch (e: Exception) {
             log.error(e) { "Det skjedde en feil ved opprettelse av grunnlag for løpende bidrag for BP evnevurdering: ${e.message}" }
@@ -307,11 +309,13 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService) {
 
 /**
  * @param omgjorteVedtak vedtaksid for en omgjøring (klage) og vedtaksid for vedtaket som omgjøringen erstatter
+ * @param vedtakstidspunkt vedtakstidspunktet for hvert vedtak, slik at et nyere vedtak kan skilles fra et eldre
  */
 data class LøpendeBidragOgBeregninger(
     val beregnetBeløpListe: BidragBeregningResponsDto,
     val løpendeBidragListe: List<LøpendeBidrag>,
     val omgjorteVedtak: Map<Int, Int> = emptyMap(),
+    val vedtakstidspunkt: Map<Int, LocalDateTime> = emptyMap(),
 )
 
 /**
@@ -341,9 +345,21 @@ internal fun LøpendeBidragOgBeregninger.finnBeregningForPeriode(
     beregningerForStønad
         .filter { it.uendretBidrag && it.periode!!.fom <= periodeFom && (it.periode!!.til == null || it.periode!!.til!! > periodeFom) }
         .forEach { beregning -> beregning.vedtaksid?.let { utelatVedtakOgOmgjorteVedtak(it) } }
+    // Eldre vedtak hentes bare fordi et nyere vedtak har en periode med uendret bidrag. Det nyere vedtaket erstatter likevel de eldre fra og med
+    // sin første periode, så en periode i et eldre vedtak kan ikke brukes for måneder det nyere vedtaket har en egen beregning for.
+    fun erErstattetAvNyereVedtak(beregning: BidragBeregningResponsDto.BidragBeregning): Boolean {
+        val tidspunkt = vedtakstidspunkt[beregning.vedtaksid] ?: return false
+        return beregningerForStønad.groupBy { it.vedtaksid }.any { (vedtaksid, perioder) ->
+            vedtaksid != null && vedtaksid != beregning.vedtaksid && vedtaksid !in vedtakUtenEgenBeregning &&
+                perioder.any { it.uendretBidrag } &&
+                vedtakstidspunkt[vedtaksid]?.isAfter(tidspunkt) == true &&
+                perioder.minOf { it.periode!!.fom } <= periodeFom
+        }
+    }
     while (true) {
         val beregning = beregningerForStønad
             .filter { it.vedtaksid == null || it.vedtaksid !in vedtakUtenEgenBeregning }
+            .filter { !erErstattetAvNyereVedtak(it) }
             .find { it.periode!!.fom.isBefore(periodeFom.plusMonths(1)) } ?: break
         if (!beregning.uendretBidrag) return beregning
 

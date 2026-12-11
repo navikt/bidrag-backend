@@ -620,6 +620,34 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
 
     @Test
     @Suppress("NonAsciiCharacters")
+    fun `finnBeregningForPeriode skal bruke beregningen i det nyeste vedtaket når et eldre vedtak har en periode med senere fra-dato`() {
+        val løpendeBidragOgBeregninger = LøpendeBidragOgBeregninger(
+            beregnetBeløpListe = BidragBeregningResponsDto(
+                listOf(
+                    beregning(vedtaksid = 3, periodeFom = YearMonth.of(2024, 7), samværsklasse = null, uendretBidrag = true),
+                    beregning(vedtaksid = 2, periodeFom = YearMonth.of(2024, 4), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2),
+                    beregning(vedtaksid = 3, periodeFom = YearMonth.of(2024, 1), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_3),
+                    beregning(vedtaksid = 2, periodeFom = YearMonth.of(2023, 1), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1),
+                ),
+            ),
+            løpendeBidragListe = emptyList(),
+            vedtakstidspunkt = mapOf(3 to LocalDateTime.parse("2024-08-01T00:00:00"), 2 to LocalDateTime.parse("2023-01-01T00:00:00")),
+        )
+
+        val beregnetPeriode = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 5))
+        val uendretPeriode = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 7))
+
+        assertSoftly {
+            // Mai har en egen beregning i vedtak 3, som erstatter vedtak 2 fra januar
+            beregnetPeriode?.vedtaksid shouldBe 3
+            // Juli har uendret bidrag i vedtak 3, og beregningen hentes fra vedtak 2
+            uendretPeriode?.vedtaksid shouldBe 2
+            uendretPeriode?.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
+        }
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
     fun `finnBeregningForPeriode skal hente beregningen fra vedtaket før det omgjorte vedtaket når omgjøringen har uendret bidrag`() {
         val løpendeBidragOgBeregninger = LøpendeBidragOgBeregninger(
             beregnetBeløpListe = BidragBeregningResponsDto(

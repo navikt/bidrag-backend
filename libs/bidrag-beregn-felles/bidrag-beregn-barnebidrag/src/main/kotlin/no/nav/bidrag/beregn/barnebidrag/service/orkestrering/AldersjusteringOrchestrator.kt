@@ -201,12 +201,26 @@ class AldersjusteringOrchestrator(
                 stønadsid,
                 aldersjusteringPeriodeFom,
                 ignorerVedtaksid = listOf(sisteManuelleVedtak.vedtaksId) +
-                    listOfNotNull(stønadsendring.omgjørVedtakId.takeIf { løpendePeriodeErUendretBidrag }) +
+                    (if (løpendePeriodeErUendretBidrag) finnOmgjorteVedtakIKjeden(stønadsid, stønadsendring.omgjørVedtakId) else emptyList()) +
                     (ignorerVedtaksid ?: emptyList()),
             )
         } else {
             sisteManuelleVedtak
         }
+    }
+
+    // Et omgjort vedtak kan selv være en omgjøring. Alle vedtakene i kjeden er erstattet, og ingen av dem har beregningen som gjelder.
+    private fun finnOmgjorteVedtakIKjeden(stønadsid: Stønadsid, omgjortVedtaksid: Int?): List<Int> {
+        val omgjorteVedtak = mutableListOf<Int>()
+        var nesteVedtaksid = omgjortVedtaksid
+        while (nesteVedtaksid != null && nesteVedtaksid !in omgjorteVedtak) {
+            omgjorteVedtak.add(nesteVedtaksid)
+            nesteVedtaksid = vedtakService.hentVedtak(nesteVedtaksid)
+                ?.stønadsendringListe
+                ?.find { it.type == stønadsid.type && identUtils.hentNyesteIdent(it.kravhaver) == identUtils.hentNyesteIdent(stønadsid.kravhaver) }
+                ?.omgjørVedtakId
+        }
+        return omgjorteVedtak
     }
 
     internal fun SisteManuelleVedtak.utførOgBeregn(
