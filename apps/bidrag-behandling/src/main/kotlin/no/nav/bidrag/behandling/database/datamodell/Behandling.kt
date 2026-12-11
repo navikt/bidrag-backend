@@ -408,6 +408,9 @@ open class Behandling(
             )
         }
 
+    // Varslet hjemmel gjelder bare barna som er tatt opp etter forskotteringsloven
+    private fun kanHaVarsletHjemmel(søknadsbarn: Rolle) = !søknadsbarn.erRevurderingsbarn && erTattOppEtterForskotteringsloven(søknadsbarn)
+
     private fun erVirkningstidspunktLikt(sb1: Rolle, sb2: Rolle): Boolean {
         fun Rolle.normalisertNotat(type: NotatGrunnlag.NotatType) = notat
             .find { it.type == type && it.erDelAvBehandlingen }
@@ -420,8 +423,7 @@ open class Behandling(
             sb1.beregnTil == sb2.beregnTil &&
             sb1.avslag == sb2.avslag &&
             sb1.årsak == sb2.årsak &&
-            (sb1.erRevurderingsbarn || sb2.erRevurderingsbarn || sb1.varsletHjemmelListe.toSet() == sb2.varsletHjemmelListe.toSet()) &&
-            erTattOppEtterForskotteringsloven(sb1) == erTattOppEtterForskotteringsloven(sb2) &&
+            (!kanHaVarsletHjemmel(sb1) || !kanHaVarsletHjemmel(sb2) || sb1.varsletHjemmelListe.toSet() == sb2.varsletHjemmelListe.toSet()) &&
             sb1.normalisertNotat(NotatGrunnlag.NotatType.VIRKNINGSTIDSPUNKT) ==
             sb2.normalisertNotat(NotatGrunnlag.NotatType.VIRKNINGSTIDSPUNKT) &&
             sb1.normalisertNotat(NotatGrunnlag.NotatType.VIRKNINGSTIDSPUNKT_VURDERING_AV_SKOLEGANG) ==

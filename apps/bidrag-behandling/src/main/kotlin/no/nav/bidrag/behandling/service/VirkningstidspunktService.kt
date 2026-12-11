@@ -21,6 +21,7 @@ import no.nav.bidrag.behandling.transformers.erBidrag
 import no.nav.bidrag.behandling.transformers.erTattOppEtterForskotteringsloven
 import no.nav.bidrag.behandling.transformers.tilType
 import no.nav.bidrag.behandling.transformers.valider
+import no.nav.bidrag.behandling.transformers.validerKanOppdatere
 import no.nav.bidrag.behandling.transformers.vedtak.finnStønadsendringNyesteIdent
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregnTilDatoBehandling
 import no.nav.bidrag.behandling.ugyldigForespørsel
@@ -188,6 +189,7 @@ class VirkningstidspunktService(
         .findBehandlingById(behandlingsid)
         .orElseThrow { behandlingNotFoundException(behandlingsid) }
         .let { behandling ->
+            behandling.validerKanOppdatere()
             val søknadsbarn = request.validerOgFinnSøknadsbarn(behandling)
             søknadsbarn.forEach { it.varsletHjemmelListe = request.varsletHjemmel }
             behandling
@@ -687,6 +689,13 @@ class VirkningstidspunktService(
             behandling,
             tvingEndring = true,
         )
+        // Varslet hjemmel gjelder bare barna som er tatt opp etter forskotteringsloven
+        val barnMedVarsletHjemmel = søknadsbarn.filter { !it.erRevurderingsbarn && behandling.erTattOppEtterForskotteringsloven(it) }
+        val varsletHjemmel =
+            (barnMedEldstVirkningstidspunkt.takeIf { it in barnMedVarsletHjemmel } ?: barnMedVarsletHjemmel.firstOrNull())?.varsletHjemmelListe
+        if (varsletHjemmel != null) {
+            barnMedVarsletHjemmel.forEach { it.varsletHjemmelListe = varsletHjemmel }
+        }
         var nyNotat = barnMedEldstVirkningstidspunkt.notat.find { it.type == NotatGrunnlag.NotatType.VIRKNINGSTIDSPUNKT }?.innhold ?: ""
         søknadsbarn.forEach {
             if (it.id != barnMedEldstVirkningstidspunkt.id) {

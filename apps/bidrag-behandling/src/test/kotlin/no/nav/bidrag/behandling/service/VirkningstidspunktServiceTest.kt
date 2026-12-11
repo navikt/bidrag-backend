@@ -26,6 +26,7 @@ import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterVarsletHjemmelRequestD
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdatereVirkningstidspunkt
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdatereVirkningstidspunktBegrunnelseDto
 import no.nav.bidrag.behandling.dto.v2.behandling.OppdatereBegrunnelse
+import no.nav.bidrag.behandling.service.forholdsmessigfordeling.kopierRolle
 import no.nav.bidrag.behandling.transformers.behandling.tilDto
 import no.nav.bidrag.behandling.transformers.grunnlag.tilGrunnlagPerson
 import no.nav.bidrag.behandling.transformers.opphørSisteTilDato
@@ -709,6 +710,43 @@ class VirkningstidspunktServiceTest : CommonMockServiceTest() {
 
             barn1.varsletHjemmelListe shouldBe listOf(varsletBarnetillegg)
             barn2.varsletHjemmelListe shouldBe listOf(varsletBarnetillegg)
+        }
+
+        @Test
+        fun `skal avvise varslet hjemmel når vedtaket er fattet`() {
+            val (behandling, barn1, _) = opprettBehandlingMedBarnIToSaker()
+            behandling.søknadstype = Behandlingstype.BEGRENSET_REVURDERING
+            behandling.vedtaksid = 1
+            val varsletBarnetillegg = VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD, YearMonth.parse("2025-02"))
+
+            shouldThrow<HttpClientErrorException> {
+                virkningstidspunktService.oppdaterVarsletHjemmel(
+                    behandling.id!!,
+                    OppdaterVarsletHjemmelRequestDto(idRolle = barn1.id!!, varsletHjemmel = listOf(varsletBarnetillegg)),
+                )
+            }
+
+            barn1.varsletHjemmelListe shouldHaveSize 0
+        }
+
+        @Test
+        fun `skal bruke samme varslet hjemmel for alle barna når samme virkningstidspunkt brukes for alle barna`() {
+            val (behandling, barn1, barn2) = opprettBehandlingMedBarnIToSaker()
+            behandling.søknadstype = Behandlingstype.BEGRENSET_REVURDERING
+            barn1.varsletHjemmelListe = listOf(VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD, YearMonth.parse("2025-02")))
+
+            virkningstidspunktService.brukSammeVirkningstidspunktForAlleBarn(behandling.id!!)
+
+            barn1.varsletHjemmelListe shouldBe barn2.varsletHjemmelListe
+        }
+
+        @Test
+        fun `skal ta med varslet hjemmel når barnet kopieres til en annen behandling`() {
+            val (behandling, barn1, _) = opprettBehandlingMedBarnIToSaker()
+            val varsletHjemmel = listOf(VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_75_ANDRE_LEDD, YearMonth.parse("2025-02")))
+            barn1.varsletHjemmelListe = varsletHjemmel
+
+            barn1.kopierRolle(behandling, bmFnr = null).varsletHjemmelListe shouldBe varsletHjemmel
         }
 
         @Test
