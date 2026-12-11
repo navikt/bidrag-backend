@@ -66,15 +66,13 @@ class ForholdsmessigFordelingKravhaverService(
     private fun kanOppretteRevurderingssøknadForBarn(
         parter: List<PartISøknad>,
         løpendeBidraggsaker: List<LøpendeBidragSakPeriode>,
-    ): Boolean {
-        return parter.filterBarnUnderBehandling()
-            .none { sb ->
-                løpendeBidraggsaker.any { løpendeBidrag ->
-                    løpendeBidrag.kravhaver.verdi == sb.personident &&
-                        løpendeBidrag.valutakoder.any { it != Valutakode.NOK }
-                }
+    ): Boolean = parter.filterBarnUnderBehandling()
+        .none { sb ->
+            løpendeBidraggsaker.any { løpendeBidrag ->
+                løpendeBidrag.kravhaver.verdi == sb.personident &&
+                    løpendeBidrag.valutakoder.any { it != Valutakode.NOK }
             }
-    }
+        }
 
     private fun kanOppretteRevurderingssøknadForSak(saksnummer: String): Boolean {
         val sak = sakConsumer.hentSak(saksnummer)
