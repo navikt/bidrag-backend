@@ -18,6 +18,7 @@ import no.nav.bidrag.behandling.consumer.BidragTilgangskontrollConsumer
 import no.nav.bidrag.behandling.consumer.BidragVedtakConsumer
 import no.nav.bidrag.behandling.database.datamodell.GebyrRolle
 import no.nav.bidrag.behandling.database.datamodell.GebyrRolleSøknad
+import no.nav.bidrag.behandling.database.datamodell.Rolle
 import no.nav.bidrag.behandling.database.datamodell.extensions.BehandlingMetadataDo
 import no.nav.bidrag.behandling.database.datamodell.extensions.BehandlingMetadataDo.Companion.FF_SIST_SYNKRONISERT
 import no.nav.bidrag.behandling.database.datamodell.extensions.BehandlingMetadataDo.Companion.NOTATBESTILLINGER
@@ -658,6 +659,41 @@ class ForholdsmessigFordelingServiceSynkroniseringTest {
 
         behandling.roller shouldHaveSize antallRollerFør + 1
         behandling.roller.filter { it.ident == tidligereIdent } shouldHaveSize 0
+    }
+
+    @Test
+    fun `skal bruke rollen med samme stonadstype nar barnet har roller pa to identer`() {
+        stubPersonConsumer()
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(generateId = true, typeBehandling = TypeBehandling.BIDRAG)
+        behandling.vedtakstype = Vedtakstype.KLAGE
+        behandling.forholdsmessigFordeling = ForholdsmessigFordeling(erHovedbehandling = true)
+        val barn = behandling.søknadsbarn.first().also { it.stønadstype = Stønadstype.BIDRAG18AAR }
+        val tidligereIdent = genererFødselsnummer()
+        // Barnet har bidrag på gammel ident og 18-årsbidrag på ny ident. Bidragsrollen ligger først.
+        val bidragRolle =
+            Rolle(behandling = behandling, rolletype = Rolletype.BARN, ident = tidligereIdent, fødselsdato = barn.fødselsdato, id = 999)
+                .also { it.stønadstype = Stønadstype.BIDRAG }
+        listOf(bidragRolle).plus(behandling.roller).also { behandling.roller.clear() }.let { behandling.roller.addAll(it) }
+        val antallRollerFør = behandling.roller.size
+        val søknad =
+            opprettFFSøknad(behandling, Behandlingstype.KLAGE, barnIdent = barn.ident!!).let {
+                it.copy(
+                    behandlingsid = null,
+                    behandlingstema = Behandlingstema.BIDRAG_18_ÅR,
+                    partISøknadListe =
+                    it.partISøknadListe +
+                        PartISøknad(personident = genererFødselsnummer(), rolletype = Rolletype.BARN, behandlingstatus = Behandlingstatus.UNDER_BEHANDLING),
+                )
+            }
+        every { sakConsumer.hentSakerPerson(any()) } returns emptyList()
+        every { behandlingRepository.finnÅpneBidragsbehandlingerForBp(any(), any()) } returns emptyList()
+        every { behandlingService.sendOppdatertHendelse(any(), any()) } returns Unit
+        every { behandlingService.lagreBehandling(any()) } answers { firstArg() }
+
+        serviceMedIdentbytte(tidligereIdent, barn.ident!!).leggTilManglendeBarnFraSøknaderIBehandling(behandling, emptyList(), listOf(søknad))
+
+        behandling.roller shouldHaveSize antallRollerFør + 1
+        behandling.roller.filter { it.stønadstype == Stønadstype.BIDRAG18AAR && it.ident == barn.ident } shouldHaveSize 1
     }
 
     @Test

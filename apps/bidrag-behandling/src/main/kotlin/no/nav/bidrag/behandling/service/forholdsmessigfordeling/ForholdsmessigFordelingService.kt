@@ -448,7 +448,14 @@ class ForholdsmessigFordelingService(
         ident: String,
         rolletype: Rolletype,
         gjeldende: (String) -> String,
-    ): String = roller.find { it.rolletype == rolletype && it.ident != null && gjeldende(it.ident!!) == gjeldende(ident) }?.ident ?: ident
+        stønadstype: Stønadstype? = null,
+    ): String = roller
+        .find {
+            it.rolletype == rolletype &&
+                it.ident != null &&
+                gjeldende(it.ident!!) == gjeldende(ident) &&
+                (stønadstype == null || it.stønadstype == null || it.stønadstype == stønadstype)
+        }?.ident ?: ident
 
     private fun finnEksisterendeSøknadsbarn(
         behandling: Behandling,
@@ -1196,7 +1203,7 @@ class ForholdsmessigFordelingService(
                             rolletype = it.rolletype,
                             fødselsdato = hentPersonFødselsdato(it.personident!!),
                             // Identen til rollen i behandlingen, hvis barnet er der på en annen ident, slik at barnet ikke legges til på nytt.
-                            ident = Personident(behandling.identIBehandling(it.personident!!, it.rolletype, gjeldende)),
+                            ident = Personident(behandling.identIBehandling(it.personident!!, it.rolletype, gjeldende, søknad.behandlingstema.tilStønadstype())),
                             behandlingstema = søknad.behandlingstema,
                         )
                     },
