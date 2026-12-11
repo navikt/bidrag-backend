@@ -465,6 +465,7 @@ data class DelberegningBidragTilFordeling(
     val bruttoBidragEtterBarnetilleggBM: BigDecimal = BigDecimal.ZERO,
     val erBidragJustertForNettoBarnetilleggBM: Boolean = false,
     val erBegrensetTilForskudd: Boolean = false,
+    val erLøpendeBidragVidereført: Boolean = false,
 ) : Delberegning
 
 data class DelberegningSumBidragTilFordeling(

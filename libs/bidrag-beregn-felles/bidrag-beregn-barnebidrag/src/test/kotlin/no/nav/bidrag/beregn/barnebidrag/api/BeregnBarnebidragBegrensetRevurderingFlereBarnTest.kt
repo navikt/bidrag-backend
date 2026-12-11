@@ -98,6 +98,22 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
     }
 
     @Test
+    fun `løpende bidrag over forskuddet skal dekkes av evnen før resten fordeles når bidraget løper videre uendret`() {
+        // Barn A beholder løpende bidrag på 4000, som er høyere enn forskuddet. Evnen på 8297 dekker da bidraget og samværsfradraget
+        // til barn A først, og barn B får det som er igjen av evnen etter eget samværsfradrag. Uten dette ville barn B fått 5470.
+        val resultat = beregn(
+            barnA to Barn(løpendeForskudd = 2000, løpendeBidrag = BigDecimal(4000)),
+            barnB to Barn(løpendeForskudd = 7000),
+        )
+
+        assertSoftly {
+            resultat.sluttberegning(barnA, 2024, 12).uendretBidrag shouldBe true
+            resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(4000)
+            resultat.beløp(barnB, 2024, 12) shouldBe BigDecimal(3410)
+        }
+    }
+
+    @Test
     fun `varsel om forholdsmessig fordeling skal gjelde fra måneden det er varslet fra`() {
         val resultat = beregn(
             barnA to Barn(løpendeForskudd = 2000, varsletForholdsmessigFordelingFra = YearMonth.of(2024, 10)),
@@ -167,7 +183,12 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
         }
     }
 
-    private data class Barn(val løpendeForskudd: Int?, val varsletForholdsmessigFordelingFra: YearMonth? = null, val begrensetRevurdering: Boolean = true)
+    private data class Barn(
+        val løpendeForskudd: Int?,
+        val varsletForholdsmessigFordelingFra: YearMonth? = null,
+        val begrensetRevurdering: Boolean = true,
+        val løpendeBidrag: BigDecimal = BigDecimal(1000),
+    )
 
     private fun beregn(vararg barn: Pair<String, Barn>): List<BeregnetBarnebidragResultatV2> {
         val request: List<BeregnGrunnlag> =
@@ -182,7 +203,7 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
                 beregnGrunnlag.copy(
                     grunnlagListe = beregnGrunnlag.grunnlagListe.map { it.medInntektBP(500000) } + listOfNotNull(
                         søknad(referanse, oppsett.begrensetRevurdering),
-                        beløpshistorikk(referanse, Grunnlagstype.BELØPSHISTORIKK_BIDRAG, løpendeBidrag),
+                        beløpshistorikk(referanse, Grunnlagstype.BELØPSHISTORIKK_BIDRAG, oppsett.løpendeBidrag),
                         oppsett.løpendeForskudd?.let { beløpshistorikk(referanse, Grunnlagstype.BELØPSHISTORIKK_FORSKUDD, BigDecimal(it)) },
                         oppsett.varsletForholdsmessigFordelingFra?.let { varsletForholdsmessigFordeling(referanse, it) },
                     ),

@@ -214,7 +214,8 @@ data class BidragTilFordelingBeregningGrunnlag(
     val forskuddBeregningGrunnlag: ForskuddBeregningGrunnlag? = null,
 )
 
-data class ForskuddBeregningGrunnlag(val referanse: String, val løpendeForskudd: BigDecimal)
+/** @param løpendeBidrag bidraget som løper for barnet fra før. Er det høyere enn forskuddet, løper det videre uendret. */
+data class ForskuddBeregningGrunnlag(val referanse: String, val løpendeForskudd: BigDecimal, val løpendeBidrag: BigDecimal? = null)
 
 data class BidragTilFordelingBeregningResultat(
     val uMinusNettoBarnetilleggBM: BigDecimal,
@@ -225,6 +226,7 @@ data class BidragTilFordelingBeregningResultat(
     val erBidragJustertForNettoBarnetilleggBM: Boolean,
     val erAvslag: Boolean,
     val erBegrensetTilForskudd: Boolean = false,
+    val erLøpendeBidragVidereført: Boolean = false,
     val grunnlagsreferanseListe: List<String> = emptyList(),
 )
 
@@ -233,6 +235,8 @@ data class BidragTilFordelingDelberegningPeriodeGrunnlag(val referanse: String, 
 data class BidragTilFordelingDelberegningBeregningGrunnlag(
     val referanse: String,
     val bidragTilFordeling: BigDecimal,
+    /** Bidraget løper videre uendret og kan ikke reduseres i fordelingen */
+    val erLøpendeBidragVidereført: Boolean = false,
 )
 
 data class SumBidragTilFordelingPeriodeGrunnlag(

@@ -76,8 +76,16 @@ internal object EndeligBidragBeregningV2 {
         // Begrenset revurdering: når forskotteringsloven § 3 er eneste hjemmel kan bidraget ikke settes høyere enn forskuddet. Da er det
         // forskuddet (pluss samværsfradraget, som trekkes fra til slutt) som skal dekkes av evnen til BP.
         val forskuddMedSamværsfradrag = grunnlag.forskuddBeregningGrunnlag?.let { it.løpendeForskudd + samværsfradrag }
-        val erBegrensetTilForskudd = forskuddMedSamværsfradrag != null && bidragTilFordelingFørForskudd > forskuddMedSamværsfradrag
-        val bidragTilFordeling = if (erBegrensetTilForskudd) forskuddMedSamværsfradrag!! else bidragTilFordelingFørForskudd
+        // Et løpende bidrag som er høyere enn forskuddet løper videre uendret. Da er det det løpende bidraget BP betaler, og det er det
+        // beløpet evnen skal dekke før resten av evnen fordeles mellom de andre barna.
+        val videreførtLøpendeBidrag = grunnlag.forskuddBeregningGrunnlag?.let { forskudd -> forskudd.løpendeBidrag?.takeIf { it > forskudd.løpendeForskudd } }
+        val erBegrensetTilForskudd =
+            videreførtLøpendeBidrag == null && forskuddMedSamværsfradrag != null && bidragTilFordelingFørForskudd > forskuddMedSamværsfradrag
+        val bidragTilFordeling = when {
+            videreførtLøpendeBidrag != null -> videreførtLøpendeBidrag + samværsfradrag
+            erBegrensetTilForskudd -> forskuddMedSamværsfradrag!!
+            else -> bidragTilFordelingFørForskudd
+        }
         val nettoBidragEtterBarnetilleggBM = maxOf(bidragTilFordeling - samværsfradrag, BigDecimal.ZERO)
         // Uten sjekken på barnetillegg blir flagget satt når U er 0 (f.eks. ved forpleining), selv om BM ikke har barnetillegg
         val erBidragJustertForNettoBarnetilleggBM =
@@ -99,13 +107,14 @@ internal object EndeligBidragBeregningV2 {
             erBidragJustertForNettoBarnetilleggBM = erBidragJustertForNettoBarnetilleggBM,
             erAvslag = barnetErSelvforsørget || søknadsbarnetBorHosBP || bidragIkkeBeregnetDeltBosted || forpleiningDekkerUnderholdskostnaden,
             erBegrensetTilForskudd = erBegrensetTilForskudd,
+            erLøpendeBidragVidereført = videreførtLøpendeBidrag != null,
             grunnlagsreferanseListe = listOfNotNull(
                 grunnlag.underholdskostnadBeregningGrunnlag.referanse,
                 grunnlag.bpAndelUnderholdskostnadBeregningGrunnlag.referanse,
                 grunnlag.barnetilleggBMBeregningGrunnlag?.referanse,
                 grunnlag.samværsfradragBeregningGrunnlag.referanse,
                 grunnlag.bidragspliktigesAndelDeltBostedBeregningGrunnlag?.referanse,
-                grunnlag.forskuddBeregningGrunnlag?.referanse.takeIf { erBegrensetTilForskudd },
+                grunnlag.forskuddBeregningGrunnlag?.referanse.takeIf { erBegrensetTilForskudd || videreførtLøpendeBidrag != null },
             ),
         )
     }
@@ -117,8 +126,10 @@ internal object EndeligBidragBeregningV2 {
                 grunnlag.bidragTilFordelingPrivatAvtaleBeregningGrunnlagListe.sumOf { it.bidragTilFordeling }
             ).avrundetMedToDesimaler,
         sumPrioriterteBidragTilFordeling = (
-            grunnlag.bidragTilFordelingLøpendeBidragBeregningGrunnlagListe.filter { !it.erNorskBidrag || it.erOppfostringsbidrag }
-                .sumOf { it.bidragTilFordeling } +
+            // Bidrag som løper videre uendret i en begrenset revurdering kan ikke reduseres, og dekkes derfor av evnen først
+            grunnlag.bidragTilFordelingBeregningGrunnlagListe.filter { it.erLøpendeBidragVidereført }.sumOf { it.bidragTilFordeling } +
+                grunnlag.bidragTilFordelingLøpendeBidragBeregningGrunnlagListe.filter { !it.erNorskBidrag || it.erOppfostringsbidrag }
+                    .sumOf { it.bidragTilFordeling } +
                 grunnlag.bidragTilFordelingPrivatAvtaleBeregningGrunnlagListe.filterNot { it.erNorskBidrag }.sumOf { it.bidragTilFordeling }
             ).avrundetMedToDesimaler,
         erKompletteGrunnlagForAlleLøpendeBidrag = grunnlag.bidragTilFordelingLøpendeBidragBeregningGrunnlagListe.isEmpty(),

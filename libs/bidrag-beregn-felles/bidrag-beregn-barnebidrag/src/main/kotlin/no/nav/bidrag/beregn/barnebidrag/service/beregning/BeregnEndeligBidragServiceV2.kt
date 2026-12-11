@@ -263,7 +263,8 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             .count { it.innhold.periode.inneholder(vedtaksmåned) }
 
         // Bidrag som har forskuddet som eneste hjemmel kan ikke settes høyere enn forskuddet, og teller derfor ikke med mer enn forskuddet
-        // (pluss samværsfradraget, som trekkes fra til slutt) når evnen vurderes
+        // (pluss samværsfradraget, som trekkes fra til slutt) når evnen vurderes. Er det løpende bidraget høyere enn forskuddet, løper det
+        // videre uendret, og da teller det løpende bidraget.
         val reduksjonTilForskudd = begrensetRevurderingPerOpprinneligBarn.sumOf { (søknadsbarnReferanse, begrensetRevurdering) ->
             val hjemmel = begrensetRevurdering?.tilBeregningGrunnlag(vedtaksmåned)
             val løpendeForskudd = hjemmel?.løpendeForskudd
@@ -284,7 +285,12 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                         .firstOrNull { it.gjelderBarnReferanse == søknadsbarnReferanse && it.innhold.periode.inneholder(vedtaksmåned) }
                         ?.innhold?.beløp ?: BigDecimal.ZERO
                 }
-                maxOf(bidragTilFordeling - (løpendeForskudd + samværsfradrag), BigDecimal.ZERO)
+                val videreførtLøpendeBidrag = hjemmel.løpendeBidrag?.takeIf { it > løpendeForskudd }
+                if (videreførtLøpendeBidrag != null) {
+                    bidragTilFordeling - (videreførtLøpendeBidrag + samværsfradrag)
+                } else {
+                    maxOf(bidragTilFordeling - (løpendeForskudd + samværsfradrag), BigDecimal.ZERO)
+                }
             }
         }
 
@@ -1279,7 +1285,11 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         val forskuddReferanse = begrensetRevurderingPeriodeGrunnlag?.beløpshistorikkForskuddPeriodeGrunnlag?.referanse
         val forskuddBeregningGrunnlag =
             if (begrensetRevurdering?.erBegrensetTilForskudd == true && begrensetRevurdering.løpendeForskudd != null && forskuddReferanse != null) {
-                ForskuddBeregningGrunnlag(referanse = forskuddReferanse, løpendeForskudd = begrensetRevurdering.løpendeForskudd)
+                ForskuddBeregningGrunnlag(
+                    referanse = forskuddReferanse,
+                    løpendeForskudd = begrensetRevurdering.løpendeForskudd,
+                    løpendeBidrag = begrensetRevurdering.løpendeBidrag,
+                )
             } else {
                 null
             }
@@ -1320,6 +1330,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                             bruttoBidragEtterBarnetilleggBM = it.resultat.bruttoBidragEtterBarnetilleggBM,
                             erBidragJustertForNettoBarnetilleggBM = it.resultat.erBidragJustertForNettoBarnetilleggBM,
                             erBegrensetTilForskudd = it.resultat.erBegrensetTilForskudd,
+                            erLøpendeBidragVidereført = it.resultat.erLøpendeBidragVidereført,
                         ),
                     ),
                     grunnlagsreferanseListe = it.resultat.grunnlagsreferanseListe.sorted(),
@@ -1364,6 +1375,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                 BidragTilFordelingDelberegningBeregningGrunnlag(
                     referanse = it.referanse,
                     bidragTilFordeling = it.bidragTilFordelingPeriode.bidragTilFordeling,
+                    erLøpendeBidragVidereført = it.bidragTilFordelingPeriode.erLøpendeBidragVidereført,
                 )
             }
 
