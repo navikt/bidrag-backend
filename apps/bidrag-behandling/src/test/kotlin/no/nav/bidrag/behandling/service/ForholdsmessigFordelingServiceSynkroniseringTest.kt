@@ -629,6 +629,38 @@ class ForholdsmessigFordelingServiceSynkroniseringTest {
     }
 
     @Test
+    fun `skal bare legge til det manglende barnet nar soknaden ogsa har et eksisterende barn pa en tidligere ident`() {
+        stubPersonConsumer()
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(generateId = true, typeBehandling = TypeBehandling.BIDRAG)
+        behandling.vedtakstype = Vedtakstype.KLAGE
+        behandling.forholdsmessigFordeling = ForholdsmessigFordeling(erHovedbehandling = true)
+        val barn = behandling.søknadsbarn.first().also { it.stønadstype = Stønadstype.BIDRAG }
+        // Rolle.hashCode bruker stønadstypen, så settet bygges på nytt etter endringen, slik som når rollene leses fra databasen.
+        behandling.roller.toList().also { behandling.roller.clear() }.let { behandling.roller.addAll(it) }
+        val tidligereIdent = genererFødselsnummer()
+        val manglendeBarnIdent = genererFødselsnummer()
+        val antallRollerFør = behandling.roller.size
+        val søknad =
+            opprettFFSøknad(behandling, Behandlingstype.KLAGE, barnIdent = tidligereIdent).let {
+                it.copy(
+                    behandlingsid = null,
+                    partISøknadListe =
+                    it.partISøknadListe +
+                        PartISøknad(personident = manglendeBarnIdent, rolletype = Rolletype.BARN, behandlingstatus = Behandlingstatus.UNDER_BEHANDLING),
+                )
+            }
+        every { sakConsumer.hentSakerPerson(any()) } returns emptyList()
+        every { behandlingRepository.finnÅpneBidragsbehandlingerForBp(any(), any()) } returns emptyList()
+        every { behandlingService.sendOppdatertHendelse(any(), any()) } returns Unit
+        every { behandlingService.lagreBehandling(any()) } answers { firstArg() }
+
+        serviceMedIdentbytte(tidligereIdent, barn.ident!!).leggTilManglendeBarnFraSøknaderIBehandling(behandling, emptyList(), listOf(søknad))
+
+        behandling.roller shouldHaveSize antallRollerFør + 1
+        behandling.roller.filter { it.ident == tidligereIdent } shouldHaveSize 0
+    }
+
+    @Test
     fun `skal ikke legge til revurderingsbarn fra ff soknad nar soknaden har barnet pa en tidligere ident`() {
         stubPersonConsumer()
         val behandling = opprettGyldigBehandlingForBeregningOgVedtak(generateId = true, typeBehandling = TypeBehandling.BIDRAG)
@@ -682,18 +714,18 @@ class ForholdsmessigFordelingServiceSynkroniseringTest {
         gjeldendeIdent: String,
     ): ForholdsmessigFordelingService {
         val identConsumer = mockk<IdentConsumer>()
-        every { identConsumer.hentPersonidenterBulk(any()) } answers {
-            firstArg<Set<String>>().associateWith { ident ->
-                if (ident == tidligereIdent || ident == gjeldendeIdent) {
-                    listOf(
-                        PersonidentDto(gjeldendeIdent, false, Identgruppe.FOLKEREGISTERIDENT),
-                        PersonidentDto(tidligereIdent, true, Identgruppe.FOLKEREGISTERIDENT),
-                    )
-                } else {
-                    listOf(PersonidentDto(ident, false, Identgruppe.FOLKEREGISTERIDENT))
-                }
+        val identer = { ident: String ->
+            if (ident == tidligereIdent || ident == gjeldendeIdent) {
+                listOf(
+                    PersonidentDto(gjeldendeIdent, false, Identgruppe.FOLKEREGISTERIDENT),
+                    PersonidentDto(tidligereIdent, true, Identgruppe.FOLKEREGISTERIDENT),
+                )
+            } else {
+                listOf(PersonidentDto(ident, false, Identgruppe.FOLKEREGISTERIDENT))
             }
         }
+        every { identConsumer.hentPersonidenterBulk(any()) } answers { firstArg<Set<String>>().associateWith(identer) }
+        every { identConsumer.hentPersonidenter(any()) } answers { identer(firstArg()) }
         return ForholdsmessigFordelingService(
             sakConsumer,
             behandlingRepository,

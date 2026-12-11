@@ -47,4 +47,19 @@ class BarnNøkkelTest {
 
         nøkkel.søknadsbarn(søknadsbarn(tidligereIdent, Stønadstype.BIDRAG)) shouldNotBe nøkkel.kravhaver(kravhaver)
     }
+
+    @Test
+    fun `skal finne kravhaveren for barnet når kravhaveren har en tidligere ident`() {
+        val kravhaver = SakKravhaver(saksnummer = "2600001", kravhaver = tidligereIdent, stønadstype = Stønadstype.BIDRAG)
+        val annenKravhaver = SakKravhaver(saksnummer = "2600001", kravhaver = genererFødselsnummer(), stønadstype = Stønadstype.BIDRAG)
+
+        nøkkel.finnKravhaver(listOf(annenKravhaver, kravhaver), søknadsbarn(gjeldendeIdent, Stønadstype.BIDRAG)) shouldBe kravhaver
+    }
+
+    @Test
+    fun `skal ikke finne kravhaveren for barnet med en annen stønadstype`() {
+        val kravhaver = SakKravhaver(saksnummer = "2600001", kravhaver = tidligereIdent, stønadstype = Stønadstype.BIDRAG18AAR)
+
+        nøkkel.finnKravhaver(listOf(kravhaver), søknadsbarn(gjeldendeIdent, Stønadstype.BIDRAG)) shouldBe null
+    }
 }

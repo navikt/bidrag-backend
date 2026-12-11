@@ -34,6 +34,7 @@ import no.nav.bidrag.behandling.service.VirkningstidspunktService
 import no.nav.bidrag.behandling.service.hentPersonFødselsdato
 import no.nav.bidrag.behandling.service.hentSak
 import no.nav.bidrag.behandling.transformers.behandling.erSamme
+import no.nav.bidrag.behandling.transformers.behandling.erSammePerson
 import no.nav.bidrag.behandling.transformers.behandling.oppdaterBehandlingEtterOppdatertRoller
 import no.nav.bidrag.behandling.transformers.finnPeriodeLøperBidrag
 import no.nav.bidrag.behandling.transformers.finnSistePeriodeLøpendePeriodeInnenforSøktFomDato
@@ -390,6 +391,12 @@ class ForholdsmessigFordelingService(
         fun søknadsbarn(rolle: Rolle) = "${gjeldendeIdent(rolle.ident!!)}_${rolle.stønadstype ?: rolle.behandling.stonadstype ?: "null"}"
 
         fun kravhaver(kravhaver: SakKravhaver) = "${gjeldendeIdent(kravhaver.kravhaver)}_${kravhaver.stønadstype ?: "null"}"
+
+        /** Kravhaveren for [barn], også når kravhaveren og barnet har ulike identer for samme person. */
+        fun finnKravhaver(
+            kravhavere: Collection<SakKravhaver>,
+            barn: Rolle,
+        ) = kravhavere.find { erSammePerson(gjeldendeIdent(barn.ident!!), barn.stønadstype, gjeldendeIdent(it.kravhaver), it.stønadstype) }
     }
 
     private fun barnNøkkel(
@@ -519,7 +526,7 @@ class ForholdsmessigFordelingService(
 
         behandling.søknadsbarn.forEach { barn ->
             if (barn.forholdsmessigFordeling == null) {
-                val sakKravhaverSøknadsbarn = søknaderSøknadsbarn.find { it.erSammePerson(barn.ident!!, barn.stønadstype) }
+                val sakKravhaverSøknadsbarn = nøkkel.finnKravhaver(søknaderSøknadsbarn, barn)
 
                 val søknadsdetaljer =
                     if (sakKravhaverSøknadsbarn != null) {
@@ -1188,7 +1195,8 @@ class ForholdsmessigFordelingService(
                         OpprettRolleDto(
                             rolletype = it.rolletype,
                             fødselsdato = hentPersonFødselsdato(it.personident!!),
-                            ident = Personident(it.personident!!),
+                            // Identen til rollen i behandlingen, hvis barnet er der på en annen ident, slik at barnet ikke legges til på nytt.
+                            ident = Personident(behandling.identIBehandling(it.personident!!, it.rolletype, gjeldende)),
                             behandlingstema = søknad.behandlingstema,
                         )
                     },
