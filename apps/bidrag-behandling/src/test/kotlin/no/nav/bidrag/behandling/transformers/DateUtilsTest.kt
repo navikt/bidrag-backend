@@ -2,8 +2,10 @@ package no.nav.bidrag.behandling.transformers
 
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.shouldBe
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import org.junit.Test
+import java.time.LocalDate
 import java.time.YearMonth
 
 class DateUtilsTest {
@@ -46,5 +48,11 @@ class DateUtilsTest {
         val resultat = perioder.filtrerMatchendePeriode(sokeperiode)
 
         resultat.shouldBeEmpty()
+    }
+
+    @Test
+    fun `skal utlede inklusiv sluttdato i maneden barnet fyller 18 ar`() {
+        LocalDate.of(2020, 5, 1).tomDato18årsBidrag() shouldBe LocalDate.of(2038, 5, 31)
+        LocalDate.of(2020, 2, 29).tomDato18årsBidrag() shouldBe LocalDate.of(2038, 2, 28)
     }
 }
