@@ -806,7 +806,8 @@ class GrunnlagService(
                 Stønadstype.BIDRAG18AAR -> Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG_18_ÅR
                 else -> return emptyMap()
             }
-        behandling.søknadsbarn.filter { it.stønadstype == null || it.stønadstype == stønadstype }.forEach { sb ->
+        // Forskuddet hentes for alle søknadsbarn, også når barnets egen stønadstype er bidrag
+        behandling.søknadsbarn.filter { stønadstype == Stønadstype.FORSKUDD || it.stønadstype == null || it.stønadstype == stønadstype }.forEach { sb ->
             try {
                 val eksisterendeGrunnlag =
                     behandling.grunnlag.hentSisteGrunnlagSomGjelderRolle(sb, type, fraOpprinneligVedtakstidspunkt)
