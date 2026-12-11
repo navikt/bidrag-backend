@@ -12,6 +12,7 @@ import no.nav.bidrag.behandling.database.datamodell.Rolle
 import no.nav.bidrag.behandling.database.datamodell.json.VarsletHjemmel
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
 import no.nav.bidrag.behandling.dto.v2.vedtak.FatteVedtakRequestDto
+import no.nav.bidrag.behandling.transformers.vedtak.tilVedtakDto
 import no.nav.bidrag.behandling.utils.stubPersonConsumer
 import no.nav.bidrag.behandling.utils.testdata.TestDataPerson
 import no.nav.bidrag.behandling.utils.testdata.erstattVariablerITestFil
@@ -148,6 +149,22 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
             periodeFor(varsletFra).skalVæreHøyereEnnForskuddet(vedtak)
             periodeFor(virkning.plusYears(2)).skalVæreHøyereEnnForskuddet(vedtak)
         }
+    }
+
+    @Test
+    fun `skal hente varslet hjemmel fra vedtaket når vedtaket konverteres til behandling`() {
+        val behandling = opprettBegrensetRevurdering()
+        val virkning = YearMonth.from(behandling.virkningstidspunkt)
+        val varsletHjemmel = listOf(VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD, virkning.plusMonths(6)))
+        behandling.leggTilForskudd(ÅrMånedsperiode(virkning.minusYears(1), null))
+        behandling.leggTilBarnetillegg(testdataBarn1, behandling.bidragspliktig!!, medId = true)
+        behandling.søknadsbarn.first().varsletHjemmelListe = varsletHjemmel
+        val vedtak = behandling.fattVedtak()
+        every { vedtakConsumer.hentVedtak(any()) } returns vedtak.tilVedtakDto()
+
+        val behandlingFraVedtak = vedtakService.konverterVedtakTilBehandlingForLesemodus(1)!!
+
+        behandlingFraVedtak.søknadsbarn.first().varsletHjemmelListe shouldBe varsletHjemmel
     }
 
     @Test

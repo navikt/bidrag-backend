@@ -15,6 +15,7 @@ import no.nav.bidrag.behandling.database.datamodell.RolleManueltOverstyrtGebyr
 import no.nav.bidrag.behandling.database.datamodell.Sivilstand
 import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordelingRolle
 import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordelingSøknadBarn
+import no.nav.bidrag.behandling.database.datamodell.json.VarsletHjemmel
 import no.nav.bidrag.behandling.dto.v1.beregning.BeregnetBidragBarnDto
 import no.nav.bidrag.behandling.dto.v1.beregning.DelvedtakDto
 import no.nav.bidrag.behandling.dto.v1.beregning.KlageOmgjøringDetaljer
@@ -97,6 +98,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.ResultatFraVedtakGrunn
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SivilstandPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningGebyr
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SøknadGrunnlag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.VarsletHjemmelGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.VirkningstidspunktGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.erResultatEndringUnderGrenseForPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.erRevurderingsbarn
@@ -1687,6 +1689,11 @@ private fun GrunnlagDto.tilRolle(
             },
             resultatFraVedtakVedInnkrevingsgrunnlag,
         ),
+        varsletHjemmelListe =
+        grunnlagsliste
+            .filtrerOgKonverterBasertPåEgenReferanse<VarsletHjemmelGrunnlag>(Grunnlagstype.VARSLET_HJEMMEL)
+            .filter { it.gjelderBarnReferanse == referanse }
+            .map { VarsletHjemmel(it.innhold.hjemmel, it.innhold.gjelderFra) },
     )
 }
 
