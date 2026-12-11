@@ -4,6 +4,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import io.micrometer.core.instrument.Metrics
 import no.nav.bidrag.cache.annotasjoner.LangCache
 import no.nav.bidrag.commons.security.utils.TokenUtils
+import no.nav.bidrag.domene.organisasjon.Enhetsnummer
 import no.nav.bidrag.tilgangskontroll.konfigurasjon.Cache
 import no.nav.bidrag.tilgangskontroll.model.graph.BrukerEnheterRespons
 import no.nav.bidrag.tilgangskontroll.model.graph.BrukerGrupperResponse
@@ -23,7 +24,6 @@ import org.springframework.web.client.RestClientResponseException
 import org.springframework.web.util.UriComponentsBuilder
 import java.net.URI
 import java.util.concurrent.TimeUnit
-import no.nav.bidrag.domene.organisasjon.Enhetsnummer
 
 private val LOGGER = KotlinLogging.logger { }
 private const val TEMA_BID = "0000-GA-TEMA_BID"
