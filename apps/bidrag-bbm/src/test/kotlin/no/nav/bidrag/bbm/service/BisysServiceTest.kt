@@ -33,6 +33,7 @@ import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.SøknadsknytningStatus
 import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.rolle.SøktAvType
+import no.nav.bidrag.generer.testdata.person.genererFødselsnummer
 import no.nav.bidrag.transport.behandling.beregning.felles.Barn
 import no.nav.bidrag.transport.behandling.beregning.felles.FeilregistrerSøknadRequest
 import no.nav.bidrag.transport.behandling.beregning.felles.FeilregistrerSøknadsBarnRequest
@@ -1889,6 +1890,68 @@ class BisysServiceTest(
             hendelser!!.shouldHaveSize(1)
             hendelser.first().hendelsestype shouldBe "FR"
         }
+    }
+
+    @Test
+    fun `skal feilregistrere barnerollen og ikke en feilregistrert rolle for samme barn på en annen ident`() {
+        val dnrBarn = genererFødselsnummer()
+        val fnrBarn = genererFødselsnummer()
+        Mockito.`when`(identConsumer.hentPersonidenter(fnrBarn)).thenReturn(
+            listOf(
+                PersonidentDto(fnrBarn, false, Identgruppe.FOLKEREGISTERIDENT),
+                PersonidentDto(dnrBarn, true, Identgruppe.FOLKEREGISTERIDENT),
+            ),
+        )
+        testdataManager.lagreKodeSøknadsstatus(
+            listOf(
+                opprettKodeSøknadStatus(kode = "UB", lukketStatus = "0"),
+                opprettKodeSøknadStatus(kode = "FR", lukketStatus = "1"),
+            ),
+        )
+        // Barnet ble lagt til på nytt med ny ident, og den rollen ble feilregistrert. Barnerollen ligger på gammel ident.
+        val roller =
+            testdataManager.lagreRoller(
+                listOf(
+                    opprettRolle(saksnummer = SAKSNUMMER_1, fnr = PERSONIDENT_BP_1, rolletype = "BP"),
+                    opprettRolle(saksnummer = SAKSNUMMER_1, fnr = PERSONIDENT_BM_1, rolletype = "BM"),
+                    opprettRolle(saksnummer = SAKSNUMMER_1, fnr = fnrBarn, rolletype = "FR"),
+                    opprettRolle(saksnummer = SAKSNUMMER_1, fnr = dnrBarn, rolletype = "BA"),
+                ),
+            )
+        val blankett =
+            testdataManager
+                .lagreBlankettListe(listOf(opprettBlankett(saksnummer = SAKSNUMMER_1, søknadFraKode = "BM", søknadstype = "FF")))
+                .first()
+        val søknad =
+            testdataManager
+                .lagreSøknadListe(
+                    listOf(
+                        opprettSøknad(
+                            blankettid = blankett.blankettid!!,
+                            søknadMottattDato = LocalDate.parse("2024-02-01"),
+                            søknadFomDato = LocalDate.parse("2024-01-01"),
+                            søknadsgruppekode = "BI",
+                            saksnummer = SAKSNUMMER_1,
+                            behandlingsid = "1",
+                        ),
+                    ),
+                ).first()
+        testdataManager.lagreSøknadslinjeListe(
+            listOf(
+                opprettSøknadslinje(
+                    søknadsid = søknad.søknadsid!!,
+                    rolleid = roller.single { it.rolletype == "BA" }.rolleid!!,
+                    innbetaltBeløp = null,
+                    søknadsstatuskode = "UB",
+                    gruppeKombinasjonskode = "BI",
+                    saksnummer = SAKSNUMMER_1,
+                ),
+            ),
+        )
+
+        bisysService.feilregistrerSøknadsbarn(FeilregistrerSøknadsBarnRequest(søknadsid = søknad.søknadsid!!, personidentBarn = fnrBarn))
+
+        testdataManager.hentSøknadslinjerForSøknadMedId(søknad.søknadsid!!)!!.first().søknadStatuskode shouldBe "FR"
     }
 
     @Test

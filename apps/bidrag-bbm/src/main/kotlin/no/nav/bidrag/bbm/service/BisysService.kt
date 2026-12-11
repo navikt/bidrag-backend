@@ -8,6 +8,7 @@ import no.nav.bidrag.bbm.exception.mismatchEksisterendeBehandlingsid
 import no.nav.bidrag.bbm.exception.søknadFinnesIkke
 import no.nav.bidrag.bbm.persistence.bisys.entity.Blankett
 import no.nav.bidrag.bbm.persistence.bisys.entity.Hendelse
+import no.nav.bidrag.bbm.persistence.bisys.entity.Rolle
 import no.nav.bidrag.bbm.persistence.bisys.entity.Søknad
 import no.nav.bidrag.bbm.persistence.bisys.entity.Søknadsknytning
 import no.nav.bidrag.bbm.persistence.bisys.entity.Søknadslinje
@@ -28,6 +29,7 @@ import no.nav.bidrag.domene.enums.behandling.Behandlingstema
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.SøknadGruppeKombinasjon
 import no.nav.bidrag.domene.enums.behandling.SøknadsknytningStatus
+import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.rolle.SøktAvType
 import no.nav.bidrag.domene.ident.KanoniskPersonidentitet
 import no.nav.bidrag.domene.ident.Personident
@@ -835,17 +837,16 @@ class BisysService(
                 HttpClientErrorException(HttpStatus.BAD_REQUEST, melding)
             }
 
-        val erBarnet = identConsumer.sammePersonSom(request.personidentBarn)
+        val søknadslinjer = søknadslinjeRepository.finnSøknadslinjerForSøknad(request.søknadsid)
         val rolleid =
             rolleRepository
                 .finnRollerISak(søknad.saksnummer)
-                .firstOrNull { erBarnet(it.fnr) }
+                .velgRolleFor(identConsumer.sammePersonSom(request.personidentBarn), søknadslinjer)
                 ?.rolleid ?: throw HttpClientErrorException(
                 HttpStatus.BAD_REQUEST,
                 "Fant ikke rolle for barn med personident: ${request.personidentBarn}",
             )
 
-        val søknadslinjer = søknadslinjeRepository.finnSøknadslinjerForSøknad(request.søknadsid)
         val søknadslinjeBarn = søknadslinjer.filter { it.rolleid == rolleid }
 
         søknadslinjeBarn.forEach {
@@ -908,21 +909,18 @@ class BisysService(
             throw HttpClientErrorException(HttpStatus.BAD_REQUEST, melding)
         }
 
-        val erBarnet = identConsumer.sammePersonSom(request.personidentBarn)
+        val søknadslinjer =
+            søknadslinjeRepository.finnSøknadslinjerForSøknad(søknad.søknadsid!!)
         val rolleid =
             rolleRepository
                 .finnRollerISak(søknad.saksnummer)
-                .firstOrNull { erBarnet(it.fnr) }
+                .velgRolleFor(identConsumer.sammePersonSom(request.personidentBarn), søknadslinjer)
                 ?.rolleid ?: throw HttpClientErrorException(
                 HttpStatus.BAD_REQUEST,
                 "Fant ikke rolle for barn med personident: ${request.personidentBarn}",
             )
 
-        val søknadslinjer =
-            søknadslinjeRepository.finnSøknadslinjerForSøknad(søknad.søknadsid!!)
-
-        val søknadslinjeBarn =
-            søknadslinjeRepository.finnSøknadslinjerForSøknad(søknad.søknadsid!!).firstOrNull { it.rolleid == rolleid }
+        val søknadslinjeBarn = søknadslinjer.firstOrNull { it.rolleid == rolleid }
 
         if (søknadslinjeBarn != null) {
             // Barnet er allerede lagt til i søknaden, logg melding, ikke kast exception.
@@ -1074,13 +1072,6 @@ class BisysService(
             throw HttpClientErrorException(HttpStatus.BAD_REQUEST, melding)
         }
 
-        val erPersonen = identConsumer.sammePersonSom(request.personident)
-        val rolleid =
-            rolleRepository
-                .finnRollerISak(søknad.saksnummer)
-                .firstOrNull { erPersonen(it.fnr) }
-                ?.rolleid ?: throw IllegalArgumentException("Fant ikke rolle for personident: ${request.personident}")
-
         // Finn gebyrsøknad for så å finn søknadslinje tilknyttet angitt personident og oppdater denne med referanse
         val gebyrsøknad =
             søknadRepository.finnAlleTilhørendeSøknader(søknad.blankettid).find { it.søknadsgruppekode == "GB" }
@@ -1088,15 +1079,36 @@ class BisysService(
                     HttpStatus.BAD_REQUEST,
                     "Fant ikke gebyrsøknad tilknyttet søknad med id: ${request.søknadsid}",
                 )
+        val søknadslinjerGebyr = søknadslinjeRepository.finnSøknadslinjerForSøknad(gebyrsøknad.søknadsid!!)
+
+        val rolleid =
+            rolleRepository
+                .finnRollerISak(søknad.saksnummer)
+                .velgRolleFor(identConsumer.sammePersonSom(request.personident), søknadslinjerGebyr)
+                ?.rolleid ?: throw IllegalArgumentException("Fant ikke rolle for personident: ${request.personident}")
 
         val søknadslinje =
-            søknadslinjeRepository.finnSøknadslinjerForSøknad(gebyrsøknad.søknadsid!!).find { it.rolleid == rolleid }
+            søknadslinjerGebyr.find { it.rolleid == rolleid }
                 ?: throw HttpClientErrorException(
                     HttpStatus.BAD_REQUEST,
                     "Fant ikke søknadslinje for personident: ${request.personident} i gebyrsøknad med id: ${gebyrsøknad.søknadsid}",
                 )
         søknadslinje.engangsbeløpReferanse = request.referanse
         søknadslinjeRepository.save(søknadslinje)
+    }
+
+    /**
+     * Rollen til personen i saken. Personen kan ha flere roller på ulike identer, for eksempel en feilregistrert rolle på ny ident
+     * og barnerollen på gammel ident. Da velges rollen som har en linje i [søknadslinjer], ellers en rolle som ikke er feilregistrert.
+     */
+    private fun List<Rolle>.velgRolleFor(
+        erPersonen: (String?) -> Boolean,
+        søknadslinjer: List<Søknadslinje>,
+    ): Rolle? {
+        val roller = filter { erPersonen(it.fnr) }
+        return roller.firstOrNull { rolle -> søknadslinjer.any { it.rolleid == rolle.rolleid } }
+            ?: roller.firstOrNull { it.tilRolletype() != Rolletype.FEILREGISTRERT }
+            ?: roller.firstOrNull()
     }
 
     private fun finnBehandlingsstatusType(søknadslinjeListe: List<Søknadslinje>): BehandlingStatusType {
