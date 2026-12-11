@@ -76,6 +76,8 @@ class VirkningstidspunktController(
     ): BehandlingDtoV2 {
         secureLogger.info { "Oppdaterer varslet hjemmel for behandling $behandlingsid med forespørsel $request" }
 
+        // Kontrollerer tilgangen til behandlingen før hjemlene lagres
+        behandlingService.hentBehandlingById(behandlingsid)
         val behandling = virkningstidspunktService.oppdaterVarsletHjemmel(behandlingsid, request)
 
         return dtomapper.tilDto(behandling)
