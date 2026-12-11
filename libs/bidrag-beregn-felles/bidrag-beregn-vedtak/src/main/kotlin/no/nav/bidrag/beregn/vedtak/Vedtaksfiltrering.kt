@@ -45,6 +45,14 @@ class Vedtaksfiltrering {
         while (iterator.hasNext()) {
             val vedtaksdetaljer = iterator.next()
 
+            // Et vedtak som hoppes over skal ikke påvirke søket, heller ikke når det har resultat fra annet vedtak
+            if (hoppOverUendretBidrag &&
+                (vedtaksdetaljer.vedtak.erSistePeriodeUendretBidrag() || vedtaksdetaljer.vedtak.vedtaksid in omgjortAvVedtakMedUendretBidrag)
+            ) {
+                vedtaksdetaljer.vedtak.idTilOmgjortVedtak()?.let { omgjortAvVedtakMedUendretBidrag.add(it) }
+                continue
+            }
+
             // Håndtere resultat fra annet vedtak
             if (vedtaksdetaljer.vedtak.erResultatFraAnnetVedtak()) {
                 iterator.hoppeTilBeløp(vedtaksdetaljer.periode.beløp)
@@ -54,13 +62,6 @@ class Vedtaksfiltrering {
 
             // Hopp over indeksregulering
             if (vedtaksdetaljer.vedtak.erOpprettetAvBatchEllerAldersjusteringIndeksregulering()) {
-                continue
-            }
-
-            if (hoppOverUendretBidrag &&
-                (vedtaksdetaljer.vedtak.erSistePeriodeUendretBidrag() || vedtaksdetaljer.vedtak.vedtaksid in omgjortAvVedtakMedUendretBidrag)
-            ) {
-                vedtaksdetaljer.vedtak.idTilOmgjortVedtak()?.let { omgjortAvVedtakMedUendretBidrag.add(it) }
                 continue
             }
 

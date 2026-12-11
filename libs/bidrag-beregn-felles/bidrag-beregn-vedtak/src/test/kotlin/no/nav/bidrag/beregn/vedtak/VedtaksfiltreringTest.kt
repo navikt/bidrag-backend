@@ -301,6 +301,29 @@ class VedtaksfiltreringTest {
     }
 
     @Test
+    fun `skal ikke bruke resultat fra annet vedtak i et omgjort vedtak når omgjøringen har uendret bidrag ved evnevurdering`() {
+        // gitt
+        val vedtakssett = oppretteVedtakssett(
+            setOf(
+                OppretteVedtakRequest(Y2K18, Y2K20, B1200, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K20, Y2K22, B1000, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K22, null, B1200, Beslutningsårsak.RESULTAT_FRA_ANNET_VEDTAK),
+                OppretteVedtakRequest(Y2K24, null, B1000, Beslutningsårsak.UENDRET_BIDRAG, omgjørVedtak = 3),
+            ),
+        )
+
+        // hvis
+        val vedtak = vedtaksfiltrering.finneVedtakForEvnevurderingNy(vedtakssett, ba1.personident)
+
+        // så
+        assertSoftly {
+            vedtak.shouldNotBeNull()
+            // Vedtak 3 er omgjort og skal ikke flytte søket til vedtak 1, som har samme beløp
+            vedtak.vedtaksid shouldBe 2
+        }
+    }
+
+    @Test
     @Disabled("")
     fun `skal hoppe over klage`() {
         // gitt
