@@ -114,6 +114,21 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
     }
 
     @Test
+    fun `løpende bidrag som løper videre uendret skal dekkes av evnen også når barnet bor hos BP`() {
+        val resultat = beregn(
+            barnA to Barn(løpendeForskudd = 2000, løpendeBidrag = BigDecimal(4000), borHosBP = true),
+            barnB to Barn(løpendeForskudd = 7000),
+        )
+
+        assertSoftly {
+            resultat.sluttberegning(barnA, 2024, 12).uendretBidrag shouldBe true
+            resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(4000)
+            // Barn B får det som er igjen av evnen etter det løpende bidraget til barn A, som når barn A ikke bor hos BP
+            resultat.beløp(barnB, 2024, 12) shouldBe BigDecimal(3410)
+        }
+    }
+
+    @Test
     fun `varsel om forholdsmessig fordeling skal gjelde fra måneden det er varslet fra`() {
         val resultat = beregn(
             barnA to Barn(løpendeForskudd = 2000, varsletForholdsmessigFordelingFra = YearMonth.of(2024, 10)),
@@ -188,6 +203,7 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
         val varsletForholdsmessigFordelingFra: YearMonth? = null,
         val begrensetRevurdering: Boolean = true,
         val løpendeBidrag: BigDecimal = BigDecimal(1000),
+        val borHosBP: Boolean = false,
     )
 
     private fun beregn(vararg barn: Pair<String, Barn>): List<BeregnetBarnebidragResultatV2> {
@@ -201,7 +217,7 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
                 val referanse = beregnGrunnlag.søknadsbarnReferanse
                 val oppsett = barnPerReferanse.getValue(referanse)
                 beregnGrunnlag.copy(
-                    grunnlagListe = beregnGrunnlag.grunnlagListe.map { it.medInntektBP(500000) } + listOfNotNull(
+                    grunnlagListe = beregnGrunnlag.grunnlagListe.map { it.medInntektBP(500000).medBostatus(referanse, oppsett.borHosBP) } + listOfNotNull(
                         søknad(referanse, oppsett.begrensetRevurdering),
                         beløpshistorikk(referanse, Grunnlagstype.BELØPSHISTORIKK_BIDRAG, oppsett.løpendeBidrag),
                         oppsett.løpendeForskudd?.let { beløpshistorikk(referanse, Grunnlagstype.BELØPSHISTORIKK_FORSKUDD, BigDecimal(it)) },
@@ -214,6 +230,12 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
 
     private fun GrunnlagDto.medInntektBP(beløp: Int) = if (type == Grunnlagstype.INNTEKT_RAPPORTERING_PERIODE && gjelderReferanse == "Person_Bidragspliktig") {
         copy(innhold = innhold.deepCopy<ObjectNode>().put("beløp", beløp))
+    } else {
+        this
+    }
+
+    private fun GrunnlagDto.medBostatus(barn: String, borHosBP: Boolean) = if (borHosBP && type == Grunnlagstype.BOSTATUS_PERIODE && gjelderBarnReferanse == barn) {
+        copy(innhold = innhold.deepCopy<ObjectNode>().put("bostatus", "MED_FORELDER"))
     } else {
         this
     }
