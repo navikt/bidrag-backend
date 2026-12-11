@@ -1,6 +1,7 @@
 package no.nav.bidrag.behandling.service
 
 import io.kotest.assertions.assertSoftly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.comparables.shouldBeGreaterThanOrEqualTo
@@ -179,6 +180,26 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
 
         behandlingFraVedtak.søknadsbarn.first().varsletHjemmelListe shouldBe varsletHjemmel
         behandlingFraVedtak.søknadstype shouldBe behandling.søknadstype
+    }
+
+    @Test
+    fun `skal hente varslet hjemmel fra vedtaket når varselet ikke endrer bidraget`() {
+        val behandling = opprettBegrensetRevurdering()
+        val virkning = YearMonth.from(behandling.virkningstidspunkt)
+        // Uten barnetillegg og uten evnesprekk har ingen av de varslede hjemlene betydning for bidraget
+        val varsletHjemmel =
+            listOf(
+                VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD, virkning),
+                VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_75_ANDRE_LEDD, virkning),
+            )
+        behandling.leggTilForskudd(ÅrMånedsperiode(virkning.minusYears(1), null))
+        behandling.søknadsbarn.first().varsletHjemmelListe = varsletHjemmel
+        val vedtak = behandling.fattVedtak()
+        every { vedtakConsumer.hentVedtak(any()) } returns vedtak.tilVedtakDto()
+
+        val behandlingFraVedtak = vedtakService.konverterVedtakTilBehandlingForLesemodus(1)!!
+
+        behandlingFraVedtak.søknadsbarn.first().varsletHjemmelListe shouldContainExactlyInAnyOrder varsletHjemmel
     }
 
     @Test
