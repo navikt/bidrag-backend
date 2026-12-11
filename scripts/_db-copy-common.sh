@@ -421,11 +421,19 @@ build_pg_url() {
 
 default_nav_email() {
     local email=""
-    if command -v git >/dev/null 2>&1; then
-        email="$(git config user.email 2>/dev/null || true)"
+    if command -v gcloud >/dev/null 2>&1; then
+        email="$(gcloud config get-value account 2>/dev/null | tr -d '[:space:]' || true)"
+        if [[ "$(to_lower "$email")" == *@nav.no ]]; then
+            printf '%s' "$email"
+            return 0
+        fi
     fi
-    if [[ "$(to_lower "$email")" == *@nav.no ]]; then
-        printf '%s' "$email"
+    if command -v git >/dev/null 2>&1; then
+        email="$(git config user.email 2>/dev/null | tr -d '[:space:]' || true)"
+        if [[ "$(to_lower "$email")" == *@nav.no ]]; then
+            printf '%s' "$email"
+            return 0
+        fi
     fi
 }
 

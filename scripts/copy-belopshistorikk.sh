@@ -51,6 +51,7 @@ Connections (full URLs, decomposed flags, env vars, or interactive prompts):
 Options:
   --cutoff <date|timestamp>      Only include rows with opprettet_tidspunkt / gyldig_fra <= cutoff (default: now).
                                  Accepts YYYY-MM-DD (inclusive end of day) or YYYY-MM-DD[T| ]HH:MM[:SS].
+  --delete                       Delete existing target rows for --sak before re-importing (disallowed with --all)
   --skip-enhet-check             Skip enhet 2103/4883 verification against bidrag-vedtak
   --batch-size <n>               Number of stønad/engangsbeløp rows per batch (default: 5000)
   --jobs, -j <n>                 Number of parallel export/import workers (default: 4)
@@ -99,6 +100,7 @@ COPY_ALL=false
 CUTOFF=""
 BATCH_SIZE=5000
 JOBS=4
+DELETE_EXISTING=false
 SKIP_ENHET_CHECK=false
 DRY_RUN=false
 AUTO_YES=false
@@ -142,6 +144,7 @@ while [[ $# -gt 0 ]]; do
         --batch-size=*) BATCH_SIZE="${1#*=}"; shift ;;
         --jobs|-j) JOBS="${2:-}"; shift 2 ;;
         --jobs=*) JOBS="${1#*=}"; shift ;;
+        --delete) DELETE_EXISTING=true; shift ;;
         --skip-enhet-check) SKIP_ENHET_CHECK=true; shift ;;
         --dry-run) DRY_RUN=true; shift ;;
         --yes) AUTO_YES=true; shift ;;
@@ -196,6 +199,10 @@ if [[ "$MODE_COUNT" -eq 0 && -t 0 ]]; then
     if [[ -z "$CUTOFF" ]]; then
         read -r -p "Cutoff date YYYY-MM-DD (empty for now): " CUTOFF
     fi
+    if [[ "$COPY_ALL" == "false" && "$DELETE_EXISTING" == "false" ]]; then
+        read -r -p "Delete existing target rows for this sak first (--delete)? [y/N]: " ANS
+        [[ "$(to_lower "$ANS")" == "y" || "$(to_lower "$ANS")" == "yes" ]] && DELETE_EXISTING=true
+    fi
     if [[ "$DRY_RUN" == "false" ]]; then
         read -r -p "Dry run (rollback without committing)? [y/N]: " ANS
         [[ "$(to_lower "$ANS")" == "y" || "$(to_lower "$ANS")" == "yes" ]] && DRY_RUN=true
@@ -210,6 +217,11 @@ fi
 
 if [[ -n "$SAK" && ! "$SAK" =~ ^[A-Za-z0-9_-]+$ ]]; then
     echo "ERROR: --sak contains invalid characters." >&2
+    exit 1
+fi
+
+if [[ "$DELETE_EXISTING" == "true" && "$COPY_ALL" == "true" ]]; then
+    echo "ERROR: --delete cannot be combined with --all. Use TRUNCATE explicitly if you want to clear target." >&2
     exit 1
 fi
 
@@ -289,6 +301,7 @@ if [[ "$GUIDED_USED" == "true" ]]; then
     elif [[ -n "$VEDTAK_SOURCE_URL" ]]; then
         REUSABLE_ARGS+=(--vedtak-source-url "$(sanitize_db_url "$VEDTAK_SOURCE_URL")")
     fi
+    [[ "$DELETE_EXISTING" == "true" ]] && REUSABLE_ARGS+=(--delete)
     [[ "$DRY_RUN" == "true" ]] && REUSABLE_ARGS+=(--dry-run)
     [[ "$AUTO_YES" == "true" ]] && REUSABLE_ARGS+=(--yes)
     finish_guided_setup "$0" "${REUSABLE_ARGS[@]}"
@@ -336,6 +349,7 @@ echo "Source (READ-ONLY): db=${SOURCE_DB_NAME} user=${SOURCE_DB_USER} server=${S
 echo "Target (WRITE):     db=${TARGET_DB_NAME} user=${TARGET_DB_USER} server=${TARGET_DB_ADDR}:${TARGET_DB_PORT} url=$(sanitize_db_url "$TARGET_URL")"
 echo "Mode:               ${MODE_DISPLAY}"
 echo "Cutoff (opprettet): ${CUTOFF_DISPLAY}"
+echo "Delete existing:    ${DELETE_EXISTING}"
 echo "Dry run:            ${DRY_RUN}"
 echo "================================================================================"
 
@@ -631,6 +645,13 @@ CREATE TEMP TABLE _stg_periode (
 \copy _stg_periode FROM '$batch_dir/periode.fifo' WITH (FORMAT csv)
 EOF
 
+    if [[ "$DELETE_EXISTING" == "true" && "$DRY_RUN" == "true" && -n "$SAK" ]]; then
+        cat >> "$batch_dir/import.sql" <<EOF
+DELETE FROM periode WHERE stønadsid IN (SELECT stønadsid FROM stønad WHERE sak = '${SAK}');
+DELETE FROM stønad WHERE sak = '${SAK}';
+EOF
+    fi
+
     if [[ "$TARGET_IS_EMPTY" == "true" ]]; then
         cat >> "$batch_dir/import.sql" <<EOF
 
@@ -920,6 +941,12 @@ CREATE TEMP TABLE _stg_engangsbelop (
 CREATE TEMP TABLE _inserted_engangsbelop (engangsbeløpsid integer) ON COMMIT DROP;
 EOF
 
+    if [[ "$DELETE_EXISTING" == "true" && "$DRY_RUN" == "true" && -n "$SAK" ]]; then
+        cat >> "$batch_dir/import.sql" <<EOF
+DELETE FROM engangsbeløp WHERE sak = '${SAK}';
+EOF
+    fi
+
     if [[ "$TARGET_IS_EMPTY" == "true" ]]; then
         cat >> "$batch_dir/import.sql" <<EOF
 WITH ins AS (
@@ -1034,8 +1061,51 @@ else
     EB_COUNT="$(wc -l < "$TMPDIR/eligible_engangsbelop_ids.txt" | tr -d ' ')"
 fi
 
+if [[ "$DELETE_EXISTING" == "true" && -n "$SAK" ]]; then
+    echo ""
+    if [[ "$DRY_RUN" == "true" ]]; then
+        echo "Simulating delete of existing target rows for sak=${SAK} in '${TARGET_DB_NAME}' (dry run)..."
+    else
+        echo "Deleting existing target rows for sak=${SAK} in '${TARGET_DB_NAME}'..."
+    fi
+    cat > "$TMPDIR/delete_existing.sql" <<EOF
+BEGIN;
+DO \$\$
+DECLARE
+    db_name text := current_database();
+    del_periode integer := 0;
+    del_stonad integer := 0;
+    del_eb integer := 0;
+BEGIN
+    IF db_name ILIKE '%prod%' THEN
+        RAISE EXCEPTION 'SAFETY ABORT: Connected to production database (%).', db_name;
+    END IF;
+    IF db_name !~ '^(${ALLOWED_TARGET_DBS})\$' THEN
+        RAISE EXCEPTION 'SAFETY ABORT: Expected database matching %, got %.', '${ALLOWED_TARGET_DBS}', db_name;
+    END IF;
+    DELETE FROM periode WHERE stønadsid IN (SELECT stønadsid FROM stønad WHERE sak = '${SAK}');
+    GET DIAGNOSTICS del_periode = ROW_COUNT;
+    DELETE FROM stønad WHERE sak = '${SAK}';
+    GET DIAGNOSTICS del_stonad = ROW_COUNT;
+    DELETE FROM engangsbeløp WHERE sak = '${SAK}';
+    GET DIAGNOSTICS del_eb = ROW_COUNT;
+    CREATE TEMP TABLE _del_counts (p integer, s integer, e integer) ON COMMIT DROP;
+    INSERT INTO _del_counts VALUES (del_periode, del_stonad, del_eb);
+END \$\$;
+\copy (SELECT p, s, e FROM _del_counts) TO '$TMPDIR/del_counts.tsv' WITH (FORMAT text)
+${END_TX}
+EOF
+    psql_target -q -f "$TMPDIR/delete_existing.sql"
+    IFS=$'\t' read -r DEL_PERIODE DEL_STONAD DEL_EB < "$TMPDIR/del_counts.tsv"
+    if [[ "$DRY_RUN" == "true" ]]; then
+        echo "  Would delete: ${DEL_STONAD} stønad, ${DEL_PERIODE} periode, ${DEL_EB} engangsbeløp (rolled back)."
+    else
+        echo "  Deleted: ${DEL_STONAD} stønad, ${DEL_PERIODE} periode, ${DEL_EB} engangsbeløp."
+    fi
+fi
+
 if [[ "$STONAD_COUNT" -eq 0 && "$EB_COUNT" -eq 0 ]]; then
-    echo "No eligible stønad or engangsbeløp rows found (${MODE_DISPLAY}). Nothing written to $TARGET_DB_NAME."
+    echo "No eligible stønad or engangsbeløp rows found (${MODE_DISPLAY}). Nothing inserted into $TARGET_DB_NAME."
     exit 0
 fi
 

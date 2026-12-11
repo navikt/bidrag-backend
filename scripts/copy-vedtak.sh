@@ -55,6 +55,7 @@ Connections (full URLs, decomposed flags, env vars, or interactive prompts):
 Options:
   --cutoff <date|timestamp> Only include vedtak with opprettet_tidspunkt <= cutoff (default: now).
                             Accepts YYYY-MM-DD (inclusive end of day) or YYYY-MM-DD[T| ]HH:MM[:SS].
+  --delete                  Delete existing target vedtak for --sak / --vedtaksid before re-importing (disallowed with --all)
   --batch-size <n>          Number of vedtak per batch (default: 5000; avoids PostgreSQL memory/temp exhaustion)
   --jobs, -j <n>            Number of parallel export/import workers (default: 4)
   --dry-run                 Run full import in target inside a transaction and ROLLBACK
@@ -101,6 +102,7 @@ COPY_ALL=false
 CUTOFF=""
 BATCH_SIZE=5000
 JOBS=4
+DELETE_EXISTING=false
 DRY_RUN=false
 AUTO_YES=false
 ALLOWED_TARGET_DBS="bidrag-vedtak-q1|bidrag-vedtak-q2|bidrag-vedtak-local|bidrag-vedtak-debug|bidrag-vedtak|postgres"
@@ -143,6 +145,7 @@ while [[ $# -gt 0 ]]; do
         --batch-size=*) BATCH_SIZE="${1#*=}"; shift ;;
         --jobs|-j) JOBS="${2:-}"; shift 2 ;;
         --jobs=*) JOBS="${1#*=}"; shift ;;
+        --delete) DELETE_EXISTING=true; shift ;;
         --dry-run) DRY_RUN=true; shift ;;
         --yes) AUTO_YES=true; shift ;;
         --allow-target-db) ALLOWED_TARGET_DBS="${2:-}"; shift 2 ;;
@@ -202,6 +205,10 @@ if [[ "$MODE_COUNT" -eq 0 && -t 0 ]]; then
     if [[ -z "$CUTOFF" ]]; then
         read -r -p "Cutoff date YYYY-MM-DD (empty for now): " CUTOFF
     fi
+    if [[ "$COPY_ALL" == "false" && "$DELETE_EXISTING" == "false" ]]; then
+        read -r -p "Delete existing target rows for this sak/vedtak first (--delete)? [y/N]: " ANS
+        [[ "$(to_lower "$ANS")" == "y" || "$(to_lower "$ANS")" == "yes" ]] && DELETE_EXISTING=true
+    fi
     if [[ "$DRY_RUN" == "false" ]]; then
         read -r -p "Dry run (rollback without committing)? [y/N]: " ANS
         [[ "$(to_lower "$ANS")" == "y" || "$(to_lower "$ANS")" == "yes" ]] && DRY_RUN=true
@@ -221,6 +228,11 @@ fi
 
 if [[ -n "$SAK" && ! "$SAK" =~ ^[A-Za-z0-9_-]+$ ]]; then
     echo "ERROR: --sak contains invalid characters." >&2
+    exit 1
+fi
+
+if [[ "$DELETE_EXISTING" == "true" && "$COPY_ALL" == "true" ]]; then
+    echo "ERROR: --delete cannot be combined with --all. Use TRUNCATE explicitly if you want to clear target." >&2
     exit 1
 fi
 
@@ -253,6 +265,7 @@ if [[ "$GUIDED_USED" == "true" ]]; then
     [[ -n "$CUTOFF" ]] && REUSABLE_ARGS+=(--cutoff "$CUTOFF")
     [[ -n "$SOURCE_URL" ]] && REUSABLE_ARGS+=(--source-url "$(sanitize_db_url "$SOURCE_URL")")
     [[ -n "$TARGET_URL" ]] && REUSABLE_ARGS+=(--target-url "$(sanitize_db_url "$TARGET_URL")")
+    [[ "$DELETE_EXISTING" == "true" ]] && REUSABLE_ARGS+=(--delete)
     [[ "$DRY_RUN" == "true" ]] && REUSABLE_ARGS+=(--dry-run)
     [[ "$AUTO_YES" == "true" ]] && REUSABLE_ARGS+=(--yes)
     finish_guided_setup "$0" "${REUSABLE_ARGS[@]}"
@@ -318,6 +331,7 @@ echo "Source (READ-ONLY): db=${SOURCE_DB_NAME} user=${SOURCE_DB_USER} server=${S
 echo "Target (WRITE):     db=${TARGET_DB_NAME} user=${TARGET_DB_USER} server=${TARGET_DB_ADDR}:${TARGET_DB_PORT} url=$(sanitize_db_url "$TARGET_URL")"
 echo "Mode:               ${MODE_DISPLAY}"
 echo "Cutoff (opprettet): ${CUTOFF_DISPLAY}"
+echo "Delete existing:    ${DELETE_EXISTING}"
 echo "Dry run:            ${DRY_RUN}"
 echo "================================================================================"
 
@@ -467,20 +481,81 @@ else
     fi
 fi
 
+END_TX="COMMIT;"
+if [[ "$DRY_RUN" == "true" ]]; then
+    END_TX="ROLLBACK;"
+    echo "DRY RUN enabled: every target batch transaction will be rolled back."
+fi
+
+emit_vedtak_delete_sql() {
+    local target_select
+    if [[ -n "$VEDTAKSID" ]]; then
+        target_select="SELECT vedtaksid FROM vedtak WHERE vedtaksid = ${VEDTAKSID}"
+    else
+        target_select="SELECT DISTINCT vedtaksid FROM (SELECT vedtaksid FROM stønadsendring WHERE sak = '${SAK}' UNION SELECT vedtaksid FROM engangsbeløp WHERE sak = '${SAK}') x"
+    fi
+    cat <<EOF
+CREATE TEMP TABLE _del_vedtak (vedtaksid integer PRIMARY KEY) ON COMMIT DROP;
+INSERT INTO _del_vedtak (vedtaksid) ${target_select};
+DELETE FROM periodegrunnlag
+WHERE periodeid IN (SELECT p.periodeid FROM periode p JOIN stønadsendring s ON s.stønadsendringsid = p.stønadsendringsid WHERE s.vedtaksid IN (SELECT vedtaksid FROM _del_vedtak))
+   OR grunnlagsid IN (SELECT grunnlagsid FROM grunnlag WHERE vedtaksid IN (SELECT vedtaksid FROM _del_vedtak));
+DELETE FROM stønadsendringgrunnlag
+WHERE stønadsendringsid IN (SELECT stønadsendringsid FROM stønadsendring WHERE vedtaksid IN (SELECT vedtaksid FROM _del_vedtak))
+   OR grunnlagsid IN (SELECT grunnlagsid FROM grunnlag WHERE vedtaksid IN (SELECT vedtaksid FROM _del_vedtak));
+DELETE FROM engangsbeløpgrunnlag
+WHERE engangsbeløpsid IN (SELECT engangsbeløpsid FROM engangsbeløp WHERE vedtaksid IN (SELECT vedtaksid FROM _del_vedtak))
+   OR grunnlagsid IN (SELECT grunnlagsid FROM grunnlag WHERE vedtaksid IN (SELECT vedtaksid FROM _del_vedtak));
+DELETE FROM periode WHERE stønadsendringsid IN (SELECT stønadsendringsid FROM stønadsendring WHERE vedtaksid IN (SELECT vedtaksid FROM _del_vedtak));
+DELETE FROM stønadsendring WHERE vedtaksid IN (SELECT vedtaksid FROM _del_vedtak);
+DELETE FROM engangsbeløp WHERE vedtaksid IN (SELECT vedtaksid FROM _del_vedtak);
+DELETE FROM grunnlag WHERE vedtaksid IN (SELECT vedtaksid FROM _del_vedtak);
+DELETE FROM behandlingsreferanse WHERE vedtaksid IN (SELECT vedtaksid FROM _del_vedtak);
+DELETE FROM vedtak WHERE vedtaksid IN (SELECT vedtaksid FROM _del_vedtak);
+EOF
+}
+
+if [[ "$DELETE_EXISTING" == "true" ]]; then
+    echo ""
+    if [[ "$DRY_RUN" == "true" ]]; then
+        echo "Simulating delete of existing target vedtak (${MODE_DISPLAY}) in '${TARGET_DB_NAME}' (dry run)..."
+    else
+        echo "Deleting existing target vedtak (${MODE_DISPLAY}) in '${TARGET_DB_NAME}'..."
+    fi
+    cat > "$TMPDIR/delete_existing.sql" <<EOF
+BEGIN;
+DO \$\$
+DECLARE
+    db_name text := current_database();
+BEGIN
+    IF db_name ILIKE '%prod%' THEN
+        RAISE EXCEPTION 'SAFETY ABORT: Connected to production database (%).', db_name;
+    END IF;
+    IF db_name !~ '^(${ALLOWED_TARGET_DBS})\$' THEN
+        RAISE EXCEPTION 'SAFETY ABORT: Expected database matching %, got %.', '${ALLOWED_TARGET_DBS}', db_name;
+    END IF;
+END \$\$;
+$(emit_vedtak_delete_sql)
+\copy (SELECT COUNT(*) FROM _del_vedtak) TO '$TMPDIR/del_vedtak_count.tsv' WITH (FORMAT text)
+${END_TX}
+EOF
+    psql_target -q -f "$TMPDIR/delete_existing.sql"
+    DEL_VEDTAK_COUNT="$(tr -d '[:space:]' < "$TMPDIR/del_vedtak_count.tsv")"
+    if [[ "$DRY_RUN" == "true" ]]; then
+        echo "  Would delete: ${DEL_VEDTAK_COUNT} vedtak (and dependent rows; rolled back)."
+    else
+        echo "  Deleted: ${DEL_VEDTAK_COUNT} vedtak (and dependent rows)."
+    fi
+fi
+
 if [[ "$ALLOWED_COUNT" -eq 0 || "$TOTAL_BATCHES" -eq 0 ]]; then
-    echo "No eligible vedtak found to copy (after excluding enhet 2103/4883). Nothing written to $TARGET_DB_NAME."
+    echo "No eligible vedtak found to copy (after excluding enhet 2103/4883). Nothing inserted into $TARGET_DB_NAME."
     exit 0
 fi
 
 EFFECTIVE_JOBS="$JOBS"
 if [[ "$EFFECTIVE_JOBS" -gt "$TOTAL_BATCHES" ]]; then
     EFFECTIVE_JOBS="$TOTAL_BATCHES"
-fi
-
-END_TX="COMMIT;"
-if [[ "$DRY_RUN" == "true" ]]; then
-    END_TX="ROLLBACK;"
-    echo "DRY RUN enabled: every target batch transaction will be rolled back."
 fi
 
 # When target is non-empty, advance child sequences above GREATEST(source_max, target_max)
@@ -952,6 +1027,10 @@ DELETE FROM _stg_vedtak WHERE TRIM(COALESCE(enhetsnummer, '')) IN (${BLOCKED_ENH
 
 $(emit_vedtak_masking_sql)
 EOF
+
+    if [[ "$DELETE_EXISTING" == "true" && "$DRY_RUN" == "true" ]]; then
+        emit_vedtak_delete_sql >> "$batch_dir/import_target.sql"
+    fi
 
     if [[ "$TARGET_IS_EMPTY" == "true" ]]; then
         cat >> "$batch_dir/import_target.sql" <<EOF
