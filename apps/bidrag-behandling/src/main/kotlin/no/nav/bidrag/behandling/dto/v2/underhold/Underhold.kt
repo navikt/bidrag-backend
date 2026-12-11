@@ -50,6 +50,7 @@ data class BarnDto(
     @Parameter(description = "Fødselsdato til barnet som skal legges til underholdskostnad. Påkrevd dersom barnet oppgis uten personident.")
     val fødselsdato: LocalDate? = null,
     val stønadstype: Stønadstype? = Stønadstype.BIDRAG,
+    val gjelderUtland: Boolean? = null,
 )
 
 data class UnderholdDto(

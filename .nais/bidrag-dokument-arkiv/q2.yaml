@@ -17,6 +17,7 @@ azure:
 
 ingresses:
   - https://bidrag-dokument-arkiv.intern.dev.nav.no
+  - https://bidrag-dokument-arkiv.dev-fss-pub.nais.io
 kafka:
   pool: nav-dev
 cpu:

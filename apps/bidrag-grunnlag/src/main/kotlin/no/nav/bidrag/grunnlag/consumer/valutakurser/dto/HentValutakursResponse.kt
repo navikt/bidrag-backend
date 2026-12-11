@@ -2,7 +2,7 @@ package no.nav.bidrag.grunnlag.consumer.valutakurser.dto
 
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
-import no.nav.bidrag.grunnlag.persistence.entity.ValutakursgrunnlagKilde
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagKilde
 import java.math.BigDecimal
 import java.time.LocalDateTime
 
