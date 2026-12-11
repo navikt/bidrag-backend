@@ -12,11 +12,17 @@ import io.mockk.slot
 import no.nav.bidrag.behandling.database.datamodell.Behandling
 import no.nav.bidrag.behandling.database.datamodell.Grunnlag
 import no.nav.bidrag.behandling.database.datamodell.Rolle
+import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordeling
+import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordelingRolle
+import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordelingSøknadBarn
 import no.nav.bidrag.behandling.database.datamodell.json.Omgjøringsdetaljer
 import no.nav.bidrag.behandling.database.datamodell.json.VarsletHjemmel
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
 import no.nav.bidrag.behandling.dto.v2.vedtak.FatteVedtakRequestDto
 import no.nav.bidrag.behandling.transformers.byggSluttberegningV2
+import no.nav.bidrag.behandling.transformers.erTattOppEtterForskotteringsloven
+import no.nav.bidrag.behandling.transformers.erTattOppEtterForskotteringslovenMedLøpendeBidrag
+import no.nav.bidrag.behandling.transformers.harBarnTattOppEtterForskotteringsloven
 import no.nav.bidrag.behandling.transformers.vedtak.tilVedtakDto
 import no.nav.bidrag.behandling.utils.stubPersonConsumer
 import no.nav.bidrag.behandling.utils.testdata.TestDataPerson
@@ -200,6 +206,33 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
         val behandlingFraVedtak = vedtakService.konverterVedtakTilBehandlingForLesemodus(1)!!
 
         behandlingFraVedtak.søknadsbarn.first().varsletHjemmelListe shouldContainExactlyInAnyOrder varsletHjemmel
+    }
+
+    @Test
+    fun `skal vurdere forskotteringsloven for hvert barn når søknadene i en forholdsmessig fordeling har ulik type`() {
+        val behandling = opprettBegrensetRevurdering(andreBarn = listOf(testdataBarn2))
+        val virkning = YearMonth.from(behandling.virkningstidspunkt)
+        val (barnBegrensetRevurdering, barnOrdinærSøknad) = behandling.søknadsbarn
+        behandling.søknadstype = Behandlingstype.SØKNAD
+        behandling.forholdsmessigFordeling = ForholdsmessigFordeling(erHovedbehandling = true)
+        barnBegrensetRevurdering.forholdsmessigFordeling = behandling.søknadIForholdsmessigFordeling(100, Behandlingstype.BEGRENSET_REVURDERING)
+        barnOrdinærSøknad.forholdsmessigFordeling = behandling.søknadIForholdsmessigFordeling(200, Behandlingstype.SØKNAD)
+        listOf(barnBegrensetRevurdering, barnOrdinærSøknad).forEach {
+            behandling.leggTilGrunnlagBeløpshistorikk(
+                Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG,
+                it,
+                listOf(opprettStønadPeriodeDto(ÅrMånedsperiode(virkning.minusYears(1), null), beløp = BigDecimal(1000))),
+            )
+        }
+
+        assertSoftly {
+            behandling.erTattOppEtterForskotteringsloven(barnBegrensetRevurdering) shouldBe true
+            behandling.erTattOppEtterForskotteringsloven(barnOrdinærSøknad) shouldBe false
+            behandling.harBarnTattOppEtterForskotteringsloven() shouldBe true
+            // Gebyret vurderes for hver søknad: bare søknaden som er tatt opp etter forskotteringsloven kan gi fritak
+            behandling.erTattOppEtterForskotteringslovenMedLøpendeBidrag(søknadsid = 100) shouldBe true
+            behandling.erTattOppEtterForskotteringslovenMedLøpendeBidrag(søknadsid = 200) shouldBe false
+        }
     }
 
     @Test
@@ -417,6 +450,26 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
         every { sakConsumer.hentSak(any()) } returns opprettSakForBehandling(behandling)
         return behandling
     }
+
+    private fun Behandling.søknadIForholdsmessigFordeling(søknadsid: Long, behandlingstype: Behandlingstype) = ForholdsmessigFordelingRolle(
+        tilhørerSak = saksnummer,
+        behandlerenhet = behandlerEnhet,
+        delAvOpprinneligBehandling = true,
+        erRevurdering = false,
+        bidragsmottaker = bidragsmottaker?.ident,
+        søknader =
+        mutableSetOf(
+            ForholdsmessigFordelingSøknadBarn(
+                mottattDato = mottattdato,
+                søknadFomDato = søktFomDato,
+                søktAvType = soknadFra,
+                søknadsid = søknadsid,
+                behandlingstype = behandlingstype,
+                behandlingstema = null,
+                saksnummer = saksnummer,
+            ),
+        ),
+    )
 
     private fun Behandling.leggTilForskudd(vararg perioder: ÅrMånedsperiode) = leggTilForskudd(søknadsbarn.first(), *perioder)
 

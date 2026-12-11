@@ -18,6 +18,7 @@ import no.nav.bidrag.behandling.dto.v1.behandling.OppdatereVirkningstidspunktBeg
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
 import no.nav.bidrag.behandling.service.forholdsmessigfordeling.ForholdsmessigFordelingService
 import no.nav.bidrag.behandling.transformers.erBidrag
+import no.nav.bidrag.behandling.transformers.erTattOppEtterForskotteringsloven
 import no.nav.bidrag.behandling.transformers.tilType
 import no.nav.bidrag.behandling.transformers.valider
 import no.nav.bidrag.behandling.transformers.vedtak.finnStønadsendringNyesteIdent
@@ -804,14 +805,14 @@ class VirkningstidspunktService(
 private fun OppdaterVarsletHjemmelRequestDto.validerOgFinnSøknadsbarn(behandling: Behandling): List<Rolle> {
     val søknadsbarn =
         if (idRolle == null) {
-            behandling.søknadsbarn.filter { !it.erRevurderingsbarn }
+            behandling.søknadsbarn.filter { !it.erRevurderingsbarn && behandling.erTattOppEtterForskotteringsloven(it) }
         } else {
             listOf(
                 behandling.søknadsbarn.find { it.id == idRolle }
                     ?: ugyldigForespørsel("Fant ikke søknadsbarn med id $idRolle i behandling ${behandling.id}"),
             )
         }
-    if (behandling.søknadstype?.erTattOppEtterForskotteringsloven() != true) {
+    if (søknadsbarn.isEmpty() || søknadsbarn.any { !behandling.erTattOppEtterForskotteringsloven(it) }) {
         ugyldigForespørsel("Varslet hjemmel kan bare settes når bidraget er tatt opp etter forskotteringsloven § 3")
     }
     if (varsletHjemmel.any { it.hjemmel == HjemmelEgetTiltak.FORSKOTTERINGSLOVEN_PARAGRAF_3 }) {

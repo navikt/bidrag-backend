@@ -31,6 +31,7 @@ import no.nav.bidrag.behandling.dto.v2.behandling.LesemodusVedtak
 import no.nav.bidrag.behandling.dto.v2.validering.GrunnlagFeilDto
 import no.nav.bidrag.behandling.objectmapper
 import no.nav.bidrag.behandling.transformers.erBidrag
+import no.nav.bidrag.behandling.transformers.erTattOppEtterForskotteringsloven
 import no.nav.bidrag.behandling.transformers.normalizeForComparison
 import no.nav.bidrag.behandling.transformers.vedtak.ifFalse
 import no.nav.bidrag.beregn.core.util.justerPeriodeTomOpphørsdato
@@ -420,6 +421,7 @@ open class Behandling(
             sb1.avslag == sb2.avslag &&
             sb1.årsak == sb2.årsak &&
             (sb1.erRevurderingsbarn || sb2.erRevurderingsbarn || sb1.varsletHjemmelListe.toSet() == sb2.varsletHjemmelListe.toSet()) &&
+            erTattOppEtterForskotteringsloven(sb1) == erTattOppEtterForskotteringsloven(sb2) &&
             sb1.normalisertNotat(NotatGrunnlag.NotatType.VIRKNINGSTIDSPUNKT) ==
             sb2.normalisertNotat(NotatGrunnlag.NotatType.VIRKNINGSTIDSPUNKT) &&
             sb1.normalisertNotat(NotatGrunnlag.NotatType.VIRKNINGSTIDSPUNKT_VURDERING_AV_SKOLEGANG) ==

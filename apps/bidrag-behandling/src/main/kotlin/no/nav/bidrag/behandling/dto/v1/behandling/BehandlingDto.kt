@@ -126,6 +126,8 @@ data class VirkningstidspunktBarnDtoV2(
     val beregnTilDato: LocalDate? = null,
     @get:Schema(description = "Hjemler partene er varslet om for barnet, når Nav har tatt opp bidraget på eget initiativ")
     val varsletHjemmel: List<VarsletHjemmel> = emptyList(),
+    @get:Schema(description = "Bidraget for barnet er tatt opp etter forskotteringsloven § 3. Da kan partene være varslet om flere hjemler")
+    val erTattOppEtterForskotteringsloven: Boolean = false,
     val globalOpphørsdato: LocalDate? = null,
     @get:Schema(description = "Løpende opphørsvedtak detaljer. Er satt hvis det finnes en vedtak hvor bidraget er opphørt")
     val eksisterendeOpphør: EksisterendeOpphørsvedtakDto? = null,

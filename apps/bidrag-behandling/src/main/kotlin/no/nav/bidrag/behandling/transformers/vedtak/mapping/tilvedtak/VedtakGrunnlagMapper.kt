@@ -496,7 +496,10 @@ class VedtakGrunnlagMapper(
             grunnlagGebyr,
             rolle.tilGrunnlagsreferanse(),
             referanse,
-            ikkeFørstegangsfastsettelse = behandling.erTattOppEtterForskotteringslovenMedLøpendeBidrag(),
+            ikkeFørstegangsfastsettelse =
+            behandling.erTattOppEtterForskotteringslovenMedLøpendeBidrag(
+                søknadsid = referanse?.let { rolle.gebyrSøknader.find { gebyrSøknad -> gebyrSøknad.referanse == it }?.søknadsid },
+            ),
         )
         val delberegningSumInntekt = gebyrBeregning.gebyrDelberegningSumInntekt
         val delberegningSummInntektGrunnlag = gebyrBeregning.filtrerBasertPåFremmedReferanse(Grunnlagstype.DELBEREGNING_SUM_INNTEKT, rolle.tilGrunnlagsreferanse()).firstOrNull()

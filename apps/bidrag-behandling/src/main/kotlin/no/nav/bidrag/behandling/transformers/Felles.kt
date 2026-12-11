@@ -194,10 +194,36 @@ fun Behandling.finnesLøpendeBidragForRolle(rolle: Rolle): Boolean = finnSistePe
 
 // Når Nav tar opp bidraget etter forskotteringsloven § 3, ilegges gebyr bare ved førstegangsfastsettelse. Det er en førstegangsfastsettelse
 // når minst ett søknadsbarn ikke har løpende bidrag fra før. I en klage eller omgjøring gjelder bidraget som løp før vedtaket som omgjøres.
-fun Behandling.erTattOppEtterForskotteringslovenMedLøpendeBidrag(): Boolean = søknadstype?.erTattOppEtterForskotteringsloven() == true &&
-    søknadsbarn.filter { !it.erRevurderingsbarn }.all {
-        if (erKlageEllerOmgjøring) finnesLøpendeBidragFørVedtaketSomOmgjøres(it) else finnesLøpendeBidragForRolle(it)
-    }
+// søknadsid angir gebyrsøknaden i en forholdsmessig fordeling. Da gjelder vurderingen søknadstypen og barna i den søknaden.
+fun Behandling.erTattOppEtterForskotteringslovenMedLøpendeBidrag(søknadsid: Long? = null): Boolean {
+    val gjelderEnSøknad = erIForholdsmessigFordeling && søknadsid != null
+    val barnISøknaden =
+        søknadsbarn
+            .filter { !it.erRevurderingsbarn }
+            .filter { !gjelderEnSøknad || it.søknaderUnderBehandling().any { søknad -> søknad.søknadsid == søknadsid } }
+    val søknadstyper =
+        if (gjelderEnSøknad) {
+            barnISøknaden.flatMap { it.søknaderUnderBehandling().filter { søknad -> søknad.søknadsid == søknadsid } }.map { it.behandlingstype }
+        } else {
+            listOf(søknadstype)
+        }
+    return søknadstyper.isNotEmpty() && søknadstyper.all { it?.erTattOppEtterForskotteringsloven() == true } &&
+        barnISøknaden.all {
+            if (erKlageEllerOmgjøring) finnesLøpendeBidragFørVedtaketSomOmgjøres(it) else finnesLøpendeBidragForRolle(it)
+        }
+}
+
+private fun Rolle.søknaderUnderBehandling() = forholdsmessigFordeling?.søknaderUnderBehandling.orEmpty()
+
+// I en forholdsmessig fordeling har hvert barn sine egne søknader, og søknadstypen kan være ulik mellom barna. Ellers gjelder søknadstypen
+// til behandlingen alle barna.
+fun Behandling.erTattOppEtterForskotteringsloven(søknadsbarn: Rolle): Boolean = if (erIForholdsmessigFordeling) {
+    søknadsbarn.søknaderUnderBehandling().any { it.behandlingstype?.erTattOppEtterForskotteringsloven() == true }
+} else {
+    søknadstype?.erTattOppEtterForskotteringsloven() == true
+}
+
+fun Behandling.harBarnTattOppEtterForskotteringsloven(): Boolean = søknadsbarn.any { erTattOppEtterForskotteringsloven(it) }
 
 private fun Behandling.finnesLøpendeBidragFørVedtaketSomOmgjøres(rolle: Rolle): Boolean {
     val beløpshistorikk =
