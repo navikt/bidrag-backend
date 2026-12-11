@@ -1,6 +1,7 @@
 package no.nav.bidrag.behandling.service
 
 import io.kotest.assertions.assertSoftly
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -8,6 +9,7 @@ import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import io.mockk.junit5.MockKExtension
 import io.mockk.unmockkObject
+import no.nav.bidrag.behandling.database.datamodell.PrivatAvtalePeriode
 import no.nav.bidrag.behandling.database.repository.PersonRepository
 import no.nav.bidrag.behandling.dto.v2.behandling.DatoperiodeDto
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
@@ -33,6 +35,8 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.springframework.http.HttpStatus
+import org.springframework.web.client.HttpClientErrorException
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.YearMonth
@@ -180,6 +184,70 @@ class PrivatAvtaleServiceTest {
             nyPeriode.tom shouldBe null
             nyPeriode.beløp shouldBe BigDecimal(2000)
         }
+    }
+
+    @Test
+    fun `skal begrense ny periode til enden av maneden barnet fyller 18 ar`() {
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(typeBehandling = TypeBehandling.BIDRAG, generateId = true)
+        every { behandlingService.hentBehandlingById(any()) } returns behandling
+        val privatAvtale = opprettPrivatAvtale(behandling = behandling, person = testdataBarn1).apply {
+            utenlandsk = true
+        }
+        behandling.privatAvtale.add(privatAvtale)
+
+        privatAvtaleService.oppdaterPrivatAvtaleAvtalePeriode(
+            behandling.id!!,
+            privatAvtale.id!!,
+            OppdaterePrivatAvtalePeriodeDto(
+                periode =
+                DatoperiodeDto(
+                    fom = LocalDate.of(2024, 1, 1),
+                    tom = LocalDate.of(2040, 12, 31),
+                ),
+                beløp = BigDecimal(1000),
+            ),
+        )
+
+        privatAvtale.perioder.single().tom shouldBe LocalDate.of(2038, 3, 31)
+    }
+
+    @Test
+    fun `skal beholde periode som slutter for barnet fyller 18 ar`() {
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(typeBehandling = TypeBehandling.BIDRAG, generateId = true)
+        every { behandlingService.hentBehandlingById(any()) } returns behandling
+        val privatAvtale = opprettPrivatAvtale(behandling = behandling, person = testdataBarn1)
+        behandling.privatAvtale.add(privatAvtale)
+
+        privatAvtaleService.oppdaterPrivatAvtaleAvtalePeriode(
+            behandling.id!!,
+            privatAvtale.id!!,
+            OppdaterePrivatAvtalePeriodeDto(
+                periode =
+                DatoperiodeDto(
+                    fom = LocalDate.of(2024, 1, 1),
+                    tom = LocalDate.of(2030, 6, 30),
+                ),
+                beløp = BigDecimal(1000),
+            ),
+        )
+
+        privatAvtale.perioder.single().tom shouldBe LocalDate.of(2030, 6, 30)
+    }
+
+    @Test
+    fun `skal avvise privat avtale for barn uten fodselsdato`() {
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(typeBehandling = TypeBehandling.BIDRAG, generateId = true)
+        every { behandlingService.hentBehandlingById(any()) } returns behandling
+
+        val feil =
+            shouldThrow<HttpClientErrorException> {
+                privatAvtaleService.opprettPrivatAvtale(
+                    behandling.id!!,
+                    BarnDto(navn = "Barn uten kjent fødselsdato"),
+                )
+            }
+
+        feil.statusCode shouldBe HttpStatus.BAD_REQUEST
     }
 
     @Test
@@ -417,6 +485,24 @@ class PrivatAvtaleServiceTest {
             it.manglerAvtaletype shouldBe false
             it.manglerBegrunnelse shouldBe false
         }
+    }
+
+    @Test
+    fun `skal validere privat avtale med periode etter barnet fyller 18 ar`() {
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(typeBehandling = TypeBehandling.BIDRAG, generateId = true)
+        val privatAvtale = opprettPrivatAvtale(behandling = behandling, person = testdataBarn1)
+        privatAvtale.stønadstype = no.nav.bidrag.domene.enums.vedtak.Stønadstype.BIDRAG
+        privatAvtale.perioder.add(
+            PrivatAvtalePeriode(
+                id = 2,
+                privatAvtale = privatAvtale,
+                fom = LocalDate.of(2024, 1, 1),
+                tom = LocalDate.of(2038, 4, 1),
+                beløp = BigDecimal(1000),
+            ),
+        )
+
+        privatAvtale.validerePrivatAvtale().finnesPerioderEtter18Årsdag shouldBe true
     }
 
     @Test

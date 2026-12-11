@@ -31,6 +31,7 @@ import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.belopshistorikk.request.LøpendeBidragPeriodeRequest
 import no.nav.bidrag.transport.behandling.beregning.felles.HentSøknad
+import no.nav.bidrag.transport.behandling.beregning.felles.PartISøknad
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import no.nav.bidrag.transport.felles.toYearMonth
 import no.nav.bidrag.transport.sak.BidragssakDto
@@ -48,7 +49,7 @@ class ForholdsmessigFordelingKravhaverService(
 ) {
     fun finnEnhetForBarnIBehandling(behandling: Behandling, utløsendeEnhet: String? = behandling.behandlerEnhet): String {
         if (behandling.erIForholdsmessigFordeling) return behandling.behandlerEnhet
-        val sakerBp = hentSakerBp(behandling.bidragspliktig!!.ident!!)
+        val sakerBp = hentSakerBp(behandling.bidragspliktig!!.ident!!).filter { !it.avsluttet }
         return when {
             sakerBp.any { it.eierfogd.verdi == ENHET_VIKAFOSSEN } -> ENHET_VIKAFOSSEN
 
@@ -61,6 +62,17 @@ class ForholdsmessigFordelingKravhaverService(
                     ?: behandling.behandlerEnhet
         }
     }
+
+    private fun kanOppretteRevurderingssøknadForBarn(
+        parter: List<PartISøknad>,
+        løpendeBidraggsaker: List<LøpendeBidragSakPeriode>,
+    ): Boolean = parter.filterBarnUnderBehandling()
+        .none { sb ->
+            løpendeBidraggsaker.any { løpendeBidrag ->
+                løpendeBidrag.kravhaver.verdi == sb.personident &&
+                    løpendeBidrag.valutakoder.any { it != Valutakode.NOK }
+            }
+        }
 
     private fun kanOppretteRevurderingssøknadForSak(saksnummer: String): Boolean {
         val sak = sakConsumer.hentSak(saksnummer)
@@ -84,13 +96,13 @@ class ForholdsmessigFordelingKravhaverService(
                 sak = sak.sak,
                 kravhaver = sak.kravhaver,
                 type = sak.type,
-                valutakode = sak.periodeListe.firstOrNull()?.valutakode ?: Valutakode.NOK.name,
+                valutakoder = sak.periodeListe.map { Valutakode.valueOf(it.valutakode.ifEmpty { Valutakode.NOK.name }) },
                 periodeFra = sak.periodeListe.minOf { it.periode.fom },
                 periodeTil =
                 sak.periodeListe
                     .maxBy { it.periode.fom }
                     .periode.til,
-                perioderLøperBidrag = sak.periodeListe.map { it.periode },
+                perioderLøperBidrag = sak.periodeListe,
             )
         }
 
@@ -157,7 +169,7 @@ class ForholdsmessigFordelingKravhaverService(
                                 løperBidragTil = løpendeBidrag?.periodeTil,
                                 opphørsdato = barn.opphørsdato?.toYearMonth(),
                                 privatAvtale = åpenBehandling.privatAvtale.find { it.gjelderPerson(barn.ident!!, stønadstype) },
-                                perioderLøperBidrag = løpendeBidrag?.perioderLøperBidrag ?: emptyList(),
+                                perioderLøperBidrag = løpendeBidrag?.perioderLøperBidrag?.map { it.periode } ?: emptyList(),
                             ),
                         )
                     }
@@ -167,6 +179,12 @@ class ForholdsmessigFordelingKravhaverService(
         åpneSøknader
             .filter { it.behandlingsid != behandling.id }
             .filter { kanOppretteRevurderingssøknadForSak(it.saksnummer) }
+            .filter { søknad ->
+                kanOppretteRevurderingssøknadForBarn(
+                    søknad.partISøknadListe,
+                    løpendeBidraggsakerBP.filter { it.type == søknad.behandlingstema.tilStønadstype() },
+                )
+            }
             .filter { søknad ->
                 søknad.behandlingsid == null ||
                     (
@@ -216,7 +234,7 @@ class ForholdsmessigFordelingKravhaverService(
                 .filter { lb -> !kravhaverFraÅpneSaker.finnes(lb.kravhaver.verdi, lb.type) }
                 .filter { kanOppretteRevurderingssøknadForSak(it.sak.verdi) }
                 .mapNotNull {
-                    if (it.valutakode.isNotEmpty() && it.valutakode != Valutakode.NOK.name) return@mapNotNull null
+                    if (it.valutakoder.isNotEmpty() && it.valutakoder.any { it != Valutakode.NOK }) return@mapNotNull null
                     // Det skal ikke opprettes revurderingssøknad for løpende oppfostringsbidrag. Dette blir tatt inn som prioritert bidrag i beregning
                     if (it.type == Stønadstype.OPPFOSTRINGSBIDRAG) return@mapNotNull null
                     val sak = sakConsumer.hentSak(it.sak.verdi)
