@@ -17,6 +17,7 @@ import no.nav.bidrag.behandling.service.forholdsmessigfordeling.ForholdsmessigFo
 import no.nav.bidrag.behandling.transformers.finnesLøpendeBidragForRolle
 import no.nav.bidrag.behandling.transformers.minOfNullable
 import no.nav.bidrag.behandling.transformers.tomDato18årsBidrag
+import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregnTilDato
 import no.nav.bidrag.behandling.ugyldigForespørsel
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.privatavtale.PrivatAvtaleType
@@ -208,7 +209,7 @@ class PrivatAvtaleService(
                 ?: ugyldigForespørsel("Fant ikke privat avtale med id $privatavtaleId i behandling $behandlingsid")
         val maksDato =
             if (privatAvtale.gjelderOrdinærBidrag) {
-                privatAvtale.personFødselsdato.tomDato18årsBidrag()
+                privatAvtale.personFødselsdato.tomDato18årsBidrag().takeIf { it <= behandling.finnBeregnTilDato() }
             } else {
                 null
             }
