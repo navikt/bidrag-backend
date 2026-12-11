@@ -212,6 +212,10 @@ fun List<GrunnlagDto>.byggSluttberegningBarnebidragDetaljer(
         bidragJustertTilForskuddssats = sluttberegningInnhold.bidragJustertTilForskuddssats,
         begrensetRevurderingUtført = sluttberegningInnhold.bidragJustertTilForskuddssats,
         løpendeForskudd = sluttberegningInnhold.løpendeForskudd,
+        bruttoBidragEtterBegrensetRevurdering =
+        sluttberegningInnhold.løpendeForskudd
+            ?.takeIf { sluttberegningInnhold.bidragJustertTilForskuddssats }
+            ?.add(samværsfradrag?.innhold?.beløp ?: BigDecimal.ZERO) ?: BigDecimal.ZERO,
         beregnetBeløp = beregnetBeløp,
         resultatBeløp = resultatBeløp,
         nettoBidragEtterBarnetilleggBM = nettoBidragEtterBarnetilleggBM,

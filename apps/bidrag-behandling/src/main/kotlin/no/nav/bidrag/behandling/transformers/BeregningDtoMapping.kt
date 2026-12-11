@@ -2279,6 +2279,8 @@ fun List<GrunnlagDto>.byggSluttberegningV2(grunnlagsreferanseListe: List<Grunnla
         resultatBeløp = sluttberegning.resultatBeløp,
         løpendeBidrag = sluttberegning.løpendeBidrag,
         løpendeForskudd = sluttberegning.løpendeForskudd,
+        bidragJustertTilForskuddssats = sluttberegning.bidragJustertTilForskuddssats,
+        bruttoBidragEtterBegrensetRevurdering = sluttberegning.bruttoBidragEtterBegrensetRevurdering,
         begrensetRevurderingUtført = sluttberegning.begrensetRevurderingUtført,
         nettoBidragEtterBarnetilleggBM = sluttberegning.nettoBidragEtterBarnetilleggBM,
         bruttoBidragEtterBarnetilleggBM = sluttberegning.bruttoBidragEtterBarnetilleggBM,
