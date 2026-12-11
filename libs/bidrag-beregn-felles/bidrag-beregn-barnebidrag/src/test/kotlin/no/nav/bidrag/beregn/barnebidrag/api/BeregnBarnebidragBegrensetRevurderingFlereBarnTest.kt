@@ -170,6 +170,33 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
     }
 
     @Test
+    fun `løpende bidrag som endres i perioden skal videreføres med beløpet som gjelder for hver måned`() {
+        val resultat = beregn(
+            barnA to Barn(løpendeForskudd = null, løpendeBidragEndresTil = YearMonth.of(2024, 10) to BigDecimal(2100)),
+            barnB to Barn(løpendeForskudd = null),
+        )
+
+        assertSoftly {
+            resultat.sluttberegning(barnA, 2024, 9).uendretBidrag shouldBe true
+            resultat.beløp(barnA, 2024, 9) shouldBe løpendeBidrag
+            resultat.beløp(barnA, 2024, 10) shouldBe BigDecimal(2100)
+            resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(2100)
+        }
+    }
+
+    @Test
+    fun `endring under tolv prosent skal ikke gjennomføres for begrenset revurdering når et annet barn har eget tiltak`() {
+        // Forskuddet til barn B er 10 % høyere enn det løpende bidraget på 1000
+        val resultat = beregn(
+            barnA to Barn(løpendeForskudd = null, begrensetRevurdering = false, egetTiltak = true),
+            barnB to Barn(løpendeForskudd = 1100),
+            medSøknaderForAlleBarn = true,
+        )
+
+        resultat.beløp(barnB, 2024, 12) shouldBe løpendeBidrag
+    }
+
+    @Test
     fun `forholdsmessig fordeling skal ikke gi hjemmel når ingen av barna har forskudd`() {
         val resultat = beregn(
             barnA to Barn(løpendeForskudd = null, varsletForholdsmessigFordelingFra = varsletFraStart),
@@ -204,9 +231,12 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
         val begrensetRevurdering: Boolean = true,
         val løpendeBidrag: BigDecimal = BigDecimal(1000),
         val borHosBP: Boolean = false,
+        val løpendeBidragEndresTil: Pair<YearMonth, BigDecimal>? = null,
+        val egetTiltak: Boolean = begrensetRevurdering,
     )
 
-    private fun beregn(vararg barn: Pair<String, Barn>): List<BeregnetBarnebidragResultatV2> {
+    // medSøknaderForAlleBarn: grunnlaget til hvert barn inneholder søknadene til alle barna, slik det gjør i en forholdsmessig fordeling
+    private fun beregn(vararg barn: Pair<String, Barn>, medSøknaderForAlleBarn: Boolean = false): List<BeregnetBarnebidragResultatV2> {
         val request: List<BeregnGrunnlag> =
             lesFilOgByggRequestGenerisk("src/test/resources/testfiler/barnebidrag/barnebidragV2_avslag_flere_barn_kontroll.json")
         val barnPerReferanse = barn.toMap()
@@ -216,10 +246,12 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
             grunnlagSøknadsbarnListe = request.map { beregnGrunnlag ->
                 val referanse = beregnGrunnlag.søknadsbarnReferanse
                 val oppsett = barnPerReferanse.getValue(referanse)
+                val søknaderAndreBarn =
+                    barn.filter { medSøknaderForAlleBarn && it.first != referanse }.map { søknad(it.first, it.second.begrensetRevurdering, it.second.egetTiltak) }
                 beregnGrunnlag.copy(
-                    grunnlagListe = beregnGrunnlag.grunnlagListe.map { it.medInntektBP(500000).medBostatus(referanse, oppsett.borHosBP) } + listOfNotNull(
-                        søknad(referanse, oppsett.begrensetRevurdering),
-                        beløpshistorikk(referanse, Grunnlagstype.BELØPSHISTORIKK_BIDRAG, oppsett.løpendeBidrag),
+                    grunnlagListe = beregnGrunnlag.grunnlagListe.map { it.medInntektBP(500000).medBostatus(referanse, oppsett.borHosBP) } + søknaderAndreBarn + listOfNotNull(
+                        søknad(referanse, oppsett.begrensetRevurdering, oppsett.egetTiltak),
+                        beløpshistorikk(referanse, Grunnlagstype.BELØPSHISTORIKK_BIDRAG, oppsett.løpendeBidrag, oppsett.løpendeBidragEndresTil),
                         oppsett.løpendeForskudd?.let { beløpshistorikk(referanse, Grunnlagstype.BELØPSHISTORIKK_FORSKUDD, BigDecimal(it)) },
                         oppsett.varsletForholdsmessigFordelingFra?.let { varsletForholdsmessigFordeling(referanse, it) },
                     ),
@@ -255,7 +287,7 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
 
     private fun ÅrMånedsperiode.inneholderMåned(årMåned: YearMonth) = !fom.isAfter(årMåned) && (til == null || til!!.isAfter(årMåned))
 
-    private fun søknad(barn: String, begrensetRevurdering: Boolean) = grunnlag(
+    private fun søknad(barn: String, begrensetRevurdering: Boolean, egetTiltak: Boolean = begrensetRevurdering) = grunnlag(
         barn = barn,
         type = Grunnlagstype.SØKNAD,
         innhold = SøknadGrunnlag(
@@ -263,15 +295,18 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
             søktFraDato = LocalDate.of(2024, 5, 1),
             søktAv = if (begrensetRevurdering) SøktAvType.NAV_BIDRAG else SøktAvType.BIDRAGSMOTTAKER,
             begrensetRevurdering = begrensetRevurdering,
-            egetTiltak = begrensetRevurdering,
+            egetTiltak = egetTiltak,
         ),
     )
 
-    private fun beløpshistorikk(barn: String, type: Grunnlagstype, beløp: BigDecimal) = grunnlag(
+    private fun beløpshistorikk(barn: String, type: Grunnlagstype, beløp: BigDecimal, endresTil: Pair<YearMonth, BigDecimal>? = null) = grunnlag(
         barn = barn,
         type = type,
         innhold = BeløpshistorikkGrunnlag(
-            beløpshistorikk = listOf(BeløpshistorikkPeriode(periode = ÅrMånedsperiode(YearMonth.of(2024, 1), null), beløp = beløp, valutakode = "NOK")),
+            beløpshistorikk = listOfNotNull(
+                BeløpshistorikkPeriode(periode = ÅrMånedsperiode(YearMonth.of(2024, 1), endresTil?.first), beløp = beløp, valutakode = "NOK"),
+                endresTil?.let { BeløpshistorikkPeriode(periode = ÅrMånedsperiode(it.first, null), beløp = it.second, valutakode = "NOK") },
+            ),
         ),
     )
 

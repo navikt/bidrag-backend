@@ -1080,11 +1080,25 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             ),
         )
 
-        return slåSammenLikeObjekter(
-            grunnlagsliste = resultatGrunnlagListe.distinctBy { it.referanse }.sortedBy { it.referanse },
-            grunnlagstype = Grunnlagstype.SLUTTBEREGNING_BARNEBIDRAG,
-            utvidPeriodeTil = ::utvidSluttberegningBarnebidragPeriodeTil,
-        )
+        // Sluttberegninger slås bare sammen når resultatet også er likt. Et løpende bidrag som løper videre uendret har de samme referansene
+        // i alle perioder, også når beløpet endres underveis.
+        val (sluttberegninger, andreGrunnlag) =
+            resultatGrunnlagListe.distinctBy { it.referanse }.sortedBy { it.referanse }.partition { it.type == Grunnlagstype.SLUTTBEREGNING_BARNEBIDRAG }
+        val sammenslåtteSluttberegninger = sluttberegninger.fold(emptyList<GrunnlagDto>()) { akkumulert, nåværende ->
+            val forrige = akkumulert.lastOrNull()
+            if (forrige != null && forrige.grunnlagsreferanseListe == nåværende.grunnlagsreferanseListe && harLiktResultat(forrige, nåværende)) {
+                akkumulert.dropLast(1) + utvidSluttberegningBarnebidragPeriodeTil(forrige, nåværende)
+            } else {
+                akkumulert + nåværende
+            }
+        }
+        return andreGrunnlag + sammenslåtteSluttberegninger
+    }
+
+    private fun harLiktResultat(forrigeGrunnlag: GrunnlagDto, nåværendeGrunnlag: GrunnlagDto): Boolean {
+        val forrige = forrigeGrunnlag.tilInnholdMedReferanse<SluttberegningBarnebidragV2>().innhold
+        val nåværende = nåværendeGrunnlag.tilInnholdMedReferanse<SluttberegningBarnebidragV2>().innhold
+        return forrige == nåværende.copy(periode = forrige.periode)
     }
 
     // Spesifikk implementasjon for å utvide periode for SluttberegningBarnebidrag. Slår sammen fra-periode fra forrige objekt og til-periode fra

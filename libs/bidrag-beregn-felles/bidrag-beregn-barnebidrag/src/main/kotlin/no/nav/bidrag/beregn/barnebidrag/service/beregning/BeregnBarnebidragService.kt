@@ -1015,8 +1015,10 @@ class BeregnBarnebidragService : BeregnService() {
 
     // Sjekk mot minimumsgrense for endring ("12%-regelen") skal bare utføres hvis det ikke er eget tiltak og det ikke er klage.
     // Begrenset revurdering er eget tiltak, men 12%-regelen gjelder også der.
+    // I en forholdsmessig fordeling inneholder grunnlaget søknadene til alle barna, så søknaden til søknadsbarnet velges.
     private fun BeregnGrunnlag.skalSjekkeMotMinimumsgrenseForEndring(): Boolean = grunnlagListe
         .filtrerOgKonverterBasertPåEgenReferanse<SøknadGrunnlag>(Grunnlagstype.SØKNAD)
+        .filter { it.gjelderBarnReferanse == null || it.gjelderBarnReferanse == søknadsbarnReferanse }
         .map { (!it.innhold.egetTiltak || it.innhold.begrensetRevurdering) && it.innhold.klageMottattDato == null }
         .firstOrNull() ?: true
 
