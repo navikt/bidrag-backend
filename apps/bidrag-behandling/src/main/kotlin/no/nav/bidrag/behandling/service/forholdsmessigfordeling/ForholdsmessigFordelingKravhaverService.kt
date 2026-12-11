@@ -11,6 +11,7 @@ import no.nav.bidrag.behandling.database.repository.BehandlingRepository
 import no.nav.bidrag.behandling.dto.grunnlag.LøpendeBidragGrunnlagForholdsmessigFordeling
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
 import no.nav.bidrag.behandling.service.hentPersonFødselsdato
+import no.nav.bidrag.behandling.service.hentSak
 import no.nav.bidrag.behandling.transformers.barn
 import no.nav.bidrag.behandling.transformers.behandling.finnes
 import no.nav.bidrag.behandling.transformers.filtrerSakerHvorPersonErBP
@@ -26,6 +27,7 @@ import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.tilStønadstype
 import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.rolle.SøktAvType
+import no.nav.bidrag.domene.enums.sak.Arbeidsfordeling
 import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
@@ -36,6 +38,7 @@ import no.nav.bidrag.transport.behandling.belopshistorikk.request.LøpendeBidrag
 import no.nav.bidrag.transport.behandling.beregning.felles.HentSøknad
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import no.nav.bidrag.transport.felles.toYearMonth
+import no.nav.bidrag.transport.sak.BidragssakDto
 import java.time.LocalDateTime
 
 private const val ENHET_VIKAFOSSEN = "2103"
@@ -63,6 +66,16 @@ class ForholdsmessigFordelingKravhaverService(
                 utløsendeEnhet ?: sakerBp.minByOrNull { it.opprettetDato }?.eierfogd?.verdi
                     ?: behandling.behandlerEnhet
         }
+    }
+
+    private fun kanOppretteRevurderingssøknadForSak(saksnummer: String): Boolean {
+        val sak = sakConsumer.hentSak(saksnummer)
+        // Det skal ikke opprettes revurderingssøknad for løpende oppfostringsbidrag eller utlandsbidrag.
+        // Dette blir tatt inn som prioritert bidrag i beregning og krever derfor ingen grunnlag
+        return sak.takeIf {
+            it.kategori != Sakskategori.UTLAND &&
+                it.arbeidsfordeling != Arbeidsfordeling.OPPFOSTRINGSSAK
+        } != null
     }
 
     fun hentSisteLøpendeStønader(
@@ -147,35 +160,39 @@ class ForholdsmessigFordelingKravhaverService(
 
         val sakKravhaverListe = mutableSetOf<SakKravhaver>()
 
-        åpneBehandlinger.forEach { åpenBehandling ->
-            åpenBehandling.søknadsbarn.forEach { barn ->
-                val stønadstype = barn.stønadstype ?: åpenBehandling.stonadstype
-                val løpendeBidrag = løpendeBidraggsakerBP.find { gjeldendeIdent(it.kravhaver.verdi) == gjeldendeIdent(barn.ident!!) && it.type == stønadstype }
-                val eksisterende = sakKravhaverListe.finnForBarn(barn.ident!!, stønadstype)
-                if (eksisterende != null) {
-                    eksisterende.åpneBehandlinger.add(åpenBehandling)
-                } else {
-                    sakKravhaverListe.add(
-                        SakKravhaver(
-                            saksnummer = åpenBehandling.saksnummer,
-                            kravhaver = barn.ident!!,
-                            stønadstype = stønadstype,
-                            åpneBehandlinger = mutableSetOf(åpenBehandling),
-                            eierfogd = åpenBehandling.behandlerEnhet,
-                            bidragsmottaker = åpenBehandling.bidragsmottaker?.ident,
-                            løperBidragFra = løpendeBidrag?.periodeFra,
-                            løperBidragTil = løpendeBidrag?.periodeTil,
-                            opphørsdato = barn.opphørsdato?.toYearMonth(),
-                            privatAvtale = åpenBehandling.privatAvtale.find { it.gjelderPerson(barn.ident!!, stønadstype) },
-                            perioderLøperBidrag = løpendeBidrag?.perioderLøperBidrag ?: emptyList(),
-                        ),
-                    )
+        åpneBehandlinger
+            .filter { kanOppretteRevurderingssøknadForSak(it.saksnummer) }
+            .forEach { åpenBehandling ->
+
+                åpenBehandling.søknadsbarn.forEach { barn ->
+                    val stønadstype = barn.stønadstype ?: åpenBehandling.stonadstype
+                    val løpendeBidrag = løpendeBidraggsakerBP.find { gjeldendeIdent(it.kravhaver.verdi) == gjeldendeIdent(barn.ident!!) && it.type == stønadstype }
+                    val eksisterende = sakKravhaverListe.finnForBarn(barn.ident!!, stønadstype)
+                    if (eksisterende != null) {
+                        eksisterende.åpneBehandlinger.add(åpenBehandling)
+                    } else {
+                        sakKravhaverListe.add(
+                            SakKravhaver(
+                                saksnummer = åpenBehandling.saksnummer,
+                                kravhaver = barn.ident!!,
+                                stønadstype = stønadstype,
+                                åpneBehandlinger = mutableSetOf(åpenBehandling),
+                                eierfogd = åpenBehandling.behandlerEnhet,
+                                bidragsmottaker = åpenBehandling.bidragsmottaker?.ident,
+                                løperBidragFra = løpendeBidrag?.periodeFra,
+                                løperBidragTil = løpendeBidrag?.periodeTil,
+                                opphørsdato = barn.opphørsdato?.toYearMonth(),
+                                privatAvtale = åpenBehandling.privatAvtale.find { it.gjelderPerson(barn.ident!!, stønadstype) },
+                                perioderLøperBidrag = løpendeBidrag?.perioderLøperBidrag ?: emptyList(),
+                            ),
+                        )
+                    }
                 }
             }
-        }
 
         åpneSøknader
             .filter { it.behandlingsid != behandling.id }
+            .filter { kanOppretteRevurderingssøknadForSak(it.saksnummer) }
             .filter { søknad ->
                 søknad.behandlingsid == null ||
                     (
@@ -219,7 +236,11 @@ class ForholdsmessigFordelingKravhaverService(
         val løpendeBidragsaker =
             løpendeBidraggsakerBP
                 .filter { lb -> !kravhaverFraÅpneSaker.finnes(gjeldendeIdent(lb.kravhaver.verdi), lb.type) }
+                .filter { kanOppretteRevurderingssøknadForSak(it.sak.verdi) }
                 .mapNotNull {
+                    if (it.valutakode.isNotEmpty() && it.valutakode != Valutakode.NOK.name) return@mapNotNull null
+                    // Det skal ikke opprettes revurderingssøknad for løpende oppfostringsbidrag. Dette blir tatt inn som prioritert bidrag i beregning
+                    if (it.type == Stønadstype.OPPFOSTRINGSBIDRAG) return@mapNotNull null
                     val sak = sakConsumer.hentSak(it.sak.verdi)
                     val opphørsdato = behandling.finnOpphørsdato(it.type, it.kravhaver.verdi)
                     // Ikke ta med de som opphører og starter samme tidspunkt
@@ -376,6 +397,7 @@ class ForholdsmessigFordelingKravhaverService(
         val privatAvtalerUtenBidragssak =
             behandling.privatAvtale
                 .filtrerUtPrivatAvtalerSomIkkeErInnenforBeregningsperiode(beregningsperiode)
+                .filter { !it.utenlandsk }
                 .filter {
                     it.rolle == null && !barnSomHarBidragssak.contains(it.personIdent!!) && (
                         it.rolle?.forholdsmessigFordeling == null ||
@@ -478,6 +500,7 @@ class ForholdsmessigFordelingKravhaverService(
                 }
         val barnMedBidragssakSomHarPrivatAvtale =
             sakerBp
+                .filter { kanOppretteRevurderingssøknadForSak(it.saksnummer.verdi) }
                 .flatMap { sak ->
                     val barn =
                         sak.roller
@@ -487,6 +510,7 @@ class ForholdsmessigFordelingKravhaverService(
                         .flatMap { barnRolle ->
                             behandling.privatAvtale
                                 .filtrerUtPrivatAvtalerSomIkkeErInnenforBeregningsperiode(beregningsperiode)
+                                .filter { !it.utenlandsk }
                                 .filter { pa ->
                                     pa.rolle == null &&
                                         pa.personIdent == barnRolle.fødselsnummer?.verdi
@@ -515,25 +539,24 @@ class ForholdsmessigFordelingKravhaverService(
                                             }
 
                                             førstePeriodePrivatAvtale != null && førstePeriodePrivatAvtale.fom < dato18ÅrsBidrag -> {
-                                                no.nav.bidrag.domene.enums.vedtak.Stønadstype.BIDRAG
+                                                Stønadstype.BIDRAG
                                             }
 
                                             førstePeriodePrivatAvtale != null &&
                                                 førstePeriodePrivatAvtale.fom >= dato18ÅrsBidrag -> {
-                                                no.nav.bidrag.domene.enums.vedtak.Stønadstype.BIDRAG18AAR
+                                                Stønadstype.BIDRAG18AAR
                                             }
 
                                             er18EtterSøktFom -> {
-                                                no.nav.bidrag.domene.enums.vedtak.Stønadstype.BIDRAG18AAR
+                                                Stønadstype.BIDRAG18AAR
                                             }
 
                                             else -> {
-                                                no.nav.bidrag.domene.enums.vedtak.Stønadstype.BIDRAG
+                                                Stønadstype.BIDRAG
                                             }
                                         }
 
                                     if (stønaderMedÅpenBehandling.contains(stønadstypeBeregnet)) return@map null
-
                                     SakKravhaver(
                                         kravhaver = barnRolle.fødselsnummer!!.verdi,
                                         saksnummer = sak.saksnummer.verdi,

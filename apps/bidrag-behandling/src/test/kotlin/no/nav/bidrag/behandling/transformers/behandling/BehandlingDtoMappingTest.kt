@@ -7,18 +7,28 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkClass
 import no.nav.bidrag.behandling.consumer.BidragBeløpshistorikkConsumer
+import no.nav.bidrag.behandling.consumer.BidragSakConsumer
 import no.nav.bidrag.behandling.consumer.BidragTilgangskontrollConsumer
 import no.nav.bidrag.behandling.database.datamodell.Grunnlag
 import no.nav.bidrag.behandling.database.datamodell.Notat
 import no.nav.bidrag.behandling.database.datamodell.Utgiftspost
 import no.nav.bidrag.behandling.database.datamodell.konvertereData
+import no.nav.bidrag.behandling.dto.v1.grunnlag.BpsBarnUtenLøpendeBidragDto
+import no.nav.bidrag.behandling.dto.v2.behandling.DatoperiodeDto
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
+import no.nav.bidrag.behandling.dto.v2.behandling.PersoninfoDto
+import no.nav.bidrag.behandling.dto.v2.privatavtale.PrivatAvtaleAndreBarnDetaljerDtoV2
+import no.nav.bidrag.behandling.dto.v2.privatavtale.PrivatAvtaleAndreBarnDtoV2
+import no.nav.bidrag.behandling.dto.v2.privatavtale.PrivatAvtaleBarnDtoV2
+import no.nav.bidrag.behandling.dto.v2.privatavtale.PrivatAvtaleDtoV3
+import no.nav.bidrag.behandling.dto.v2.privatavtale.PrivatAvtalePeriodeDto
 import no.nav.bidrag.behandling.service.BarnebidragGrunnlagInnhenting
 import no.nav.bidrag.behandling.service.BehandlingService
 import no.nav.bidrag.behandling.service.BeregningEvnevurderingService
 import no.nav.bidrag.behandling.service.PersonService
 import no.nav.bidrag.behandling.service.TilgangskontrollService
 import no.nav.bidrag.behandling.service.ValiderBehandlingService
+import no.nav.bidrag.behandling.service.tilNotatPrivatAvtaler
 import no.nav.bidrag.behandling.transformers.Dtomapper
 import no.nav.bidrag.behandling.transformers.beregning.ValiderBeregning
 import no.nav.bidrag.behandling.transformers.boforhold.tilBoforholdVoksneRequest
@@ -40,15 +50,27 @@ import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.person.Bostatuskode
 import no.nav.bidrag.domene.enums.person.Familierelasjon
+import no.nav.bidrag.domene.enums.privatavtale.PrivatAvtaleType
+import no.nav.bidrag.domene.enums.rolle.Rolletype
+import no.nav.bidrag.domene.enums.sak.Bidragssakstatus
+import no.nav.bidrag.domene.enums.sak.Sakskategori
+import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.særbidrag.Særbidragskategori
 import no.nav.bidrag.domene.enums.særbidrag.Utgiftstype
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
+import no.nav.bidrag.domene.ident.Personident
+import no.nav.bidrag.domene.organisasjon.Enhetsnummer
+import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.transport.behandling.felles.grunnlag.NotatGrunnlag
 import no.nav.bidrag.transport.behandling.grunnlag.response.BorISammeHusstandDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.RelatertPersonGrunnlagDto
 import no.nav.bidrag.transport.felles.commonObjectmapper
+import no.nav.bidrag.transport.sak.BidragssakDto
+import no.nav.bidrag.transport.sak.RolleDto
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -66,6 +88,8 @@ class BehandlingDtoMappingTest {
 
     val behandlingService: BehandlingService = mockk()
 
+    val bidragSakConsumer: BidragSakConsumer = mockk()
+
     @BeforeEach
     fun initMocks() {
         stubKodeverkProvider()
@@ -79,6 +103,7 @@ class BehandlingDtoMappingTest {
         val tilgangskontrollService = TilgangskontrollService(tilgangskontrollConsumer, personConsumer)
         validerBehandling = mockkClass(ValiderBehandlingService::class)
         every { validerBehandling.kanBehandlesINyLøsning(any()) } returns null
+        every { bidragSakConsumer.hentSakerPerson(any()) } returns emptyList()
         vedtakGrunnlagsmapper =
             VedtakGrunnlagMapper(
                 BehandlingTilGrunnlagMappingV2(personService, BeregnSamværsklasseApi(stubSjablonService())),
@@ -95,7 +120,146 @@ class BehandlingDtoMappingTest {
                 validerBehandling,
                 vedtakGrunnlagsmapper,
                 BeregnBarnebidragApi(),
+                bidragSakConsumer = bidragSakConsumer,
             )
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "2222222, true, 2222222",
+        "9999999, false, 9999999",
+        ", false, 1111111",
+    )
+    fun `skal prioritere saksnummer og bruke ident som reserve ved mapping av andre barn`(
+        saksnummer: String?,
+        forventetUtland: Boolean,
+        forventetSaksnummer: String,
+    ) {
+        // Given
+        val behandling =
+            oppretteTestbehandling(
+                inkludereBp = true,
+                inkludereBoforhold = false,
+                inkludereSivilstand = false,
+                setteDatabaseider = true,
+                virkningstidspunkt = LocalDate.of(2026, 12, 1),
+            )
+        val barnIdent = behandling.søknadsbarn.first().ident!!
+        behandling.roller.removeIf { it.rolletype == Rolletype.BARN }
+        val nasjonalSak =
+            BidragssakDto(
+                eierfogd = Enhetsnummer("4806"),
+                saksnummer = Saksnummer("1111111"),
+                saksstatus = Bidragssakstatus.IN,
+                kategori = Sakskategori.NASJONAL,
+                opprettetDato = LocalDate.of(2026, 1, 1),
+                levdeAdskilt = false,
+                ukjentPart = false,
+                roller =
+                listOf(
+                    RolleDto(fødselsnummer = Personident(behandling.bidragspliktig!!.ident!!), type = Rolletype.BIDRAGSPLIKTIG),
+                    RolleDto(fødselsnummer = Personident(barnIdent), type = Rolletype.BARN),
+                ),
+            )
+        val utlandssak = nasjonalSak.copy(saksnummer = Saksnummer("2222222"), kategori = Sakskategori.UTLAND)
+        every { bidragSakConsumer.hentSakerPerson(behandling.bidragspliktig!!.ident!!) } returns listOf(nasjonalSak, utlandssak)
+        val barn =
+            BpsBarnUtenLøpendeBidragDto(
+                ident = barnIdent,
+                saksnummer = saksnummer,
+                beløpshistorikkBidrag = null,
+                beløpshistorikkBidrag18År = null,
+            )
+
+        // When
+        val resultat = mapper.run { behandling.tilPrivatAvtaleDtoV3(setOf(barn)) }
+
+        // Then
+        assertSoftly(resultat.andreBarn!!.barn.single()) {
+            this.saksnummer shouldBe forventetSaksnummer
+            erSakskategoriUtland shouldBe forventetUtland
+        }
+    }
+
+    @Test
+    fun `skal mappe privat avtale for andre barn med utland og valuta til notat`() {
+        // Given
+        val behandling =
+            oppretteTestbehandling(
+                inkludereBp = true,
+                inkludereBoforhold = false,
+                inkludereSivilstand = false,
+            )
+        val annetBarn =
+            PersoninfoDto(
+                navn = "Barn i utlandet",
+                fødselsdato = LocalDate.of(2015, 1, 1),
+                medIBehandlingen = false,
+                erRevurderingsbarn = false,
+            )
+        val privatAvtale =
+            PrivatAvtaleBarnDtoV2(
+                id = 1,
+                avtaleDato = LocalDate.of(2024, 1, 1),
+                avtaleType = PrivatAvtaleType.PRIVAT_AVTALE,
+                gjelderUtland = true,
+                valideringsfeil = null,
+                perioder =
+                listOf(
+                    PrivatAvtalePeriodeDto(
+                        periode =
+                        DatoperiodeDto(
+                            LocalDate.of(2024, 1, 1),
+                            null,
+                        ),
+                        beløp = BigDecimal("1250"),
+                        valutakode = Valutakode.EUR,
+                    ),
+                ),
+                manuelleVedtakUtenInnkreving = null,
+            )
+        val privatAvtaleDto =
+            PrivatAvtaleDtoV3(
+                andreBarn =
+                PrivatAvtaleAndreBarnDetaljerDtoV2(
+                    begrunnelse = "Begrunnelse for andre barn",
+                    barn =
+                    listOf(
+                        PrivatAvtaleAndreBarnDtoV2(
+                            gjelderBarn = annetBarn,
+                            privatAvtale = privatAvtale,
+                            saksnummer = "2222222",
+                        ),
+                        PrivatAvtaleAndreBarnDtoV2(
+                            gjelderBarn = annetBarn,
+                            privatAvtale = privatAvtale,
+                            saksnummer = "2222222",
+                        ),
+                        PrivatAvtaleAndreBarnDtoV2(
+                            gjelderBarn = annetBarn.copy(navn = "Barn i annen sak"),
+                            privatAvtale = privatAvtale,
+                            saksnummer = "1111111",
+                        ),
+                    ),
+                ),
+            )
+
+        // When
+        val resultat =
+            privatAvtaleDto.tilNotatPrivatAvtaler(
+                behandling = behandling,
+                saksnummer = "2222222",
+                søknadsbarnIdForNotat = emptySet(),
+            )
+
+        // Then
+        assertSoftly(resultat.single()) {
+            gjelderBarn.navn shouldBe "Barn i utlandet"
+            gjelderBarn.rolle shouldBe null
+            utlandsbidrag shouldBe true
+            begrunnelse?.innhold shouldBe "Begrunnelse for andre barn"
+            perioder.single().valutakode shouldBe Valutakode.EUR
+        }
     }
 
     @Test

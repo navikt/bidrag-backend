@@ -73,6 +73,57 @@ class ValutakursgrunnlagMigrationTest {
     }
 
     @Test
+    fun `migrering åpner nyeste grunnlag per valuta og avslutter eldre ved neste startdato`() {
+        // Given
+        val dataSource = DriverManagerDataSource(postgres.jdbcUrl, postgres.username, postgres.password)
+        val migrering = Flyway.configure()
+            .dataSource(dataSource)
+            .locations("classpath:db/migration")
+            .schemas("valutakurs_periodetest")
+            .target("1.0.39")
+        migrering.load().migrate()
+        val database = JdbcTemplate(dataSource)
+        database.update(
+            """
+            INSERT INTO valutakurs_periodetest.valutakursgrunnlag (bruk_fra, bruk_til, basisvaluta, kvoteringsvaluta, status)
+            VALUES ('2024-01-01', '2024-07-01', 'USD', 'NOK', 'OVERSTYRT'),
+                   ('2025-01-01', '2025-07-01', 'USD', 'NOK', 'FEILET'),
+                   ('2024-07-01', '2025-01-01', 'EUR', 'NOK', 'HENTET')
+            """.trimIndent(),
+        )
+
+        // When
+        migrering.target("1.0.40").load().migrate()
+
+        // Then
+        database.queryForObject(
+            "SELECT bruk_til FROM valutakurs_periodetest.valutakursgrunnlag WHERE basisvaluta = 'USD' AND bruk_fra = '2024-01-01'",
+            LocalDateTime::class.java,
+        ) shouldBe LocalDateTime.of(2025, 1, 1, 0, 0)
+        database.queryForObject(
+            "SELECT COUNT(*) FROM valutakurs_periodetest.valutakursgrunnlag WHERE bruk_til IS NULL",
+            Int::class.java,
+        ) shouldBe 2
+        database.queryForObject(
+            "SELECT status FROM valutakurs_periodetest.valutakursgrunnlag WHERE basisvaluta = 'USD' AND bruk_fra = '2024-01-01'",
+            String::class.java,
+        ) shouldBe "OVERSTYRT"
+        migrering.load().migrate().migrationsExecuted shouldBe 0
+    }
+
+    @Test
+    fun `databasen tillater bare ett åpent grunnlag per valuta`() {
+        // Given
+        val januar = LocalDateTime.of(2025, 1, 1, 0, 0)
+        lagre(fra = januar, til = null)
+
+        // When / Then
+        assertThrows<DataIntegrityViolationException> { lagre(fra = januar.plusMonths(6), til = null) }
+        lagre(fra = januar.plusMonths(6), til = null, valuta = "EUR")
+        jdbc.queryForObject("SELECT COUNT(*) FROM valutakursgrunnlag WHERE bruk_til IS NULL", Int::class.java) shouldBe 2
+    }
+
+    @Test
     fun `skal bruke false når feilet henting utelates ved innsetting`() {
         val fra = LocalDateTime.of(2025, 1, 1, 0, 0)
 
@@ -175,7 +226,7 @@ class ValutakursgrunnlagMigrationTest {
 
     private fun lagre(
         fra: LocalDateTime = LocalDateTime.of(2025, 1, 1, 0, 0),
-        til: LocalDateTime = fra.plusMonths(6),
+        til: LocalDateTime? = fra.plusMonths(6),
         valuta: String = "USD",
         status: String = "HENTET",
         kilde: String? = "ECB",

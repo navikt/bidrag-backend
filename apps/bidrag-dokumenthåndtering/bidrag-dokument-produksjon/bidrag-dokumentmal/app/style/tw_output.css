@@ -249,6 +249,10 @@
   flex-direction: column
 }
 
+.justify-end {
+  justify-content: flex-end
+}
+
 .justify-between {
   justify-content: space-between
 }
@@ -271,6 +275,10 @@
 
 .gap-5 {
   gap: 20px
+}
+
+.gap-\[28px\] {
+  gap: 28px
 }
 
 .self-center {
