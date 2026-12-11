@@ -14,8 +14,10 @@ env:
   BIDRAG_SAK_URL: https://bidrag-sak-q2.dev-fss-pub.nais.io/bidrag-sak
   BIDRAG_BBM_URL: https://bidrag-bbm.dev-fss-pub.nais.io
   BIDRAG_BEHANDLING_URL: http://bidrag-behandling-q2
+  BIDRAG_OPPGAVE_URL: http://bidrag-oppgave-q2
 
   BIDRAG_BEHANDLING_SCOPE: dev-gcp.bidrag.bidrag-behandling-q2
+  BIDRAG_OPPGAVE_SCOPE: dev-gcp.bidrag.bidrag-oppgave-q2
   BIDRAG_BBM_SCOPE: dev-fss.bidrag.bidrag-bbm
   BIDRAG_SAK_SCOPE: dev-fss.bidrag.bidrag-sak-q2
   BIDRAG_ORGANISASJON_SCOPE: dev-fss.bidrag.bidrag-organisasjon
@@ -26,6 +28,7 @@ env:
 
   TOPIC_VEDTAK_HENDELSE: bidrag.vedtak-q2
   TOPIC_BEHANDLING_HENDELSE: bidrag.behandling-q2
+  TOPIC_SAK: bidrag.sak-q2
   TOPIC_OPPGAVE_HENDELSE: oppgavehandtering.oppgavehendelse-v1
   TOPIC_DOKUMENT: bidrag.dokument
   TOPIC_JOURNALPOST: bidrag.journalpost
@@ -41,6 +44,7 @@ ingresses:
 outbound-access-apps:
   - bidrag-tilgangskontroll
   - bidrag-behandling-q2
+  - bidrag-oppgave-q2
 outbound-access-hosts:
    - bidrag-dokument.dev-fss-pub.nais.io
    - bidrag-sak-q2.dev-fss-pub.nais.io

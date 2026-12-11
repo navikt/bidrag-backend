@@ -80,7 +80,7 @@ class HendelseConfiguration {
                 val offset = rec.offset()
                 val topic = rec.topic()
                 val partition = rec.partition()
-                val errorMessage = "Håndtering av Kafka melding feilet. Nøkkel $key, partition $partition, topic $topic og offset $offset. Melding som feilet: $value"
+                val errorMessage = "Håndtering av Kafka melding feilet. Nøkkel $key, partition $partition, topic $topic og offset $offset"
                 secureLogger.error(e) { errorMessage }
                 val retryableException = !(e?.cause is OpprettOppgaveFeiletFunksjoneltException || e?.cause is EndreOppgaveFeiletFunksjoneltException)
                 persistenceService.lagreDLQKafka(topic, key?.toString()?.replace("\u0000", ""), value?.toString() ?: "{}", retryableException)

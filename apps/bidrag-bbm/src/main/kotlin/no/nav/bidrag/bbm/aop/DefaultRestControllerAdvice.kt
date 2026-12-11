@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.ResponseBody
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
+import org.springframework.web.server.ResponseStatusException
 
 private val LOGGER = KotlinLogging.logger {}
 
@@ -62,6 +63,12 @@ class DefaultRestControllerAdvice {
                 feilmelding ?: "Ukjent feilmelding",
             ).body(feilmelding)
     }
+
+    @ResponseBody
+    @ExceptionHandler(ResponseStatusException::class)
+    fun handleResponseStatusException(exception: ResponseStatusException): ResponseEntity<*> = ResponseEntity
+        .status(exception.statusCode)
+        .body(exception.reason)
 
     @ResponseBody
     @ExceptionHandler(Exception::class)

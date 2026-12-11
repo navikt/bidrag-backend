@@ -53,6 +53,13 @@ spec:
       - application: {{rule.application}}
         namespace: {{rule.namespace}}
         cluster: {{rule.cluster}}
+        {{#if rule.permissions}}
+        permissions:
+          roles:
+          {{#each rule.permissions.roles}}
+            - {{this}}
+          {{/each}}
+        {{/if}}
       {{/each}}
     outbound:
       rules:

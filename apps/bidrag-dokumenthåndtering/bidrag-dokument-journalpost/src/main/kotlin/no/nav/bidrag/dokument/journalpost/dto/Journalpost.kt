@@ -31,7 +31,7 @@ import no.nav.bidrag.transport.dokument.KodeDto
 import no.nav.bidrag.transport.dokument.OpprettJournalpostRequest
 import no.nav.bidrag.transport.dokument.ReturDetaljer
 import no.nav.bidrag.transport.dokument.ReturDetaljerLog
-import no.nav.bidrag.transport.dokument.Sporingsdata
+import no.nav.bidrag.transport.felles.Sporingsdata
 import java.time.LocalDate
 
 object BidragJournalpostType {

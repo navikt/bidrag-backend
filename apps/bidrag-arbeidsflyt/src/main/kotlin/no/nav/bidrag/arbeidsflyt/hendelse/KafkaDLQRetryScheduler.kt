@@ -10,9 +10,13 @@ import no.nav.bidrag.arbeidsflyt.persistence.repository.OppgaveRepository
 import no.nav.bidrag.arbeidsflyt.service.BehandleBehandlingHendelseService
 import no.nav.bidrag.arbeidsflyt.service.BehandleHendelseService
 import no.nav.bidrag.arbeidsflyt.service.BehandleOppgaveHendelseService
+import no.nav.bidrag.arbeidsflyt.service.BehandleSakHendelseService
 import no.nav.bidrag.arbeidsflyt.service.BehandlingSchedulerService
 import no.nav.bidrag.arbeidsflyt.service.JsonMapperService
 import no.nav.bidrag.arbeidsflyt.service.OppgaveService
+import no.nav.bidrag.arbeidsflyt.service.SakHendelseResultat
+import no.nav.bidrag.transport.felles.commonObjectmapper
+import no.nav.bidrag.transport.sak.SakHendelse
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
@@ -46,6 +50,7 @@ class KafkaDLQRetryScheduler(
     private val behandlingSchedulerService: BehandlingSchedulerService,
     private val oppgaveService: OppgaveService,
     private val oppgaveSlettingService: OppgaveSlettingService,
+    private val behandleSakHendelseService: BehandleSakHendelseService,
 ) {
     @Value($$"${SCHEDULER_MAX_RETRY:10}")
     lateinit var maxRetry: Number
@@ -58,6 +63,9 @@ class KafkaDLQRetryScheduler(
 
     @Value($$"${TOPIC_BEHANDLING_HENDELSE}")
     lateinit var topicBehandling: String
+
+    @Value($$"${TOPIC_SAK}")
+    lateinit var topicSak: String
 
     @Scheduled(fixedDelay = 30, timeUnit = TimeUnit.MINUTES, initialDelay = 10)
     @SchedulerLock(name = "slettOppgaverSomIkkeLengerErÅpen", lockAtLeastFor = "10m")
@@ -113,8 +121,7 @@ class KafkaDLQRetryScheduler(
         messages.stream().forEach {
             try {
                 LOGGER.info { "Behandler melding ${it.id} med topicName ${it.topicName} og nøkkel ${it.messageKey} " }
-                processMessage(it)
-                dlqKafkaRepository.delete(it)
+                if (processMessage(it)) dlqKafkaRepository.delete(it)
             } catch (e: Exception) {
                 LOGGER.error(e) { "Det skjedde feil ved prosessering av melding med id=${it.id} og nøkkel=${it.messageKey}" }
                 it.retryCount += 1
@@ -129,7 +136,7 @@ class KafkaDLQRetryScheduler(
         }
     }
 
-    fun processMessage(message: DLQKafka) {
+    fun processMessage(message: DLQKafka): Boolean {
         when (message.topicName) {
             topicOppgaveHendelse -> {
                 val oppgaveEndretHendelse = jsonMapperService.mapOppgaveHendelseV2(message.payload)
@@ -146,11 +153,19 @@ class KafkaDLQRetryScheduler(
                 behandleBehandlingHendelseService.behandleHendelse(journalpostHendelse)
             }
 
+            topicSak -> {
+                val resultat = behandleSakHendelseService.behandleHendelse(
+                    commonObjectmapper.readValue(message.payload, SakHendelse::class.java),
+                )
+                return resultat == SakHendelseResultat.FERDIG
+            }
+
             else -> {
                 throw KunneIkkeProsessereKafkaMelding(
                     "Behandler ikke melding ${message.id} fordi det finnes ingen støtte for å behandle meldinger med topicName ${message.topicName}",
                 )
             }
         }
+        return true
     }
 }

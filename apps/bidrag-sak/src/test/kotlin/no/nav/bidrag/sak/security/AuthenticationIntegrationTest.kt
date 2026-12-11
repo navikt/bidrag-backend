@@ -4,9 +4,11 @@ import com.ninjasquad.springmockk.MockkBean
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.verify
+import no.nav.bidrag.domene.organisasjon.Enhetsnummer
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.sak.SpringH2TestRunner
 import no.nav.bidrag.sak.service.BidragSakService
+import no.nav.bidrag.transport.felles.commonObjectmapper
 import no.nav.bidrag.transport.sak.BidragssakPipDto
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -23,11 +25,13 @@ class AuthenticationIntegrationTest : SpringH2TestRunner() {
     private val saksnummer = Saksnummer("2600000")
     private val jwtPath = "bidrag-sak/sak/${saksnummer.verdi}/fogdhistorikk"
     private val claimsPath = "v2/pip/sak/${saksnummer.verdi}"
+    private val eierfogdPath = "bidrag-sak/sak/${saksnummer.verdi}/eierfogd"
 
     @BeforeEach
     fun oppsett() {
         every { bidragSakService.finnFogdhistorikk(saksnummer) } returns emptyList()
         every { bidragSakService.finnPipFor(saksnummer) } returns BidragssakPipDto(saksnummer = saksnummer, avsluttet = false, roller = emptyList())
+        every { bidragSakService.finnEierfogd(saksnummer) } returns Enhetsnummer("4806")
     }
 
     private fun hent(path: String, headers: HttpHeaders = HttpHeaders()) = testRestTemplate.exchange(
@@ -118,6 +122,42 @@ class AuthenticationIntegrationTest : SpringH2TestRunner() {
         response.statusCode shouldBe HttpStatus.UNAUTHORIZED
         response.headers.getFirst(HttpHeaders.WWW_AUTHENTICATE) shouldBe "Bearer"
         verify(exactly = 0) { bidragSakService.finnPipFor(any()) }
+    }
+
+    @Test
+    fun `eierfogd-endepunktet krever riktig app-rolle`() {
+        val response = hent(eierfogdPath, HttpHeaders().apply { setBearerAuth(lokalTestToken()) })
+
+        response.statusCode shouldBe HttpStatus.FORBIDDEN
+        verify(exactly = 0) { bidragSakService.finnEierfogd(any()) }
+    }
+
+    @Test
+    fun `eierfogd-endepunktet krever app-token`() {
+        val token = lokalTestToken(listOf("flytt-eierfogd"))
+        val response = hent(eierfogdPath, HttpHeaders().apply { setBearerAuth(token) })
+
+        response.statusCode shouldBe HttpStatus.FORBIDDEN
+        verify(exactly = 0) { bidragSakService.finnEierfogd(any()) }
+    }
+
+    @Test
+    fun `eierfogd-endepunktet returnerer bare eierfogd for godkjent app-rolle`() {
+        val token = lokalTestToken(listOf("flytt-eierfogd"), idtyp = "app")
+        val response = hent(eierfogdPath, HttpHeaders().apply { setBearerAuth(token) })
+
+        response.statusCode shouldBe HttpStatus.OK
+        commonObjectmapper.readTree(response.body!!).fieldNames().asSequence().toList() shouldBe listOf("eierfogd")
+        verify(exactly = 1) { bidragSakService.finnEierfogd(saksnummer) }
+    }
+
+    @Test
+    fun `eierfogd-endepunktet avviser ugyldig saksnummer`() {
+        val token = lokalTestToken(listOf("flytt-eierfogd"), idtyp = "app")
+        val response = hent("bidrag-sak/sak/123/eierfogd", HttpHeaders().apply { setBearerAuth(token) })
+
+        response.statusCode shouldBe HttpStatus.NOT_FOUND
+        verify(exactly = 0) { bidragSakService.finnEierfogd(any()) }
     }
 
     @Test

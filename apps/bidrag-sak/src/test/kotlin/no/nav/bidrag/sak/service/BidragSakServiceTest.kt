@@ -115,6 +115,16 @@ internal class BidragSakServiceTest {
         unmockkObject(AppContext)
     }
 
+    @Test
+    fun `finner eierfogd uten å hente saksroller`() {
+        val saksnummer = Saksnummer("2600000")
+        every { bidragssakRepositoryMock.findEierfogdBySaksnummer(saksnummer.verdi) } returns "4806"
+
+        bidragSakService.finnEierfogd(saksnummer) shouldBe Enhetsnummer("4806")
+
+        verify(exactly = 1) { bidragssakRepositoryMock.findEierfogdBySaksnummer(saksnummer.verdi) }
+    }
+
     @Nested
     inner class OpprettSak {
         @Test

@@ -26,6 +26,9 @@ azure:
       - application: bidrag-arbeidsflyt-feature
         namespace: bidrag
         cluster: dev-gcp
+      - application: bidrag-oppgave-q1
+        namespace: bidrag
+        cluster: dev-gcp
       - application: bidrag-sak-feature
         namespace: bidrag
         cluster: dev-fss
