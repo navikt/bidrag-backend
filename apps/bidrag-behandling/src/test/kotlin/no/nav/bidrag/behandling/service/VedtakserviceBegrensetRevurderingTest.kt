@@ -8,7 +8,9 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.slot
 import no.nav.bidrag.behandling.database.datamodell.Behandling
+import no.nav.bidrag.behandling.database.datamodell.Grunnlag
 import no.nav.bidrag.behandling.database.datamodell.Rolle
+import no.nav.bidrag.behandling.database.datamodell.json.Omgjøringsdetaljer
 import no.nav.bidrag.behandling.database.datamodell.json.VarsletHjemmel
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
 import no.nav.bidrag.behandling.dto.v2.vedtak.FatteVedtakRequestDto
@@ -24,6 +26,7 @@ import no.nav.bidrag.behandling.utils.testdata.opprettAlleAktiveGrunnlagFraFil
 import no.nav.bidrag.behandling.utils.testdata.opprettGyldigBehandlingForBeregningOgVedtak
 import no.nav.bidrag.behandling.utils.testdata.opprettInntekt
 import no.nav.bidrag.behandling.utils.testdata.opprettSakForBehandling
+import no.nav.bidrag.behandling.utils.testdata.opprettStønadDto
 import no.nav.bidrag.behandling.utils.testdata.opprettStønadPeriodeDto
 import no.nav.bidrag.behandling.utils.testdata.testdataBarn1
 import no.nav.bidrag.behandling.utils.testdata.testdataBarn2
@@ -34,8 +37,13 @@ import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.diverse.Kilde
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
+import no.nav.bidrag.domene.enums.vedtak.BeregnTil
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
+import no.nav.bidrag.domene.enums.vedtak.Stønadstype
+import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.transport.behandling.beregning.barnebidrag.BeregnetBarnebidragResultat
+import no.nav.bidrag.transport.behandling.beregning.barnebidrag.ResultatVedtak
 import no.nav.bidrag.transport.behandling.felles.grunnlag.NotatGrunnlag.NotatType
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragV2
 import no.nav.bidrag.transport.behandling.felles.grunnlag.finnGrunnlagSomErReferertFraGrunnlagsreferanseListe
@@ -43,10 +51,13 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
 import no.nav.bidrag.transport.behandling.vedtak.request.OpprettPeriodeRequestDto
 import no.nav.bidrag.transport.behandling.vedtak.request.OpprettVedtakRequestDto
 import no.nav.bidrag.transport.behandling.vedtak.response.OpprettVedtakResponseDto
+import no.nav.bidrag.transport.felles.commonObjectmapper
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.test.context.junit.jupiter.SpringExtension
 import java.math.BigDecimal
+import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 
 /**
@@ -263,6 +274,72 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
         assertSoftly(vedtak.gebyrSkyldner()) {
             resultatkode shouldBe Resultatkode.GEBYR_FRITATT.name
             beløp shouldBe null
+        }
+    }
+
+    @Test
+    fun `skal i klage bruke bidraget som løp før vedtaket som omgjøres og forskuddet som løper nå`() {
+        val behandling = opprettBegrensetRevurdering()
+        val virkning = YearMonth.from(behandling.virkningstidspunkt)
+        behandling.leggTilForskudd(ÅrMånedsperiode(virkning.minusYears(1), null))
+        behandling.leggTilLøpendeBidrag(BigDecimal("1000"), virkning.minusYears(1))
+        val vedtakSomOmgjøres = behandling.fattVedtak()
+        vedtakSomOmgjøres.periodeFor(virkning).skalVæreJustertTilForskuddet(vedtakSomOmgjøres)
+
+        // Klage på vedtaket: bidraget som løper nå er forskuddet fra vedtaket som omgjøres. Før det vedtaket løp bidraget med 1000.
+        // Forskuddet har i mellomtiden stoppet tre måneder etter virkningstidspunktet.
+        val søknadsbarn = behandling.søknadsbarn.first()
+        behandling.søknadstype = Behandlingstype.KLAGE_BEGRENSET_SATS
+        behandling.vedtakstype = Vedtakstype.KLAGE
+        søknadsbarn.beregnTil = BeregnTil.OPPRINNELIG_VEDTAKSTIDSPUNKT
+        søknadsbarn.opprinneligVirkningstidspunkt = behandling.virkningstidspunkt
+        behandling.omgjøringsdetaljer =
+            Omgjøringsdetaljer(
+                klageMottattdato = LocalDate.now(),
+                omgjørVedtakId = 1,
+                opprinneligVedtakId = 1,
+                opprinneligVirkningstidspunkt = behandling.virkningstidspunkt,
+                omgjortVedtakstidspunktListe = mutableSetOf(LocalDateTime.now().minusDays(1)),
+            )
+        behandling.grunnlag.removeIf { it.type == Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG || it.type == Grunnlagsdatatype.BELØPSHISTORIKK_FORSKUDD }
+        behandling.leggTilForskudd(ÅrMånedsperiode(virkning.minusYears(1), virkning.plusMonths(3)))
+        mapOf(true to BigDecimal("1000"), false to forskudd).forEach { (fraVedtakSomSkalOmgjøres, beløp) ->
+            behandling.grunnlag.add(
+                Grunnlag(
+                    type = Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG,
+                    rolle = behandling.bidragspliktig!!,
+                    behandling = behandling,
+                    innhentet = LocalDateTime.now(),
+                    aktiv = LocalDateTime.now(),
+                    gjelder = søknadsbarn.ident,
+                    grunnlagFraVedtakSomSkalOmgjøres = fraVedtakSomSkalOmgjøres,
+                    data = commonObjectmapper.writeValueAsString(
+                        opprettStønadDto(
+                            stønadstype = Stønadstype.BIDRAG,
+                            periodeListe = listOf(opprettStønadPeriodeDto(ÅrMånedsperiode(virkning.minusYears(1), null), beløp = beløp)),
+                        ),
+                    ),
+                ),
+            )
+        }
+        every { vedtakConsumer.hentVedtak(any()) } returns vedtakSomOmgjøres.tilVedtakDto()
+        // Sammenstillingen med etterfølgende vedtak er ikke del av testen. Klageberegningen går uendret videre som omgjøringsvedtak og endelig vedtak.
+        every { klageOrkestratorV2.utførOmgjøringEndelig(any(), any(), any(), any()) } answers {
+            val klageberegning = firstArg<BeregnetBarnebidragResultat>()
+            listOf(
+                ResultatVedtak(klageberegning, delvedtak = true, omgjøringsvedtak = true, beregnet = true, vedtakstype = Vedtakstype.KLAGE),
+                ResultatVedtak(klageberegning, beregnet = true, vedtakstype = Vedtakstype.KLAGE),
+            )
+        }
+        val klagevedtak = mutableListOf<OpprettVedtakRequestDto>()
+        every { vedtakConsumer.fatteVedtak(capture(klagevedtak)) } returns OpprettVedtakResponseDto(2, emptyList())
+
+        vedtakService.fatteVedtak(behandling.id!!, FatteVedtakRequestDto(innkrevingUtsattAntallDager = 3))
+
+        assertSoftly(klagevedtak.single()) {
+            periodeFor(virkning).skalVæreJustertTilForskuddet(this)
+            // Uten forskudd løper bidraget som før vedtaket som omgjøres, ikke bidraget som løper nå
+            periodeFor(virkning.plusMonths(4)).skalVæreUendretBidrag(BigDecimal("1000"))
         }
     }
 
