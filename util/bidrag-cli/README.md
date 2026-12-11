@@ -18,6 +18,8 @@ Skriptet kjører `npm install` og `npm run build`, og legger til (eller oppdater
 
 Ved oppdateringer senere holder det å kjøre `./util/bidrag-cli/install.sh` på nytt (eller `npm run build` i `util/bidrag-cli`).
 
+Favro-støtten krever Node.js 20 eller nyere.
+
 ## Kommandoer
 
 ### token / creds
@@ -123,4 +125,51 @@ bidrag-cli db-copy behandling --saksnummer 1234567 --dry-run
 bidrag-cli db-copy vedtak --vedtaksid 12345 --dry-run
 bidrag-cli db-copy grunnlag --person-id 12345678901 --dry-run
 bidrag-cli db-copy behandling --help
+```
+
+### favro
+
+Favro-klienten er integrert i `bidrag-cli`. Kommandoer videresendes direkte til
+den medfølgende `favroclient`:
+
+```shell script
+bidrag-cli favro whoami
+bidrag-cli favro orgs
+bidrag-cli favro list --board "Hovedboard Bidrag"
+bidrag-cli favro card NAV-30603
+bidrag-cli favro comments NAV-30603
+bidrag-cli favro help
+```
+
+#### Opprett eller oppdater Favro-token
+
+Favro API godtar ikke NAV-/Azure AD-tokenet. Opprett et personlig API-token i
+Favro før du logger inn:
+
+1. Logg inn på Favro i nettleseren.
+2. Åpne avataren, velg **My profile** og deretter fanen **API tokens**.
+3. Opprett tokenet og kopier verdien; Favro viser det normalt bare én gang.
+4. Kjør:
+
+```shell script
+bidrag-cli favro login
+```
+
+Verktøyet spør om NAV-eposten og skjuler tokeninndataene. Sjekk innloggingen med:
+
+```shell script
+bidrag-cli favro whoami
+bidrag-cli favro orgs
+```
+
+Hvis autentisering feiler etter at et gammelt token har blitt byttet ut eller
+tilbaketrukket, kjør `bidrag-cli favro login` på nytt. Ikke kjør kommandoer med
+tokenet synlig på kommandolinjen. Tokenet lagres lokalt i
+`~/.favrocli/credentials.json` (Windows: `%USERPROFILE%\.favrocli\credentials.json`)
+base64-kodet og ikke kryptert. Filen må behandles som hemmelighet.
+
+For å fjerne lagret innlogging:
+
+```shell script
+bidrag-cli favro logout
 ```

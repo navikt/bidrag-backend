@@ -5,6 +5,7 @@ import { default as initToken } from "./programs/token";
 import { default as initRequest } from "./programs/request";
 import { default as initGlobalConfig } from "./programs/globalConfig";
 import { default as initDbCopy } from "./programs/dbCopy";
+import { default as initFavro } from "./programs/favro";
 import init from "./env";
 const program = new Command();
 
@@ -23,5 +24,6 @@ initToken(program);
 initRequest(program);
 initGlobalConfig(program);
 initDbCopy(program);
+initFavro(program);
 
 program.parse();

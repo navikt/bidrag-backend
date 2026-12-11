@@ -58,6 +58,11 @@ bidrag-cli kafka list
 
 # Formatering
 bidrag-cli formater-ktlint
+
+# Favro
+bidrag-cli favro whoami
+bidrag-cli favro list --board "Hovedboard Bidrag"
+bidrag-cli favro card NAV-30603
 ```
 
 `db-copy`-skriptene kjører på macOS, Linux og Windows (WSL). Se

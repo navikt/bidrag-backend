@@ -54,6 +54,13 @@ if [[ "$runtime_missing" == true ]]; then
     exit 1
 fi
 
+NODE_MAJOR="$(node -p "process.versions.node.split('.')[0]" 2>/dev/null || true)"
+if [[ -z "$NODE_MAJOR" ]] || (( NODE_MAJOR < 20 )); then
+    echo "ADVARSEL: Favro-støtten i bidrag-cli krever Node.js 20 eller nyere." >&2
+    print_node_install_help >&2
+    exit 1
+fi
+
 cd "$PROJECT_DIR"
 
 echo "Installing bidrag-cli..."
