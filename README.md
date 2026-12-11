@@ -17,6 +17,58 @@ trengs for å kjøre lokal Texas-sidecar. Finnes fila allerede, varsler skriptet
 uten å overskrive. Slett fila og kjør skriptet på nytt hvis du
 trenger en ny nøkkel.
 
+## bidrag-cli
+
+[`util/bidrag-cli`](util/bidrag-cli/README.md) er et lokalt CLI-verktøy for
+utviklere i team Bidrag (tokens, Kafka, API-kall, formatering og kopiering av
+maskerte databasedata mellom miljøer).
+
+### Installasjon
+
+Kjør fra roten av repoet (krever Node.js og npm):
+
+```sh
+./util/bidrag-cli/install.sh
+```
+
+Skriptet bygger `bidrag-cli` og legger til (eller oppdaterer) alias/funksjon for
+Bash, Zsh eller Fish. Start en ny terminal eller kjør `source ~/.zshrc` (evt.
+`~/.bashrc`).
+
+### Vanlige kommandoer
+
+```sh
+# Kopier maskerte databasedata mellom miljøer (interaktiv veiviser, krever psql)
+bidrag-cli db-copy behandling
+bidrag-cli db-copy vedtak
+bidrag-cli db-copy belopshistorikk
+bidrag-cli db-copy grunnlag
+
+# Eksempler med flagg (se --help eller --print-proxy for hver app)
+bidrag-cli db-copy behandling --saksnummer 1234567 --dry-run
+bidrag-cli db-copy grunnlag --person-id 12345678901 --dry-run
+bidrag-cli db-copy vedtak --print-proxy
+
+# Hent Azure AD-token eller credentials (krever pålogget kubectl-kontekst)
+bidrag-cli token bidrag-person
+bidrag-cli creds bidrag-person
+
+# Kafka-verktøy (consume, produce, list, offsets, set-offset)
+bidrag-cli kafka list
+
+# Formatering
+bidrag-cli formater-ktlint
+
+# Favro
+bidrag-cli favro whoami
+bidrag-cli favro list --board "Hovedboard Bidrag"
+bidrag-cli favro card NAV-30603
+```
+
+`db-copy`-skriptene kjører på macOS, Linux og Windows (WSL). Se
+[`util/bidrag-cli/README.md`](util/bidrag-cli/README.md) for alle kommandoer og
+flagg.
+
 ## Bygg og deploy
 
 Ved pull requests, i merge-køen og ved push til `main` starter

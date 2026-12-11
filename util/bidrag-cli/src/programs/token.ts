@@ -20,7 +20,6 @@ export default function init(program: Command) {
         options.scope,
       );
       await TerminalService.copyToClipboard(accessToken);
-      console.log(chalk.whiteBright(accessToken));
     });
 
   program
@@ -34,15 +33,11 @@ export default function init(program: Command) {
         return;
       }
       const tokenCreds = await TokenService.getTokenCredentials(appNavn);
-      console.log(
-        chalk.whiteBright(`Azure credentials for app ${chalk.italic(appNavn)}`),
+      await TerminalService.copyToClipboard(
+        `AZURE_APP_CLIENT_ID=${tokenCreds.id}\nAZURE_APP_CLIENT_SECRET=${tokenCreds.secret}`,
       );
       console.log(
-        chalk.red("AZURE_APP_CLIENT_ID=") + chalk.whiteBright(tokenCreds.id),
-      );
-      console.log(
-        chalk.red("AZURE_APP_CLIENT_SECRET=") +
-          chalk.whiteBright(tokenCreds.secret),
+        chalk.whiteBright(`Azure credentials copied to clipboard for ${appNavn}`),
       );
     });
 
