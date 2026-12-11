@@ -121,6 +121,16 @@ internal class BidragsberegningOrkestratorTest : FellesTest() {
             valutakursrespons(valutakode, dato, valutakursHentingFeiler)
         }
         valutakursService = ValutakursService(valutakursConsumer)
+        valutakursoppslag.clear()
+        valutakursHentingFeiler = false
+        valutakursConsumer = mockk()
+        every { valutakursConsumer.hentValutakurs(any(), any()) } answers {
+            val valutakode = firstArg<Valutakode>()
+            val dato = secondArg<LocalDate>()
+            valutakursoppslag.add(valutakode to dato)
+            valutakursrespons(valutakode, dato, valutakursHentingFeiler)
+        }
+        valutakursService = ValutakursService(valutakursConsumer)
         bidragsberegningOrkestrator = BidragsberegningOrkestrator(
             barnebidragApi = barnebidragApi,
             omgjøringOrkestrator = omgjøringOrkestrator,
