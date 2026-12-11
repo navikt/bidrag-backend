@@ -133,7 +133,7 @@ class PrivatAvtaleServiceTest {
             oppdatertPrivatAvtale.perioder shouldHaveSize 1
             val nyPeriode = oppdatertPrivatAvtale.perioder.first()
             nyPeriode.fom shouldBe LocalDate.parse("2024-01-01")
-            nyPeriode.tom shouldBe LocalDate.of(2038, 3, 31)
+            nyPeriode.tom shouldBe null
             nyPeriode.beløp shouldBe BigDecimal(1000)
         }
     }
@@ -181,7 +181,7 @@ class PrivatAvtaleServiceTest {
             oppdatertPrivatAvtale.perioder shouldHaveSize 1
             val nyPeriode = oppdatertPrivatAvtale.perioder.first()
             nyPeriode.fom shouldBe LocalDate.parse("2024-07-01")
-            nyPeriode.tom shouldBe LocalDate.of(2038, 3, 31)
+            nyPeriode.tom shouldBe null
             nyPeriode.beløp shouldBe BigDecimal(2000)
         }
     }

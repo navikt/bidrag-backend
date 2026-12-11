@@ -209,7 +209,7 @@ class PrivatAvtaleService(
                 ?: ugyldigForespørsel("Fant ikke privat avtale med id $privatavtaleId i behandling $behandlingsid")
         val maksDato =
             if (privatAvtale.gjelderOrdinærBidrag) {
-                privatAvtale.personFødselsdato.tomDato18årsBidrag().takeIf { it <= behandling.finnBeregnTilDato() }
+                privatAvtale.personFødselsdato.tomDato18årsBidrag().takeIf { it <= behandling.finnBeregnTilDato() || request.periode.tom != null && it <= request.periode.tom }
             } else {
                 null
             }
