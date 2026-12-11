@@ -15,8 +15,6 @@ KAFKA_MAX_RETRY: 10
 REST_MAX_RETRY: 3
 SCHEDULER_MAX_RETRY: 20
 SCHEDULER_FERDIGSTILL_BEHANDLING_DELAY: PT2M
-# IdentConsumer i bidrag-commons leser PERSON_URL, og stien til bidrag-person må være med.
-PERSON_URL: ${BIDRAG_PERSON_URL}/bidrag-person
 spring:
   main:
     banner-mode: off

@@ -8,7 +8,7 @@ BIDRAG_DOKUMENT_URL: http://localhost:${wiremock.server.port:0}/dokument
 BIDRAG_SAK_URL: http://localhost:${wiremock.server.port:0}/sak
 BIDRAG_BEHANDLING_URL: http://localhost:${wiremock.server.port:0}/behandling
 BIDRAG_BBM_URL: http://localhost:${wiremock.server.port:0}/bbm
-BIDRAG_PERSON_URL: http://localhost:${wiremock.server.port:0}/person
+BIDRAG_PERSON_URL: http://localhost:${wiremock.server.port:0}/person/bidrag-person
 TOPIC_OPPGAVE_ENDRET: oppgave-endret
 TOPIC_OPPGAVE_HENDELSE: oppgave-hendelse
 TOPIC_JOURNALPOST: topic_journalpost
