@@ -103,7 +103,6 @@ abstract class CommonVedtakTilBehandlingTest : CommonMockServiceTest() {
         stubBehandlingrepository(behandlingRepository)
         hentLøpendeBidragService = HentLøpendeBidragService(vedtakServiceBeregning, bbmConsumer)
         val valutakursService = lagValutakursService()
-        val valutakursService = lagValutakursService()
         bidragsberegningOrkestrator = BidragsberegningOrkestrator(BeregnBarnebidragApi(), klageOrkestrator, klageOrkestratorV2, hentLøpendeBidragService, personConsumer, sakConsumer, valutakursService)
 
         every { forholdsmessigFordelingService.fjernSammeknytningHovedsøknad(any()) } returns Unit

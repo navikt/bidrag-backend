@@ -434,7 +434,7 @@ class ForholdsmessigFordelingKravhaverServiceTest {
                         sak = Saksnummer(SAKSNUMMER),
                         type = Stønadstype.BIDRAG,
                         kravhaver = Personident(KRAVHAVER),
-                        valutakode = Valutakode.NOK.name,
+                        valutakoder = listOf(Valutakode.NOK),
                         periodeFra = løperFra,
                         periodeTil = null,
                     ),

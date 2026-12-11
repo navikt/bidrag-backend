@@ -1,6 +1,8 @@
 package no.nav.bidrag.domene.enums.samhandler
 
 import io.swagger.v3.oas.annotations.media.Schema
+import no.nav.bidrag.domene.enums.beregning.Resultatkode
+import no.nav.bidrag.domene.enums.beregning.konverterteVerdier
 import java.time.LocalDate
 
 @Schema(enumAsRef = true, name = "Valutakode")
@@ -67,5 +69,10 @@ enum class Valutakode(
 
     companion object {
         fun fraVisningsnavn(visningsnavn: String): Valutakode? = entries.firstOrNull { it.visningsnavn == visningsnavn }
+        fun fraKode(kode: String): Valutakode? = try {
+            Valutakode.valueOf(kode)
+        } catch (e: Exception) {
+            null
+        }
     }
 }
