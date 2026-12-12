@@ -750,7 +750,11 @@ class VirkningstidspunktServiceTest : CommonMockServiceTest() {
             barn1.kopierRolle(behandling, bmFnr = null).varsletHjemmelListe shouldBe varsletHjemmel
         }
 
-        private fun Behandling.medRevurderingsbarn(barnTattOppEtterForskotteringsloven: Rolle, revurderingsbarn: Rolle) {
+        private fun Behandling.medRevurderingsbarn(
+            barnTattOppEtterForskotteringsloven: Rolle,
+            revurderingsbarn: Rolle,
+            sakRevurderingsbarn: String = saksnummer,
+        ) {
             fun søknader(søknadsid: Long, behandlingstype: Behandlingstype) = mutableSetOf(
                 ForholdsmessigFordelingSøknadBarn(
                     mottattDato = mottattdato,
@@ -774,7 +778,7 @@ class VirkningstidspunktServiceTest : CommonMockServiceTest() {
                 )
             revurderingsbarn.forholdsmessigFordeling =
                 ForholdsmessigFordelingRolle(
-                    tilhørerSak = saksnummer,
+                    tilhørerSak = sakRevurderingsbarn,
                     behandlerenhet = behandlerEnhet,
                     delAvOpprinneligBehandling = false,
                     erRevurdering = true,
@@ -826,6 +830,22 @@ class VirkningstidspunktServiceTest : CommonMockServiceTest() {
 
             barn1.varsletHjemmelListe shouldBe listOf(varsletBarnetillegg, varsletFordeling)
             revurderingsbarn.varsletHjemmelListe shouldBe listOf(varsletFordeling)
+        }
+
+        @Test
+        fun `skal bare lagre varslet hjemmel for barna i saken når saksnummer er angitt`() {
+            val (behandling, barn1, revurderingsbarn) = opprettBehandlingMedBarnIToSaker()
+            behandling.medRevurderingsbarn(barn1, revurderingsbarn, sakRevurderingsbarn = "9999999")
+            val varsletFordeling = VarsletHjemmel(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_75_ANDRE_LEDD, YearMonth.parse("2025-03"))
+
+            virkningstidspunktService.oppdaterVarsletHjemmel(
+                behandling.id!!,
+                OppdaterVarsletHjemmelRequestDto(saksnummer = revurderingsbarn.saksnummer, varsletHjemmel = listOf(varsletFordeling)),
+            )
+
+            revurderingsbarn.saksnummer shouldBe "9999999"
+            revurderingsbarn.varsletHjemmelListe shouldBe listOf(varsletFordeling)
+            barn1.varsletHjemmelListe shouldHaveSize 0
         }
 
         @Test

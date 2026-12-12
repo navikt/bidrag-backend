@@ -823,7 +823,7 @@ class VirkningstidspunktService(
 private fun OppdaterVarsletHjemmelRequestDto.validerOgFinnSøknadsbarn(behandling: Behandling): List<Rolle> {
     val søknadsbarn =
         if (idRolle == null) {
-            behandling.søknadsbarn.filter { behandling.hjemlerSomKanVarsles(it).isNotEmpty() }
+            behandling.finnSøknadsbarnForSak(saksnummer).filter { behandling.hjemlerSomKanVarsles(it).isNotEmpty() }
         } else {
             listOf(
                 behandling.søknadsbarn.find { it.id == idRolle }
