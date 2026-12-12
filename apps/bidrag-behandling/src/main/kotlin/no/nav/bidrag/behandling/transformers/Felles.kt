@@ -195,7 +195,7 @@ fun Behandling.finnesLøpendeBidragForRolle(rolle: Rolle): Boolean = finnSistePe
 
 // Når Nav tar opp bidraget etter forskotteringsloven § 3, ilegges gebyr bare ved førstegangsfastsettelse. Det er en førstegangsfastsettelse
 // når minst ett søknadsbarn ikke har løpende bidrag fra før. I en klage eller omgjøring gjelder bidraget som løp før vedtaket som omgjøres.
-// søknadsid angir gebyrsøknaden i en forholdsmessig fordeling. Da gjelder vurderingen søknadstypen og barna i den søknaden.
+// søknadsid angir gebyrsøknaden i en forholdsmessig fordeling. Da gjelder vurderingen søknadstypen, barna og søkt fra-dato i den søknaden.
 fun Behandling.erTattOppEtterForskotteringslovenMedLøpendeBidrag(søknadsid: Long? = null): Boolean {
     val gjelderEnSøknad = erIForholdsmessigFordeling && søknadsid != null
     val barnISøknaden =
@@ -209,9 +209,20 @@ fun Behandling.erTattOppEtterForskotteringslovenMedLøpendeBidrag(søknadsid: Lo
             listOf(søknadstype)
         }
     return søknadstyper.isNotEmpty() && søknadstyper.all { it?.erTattOppEtterForskotteringsloven() == true } &&
-        barnISøknaden.all {
-            if (erKlageEllerOmgjøring) finnesLøpendeBidragFørVedtaketSomOmgjøres(it) else finnesLøpendeBidragForRolle(it)
+        barnISøknaden.all { barn ->
+            val søktFomDato =
+                if (gjelderEnSøknad) barn.søknaderUnderBehandling().firstOrNull { it.søknadsid == søknadsid }?.søknadFomDato else null
+            finnesLøpendeBidragVedSøktFomDato(barn, søktFomDato ?: eldsteSøktFomDato)
         }
+}
+
+// I en klage eller omgjøring gjelder bidraget som løp før vedtaket som omgjøres. Finnes ikke den beløpshistorikken, brukes den gjeldende.
+private fun Behandling.finnesLøpendeBidragVedSøktFomDato(rolle: Rolle, søktFomDato: LocalDate): Boolean {
+    val beløpshistorikk =
+        (if (erKlageEllerOmgjøring) hentGrunnlagBeløpshistorikkForRolle(rolle, grunnlagFraVedtakSomSkalOmgjøres = true) else null)
+            ?: hentGrunnlagBeløpshistorikkForRolle(rolle, false)
+    val sistePeriode = beløpshistorikk.konverterTilStønadDto()?.periodeListe?.maxByOrNull { it.periode.fom } ?: return false
+    return sistePeriode.periode.til == null || sistePeriode.periode.til!! > YearMonth.from(søktFomDato)
 }
 
 private fun Rolle.søknaderUnderBehandling() = forholdsmessigFordeling?.søknaderUnderBehandling.orEmpty()
@@ -237,14 +248,6 @@ fun Behandling.hjemlerSomKanVarsles(søknadsbarn: Rolle): Set<HjemmelEgetTiltak>
         setOf(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD, HjemmelEgetTiltak.BARNELOVA_PARAGRAF_75_ANDRE_LEDD)
 
     else -> emptySet()
-}
-
-private fun Behandling.finnesLøpendeBidragFørVedtaketSomOmgjøres(rolle: Rolle): Boolean {
-    val beløpshistorikk =
-        hentGrunnlagBeløpshistorikkForRolle(rolle, grunnlagFraVedtakSomSkalOmgjøres = true)
-            ?: return finnesLøpendeBidragForRolle(rolle)
-    val sistePeriode = beløpshistorikk.konverterTilStønadDto()?.periodeListe?.maxByOrNull { it.periode.fom } ?: return false
-    return løperPeriodeEtterSøktFomDato(sistePeriode.periode)
 }
 
 fun Behandling.finnesLøpendeBidragForRolleEldsteVirkning(rolle: Rolle): Boolean = finnSistePeriodeLøpendePeriodeInnenforEldsteVirkning(rolle) != null

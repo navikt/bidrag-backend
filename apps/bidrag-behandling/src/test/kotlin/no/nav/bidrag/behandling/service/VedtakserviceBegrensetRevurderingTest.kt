@@ -236,6 +236,27 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
     }
 
     @Test
+    fun `skal vurdere løpende bidrag mot søkt fra-dato for søknaden når gebyret vurderes i en forholdsmessig fordeling`() {
+        val behandling = opprettBegrensetRevurdering(andreBarn = listOf(testdataBarn2))
+        val (barnBegrensetRevurdering, barnOrdinærSøknad) = behandling.søknadsbarn
+        behandling.søknadstype = Behandlingstype.SØKNAD
+        behandling.forholdsmessigFordeling = ForholdsmessigFordeling(erHovedbehandling = true)
+        barnBegrensetRevurdering.forholdsmessigFordeling = behandling.søknadIForholdsmessigFordeling(100, Behandlingstype.BEGRENSET_REVURDERING)
+        barnOrdinærSøknad.forholdsmessigFordeling = behandling.søknadIForholdsmessigFordeling(200, Behandlingstype.SØKNAD)
+        // Den ordinære søknaden gjelder fra to år før den begrensede revurderingen
+        val søktFra = YearMonth.from(behandling.søktFomDato)
+        barnOrdinærSøknad.forholdsmessigFordeling!!.søknader.first().søknadFomDato = behandling.søktFomDato.minusYears(2)
+        // Bidraget for barnet med begrenset revurdering sluttet ett år før den begrensede revurderingen gjelder fra
+        behandling.leggTilGrunnlagBeløpshistorikk(
+            Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG,
+            barnBegrensetRevurdering,
+            listOf(opprettStønadPeriodeDto(ÅrMånedsperiode(søktFra.minusYears(3), søktFra.minusYears(1)), beløp = BigDecimal(1000))),
+        )
+
+        behandling.erTattOppEtterForskotteringslovenMedLøpendeBidrag(søknadsid = 100) shouldBe false
+    }
+
+    @Test
     fun `skal begrense bidraget til forskuddet for begge barna når forholdsmessig fordeling ikke er varslet`() {
         val behandling = opprettBegrensetRevurdering(inntektBp = BigDecimal(500000), andreBarn = listOf(testdataBarn2))
         val virkning = YearMonth.from(behandling.virkningstidspunkt)
