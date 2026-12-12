@@ -404,9 +404,9 @@ internal fun LøpendeBidragOgBeregninger.delVedBeregningsbrudd(løpendeBidrag: L
     }
     if (!erUendretBidrag) return listOf(periode)
 
+    // Beregningen kan skifte både der en beregningsperiode starter og der den slutter
     val brudd = beregningerForStønad
-        .filter { !it.uendretBidrag }
-        .map { it.periode!!.fom }
+        .flatMap { listOfNotNull(it.periode!!.fom, it.periode!!.til) }
         .filter { it > periode.fom && (periode.til == null || it < periode.til!!) }
         .distinct()
         .sorted()

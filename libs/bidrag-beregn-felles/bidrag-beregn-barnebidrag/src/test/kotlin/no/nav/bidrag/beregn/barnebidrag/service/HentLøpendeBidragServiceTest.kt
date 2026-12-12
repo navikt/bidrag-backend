@@ -773,6 +773,47 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
 
     @Test
     @Suppress("NonAsciiCharacters")
+    fun `delVedBeregningsbrudd skal dele en periode med uendret bidrag der en tidsavgrenset beregning i vedtaket før slutter`() {
+        val løpendeBidragOgBeregninger = LøpendeBidragOgBeregninger(
+            beregnetBeløpListe = BidragBeregningResponsDto(
+                listOf(
+                    beregning(
+                        vedtaksid = 4,
+                        periodeFom = YearMonth.of(2024, 1),
+                        samværsklasse = null,
+                        uendretBidrag = true,
+                        periodeTil = YearMonth.of(2025, 1),
+                    ),
+                    beregning(
+                        vedtaksid = 3,
+                        periodeFom = YearMonth.of(2024, 3),
+                        samværsklasse = Samværsklasse.SAMVÆRSKLASSE_3,
+                        periodeTil = YearMonth.of(2024, 7),
+                    ),
+                    beregning(vedtaksid = 2, periodeFom = YearMonth.of(2023, 1), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2),
+                ),
+            ),
+            løpendeBidragListe = emptyList(),
+        )
+
+        val delperioder = løpendeBidragOgBeregninger.delVedBeregningsbrudd(
+            løpendeBidragSøknadsbarn1(),
+            ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2025, 1)),
+        )
+
+        assertSoftly {
+            delperioder shouldBe listOf(
+                ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2024, 3)),
+                ÅrMånedsperiode(YearMonth.of(2024, 3), YearMonth.of(2024, 7)),
+                ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2025, 1)),
+            )
+            delperioder.map { løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), it.fom)?.vedtaksid } shouldBe
+                listOf(2, 3, 2)
+        }
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
     fun `tilOmgjorteVedtak skal holde omgjøringene fra hverandre når ett vedtak omgjør ulike vedtak for ulike barn`() {
         val omgjøringBarn1 = vedtakForStønad(vedtaksid = 4, periodeFom = YearMonth.of(2024, 7), omgjørVedtakId = 3)
         val omgjøringBarn2 = vedtakForStønad(vedtaksid = 4, periodeFom = YearMonth.of(2024, 7), omgjørVedtakId = 2).let {
