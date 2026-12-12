@@ -12,9 +12,11 @@ import no.nav.bidrag.beregn.barnebidrag.service.external.BeregningVedtakConsumer
 import no.nav.bidrag.beregn.barnebidrag.service.external.VedtakService
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.HentLøpendeBidragService
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.LøpendeBidragOgBeregninger
+import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.OmgjøringAvStønad
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.filtrerVedtakMotBeregningsperiode
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.finnBeregningForPeriode
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.tilBeregnGrunnlag
+import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.tilOmgjorteVedtak
 import no.nav.bidrag.beregn.barnebidrag.testdata.hentVedtak3
 import no.nav.bidrag.beregn.barnebidrag.testdata.hentVedtak5
 import no.nav.bidrag.beregn.barnebidrag.testdata.opprettBeregningResponsBBM
@@ -528,6 +530,10 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
         )
     }
 
+    private fun omgjøringSøknadsbarn1(omgjøring: Pair<Int, Int>) = mapOf(
+        OmgjøringAvStønad(Stønadstype.BIDRAG, Personident(personIdentSøknadsbarn1), Saksnummer(saksnummer), omgjøring.first) to omgjøring.second,
+    )
+
     private fun stønadsidSøknadsbarn1() = Stønadsid(
         type = Stønadstype.BIDRAG,
         kravhaver = Personident(personIdentSøknadsbarn1),
@@ -648,6 +654,22 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
 
     @Test
     @Suppress("NonAsciiCharacters")
+    fun `tilOmgjorteVedtak skal holde omgjøringene fra hverandre når ett vedtak omgjør ulike vedtak for ulike barn`() {
+        val omgjøringBarn1 = vedtakForStønad(vedtaksid = 4, periodeFom = YearMonth.of(2024, 7), omgjørVedtakId = 3)
+        val omgjøringBarn2 = vedtakForStønad(vedtaksid = 4, periodeFom = YearMonth.of(2024, 7), omgjørVedtakId = 2).let {
+            it.copy(stønadsendring = it.stønadsendring.copy(kravhaver = Personident(personIdentSøknadsbarn2)))
+        }
+
+        val omgjorteVedtak = listOf(omgjøringBarn1, omgjøringBarn2).tilOmgjorteVedtak()
+
+        assertSoftly {
+            omgjorteVedtak[OmgjøringAvStønad(Stønadstype.BIDRAG, Personident(personIdentSøknadsbarn1), Saksnummer(saksnummer), 4)] shouldBe 3
+            omgjorteVedtak[OmgjøringAvStønad(Stønadstype.BIDRAG, Personident(personIdentSøknadsbarn2), Saksnummer(saksnummer), 4)] shouldBe 2
+        }
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
     fun `finnBeregningForPeriode skal hente beregningen fra vedtaket før det omgjorte vedtaket når omgjøringen har uendret bidrag`() {
         val løpendeBidragOgBeregninger = LøpendeBidragOgBeregninger(
             beregnetBeløpListe = BidragBeregningResponsDto(
@@ -658,7 +680,7 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
                 ),
             ),
             løpendeBidragListe = emptyList(),
-            omgjorteVedtak = mapOf(4 to 3),
+            omgjorteVedtak = omgjøringSøknadsbarn1(4 to 3),
         )
 
         val beregning = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 7))
@@ -678,7 +700,7 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
                 ),
             ),
             løpendeBidragListe = emptyList(),
-            omgjorteVedtak = mapOf(4 to 3),
+            omgjorteVedtak = omgjøringSøknadsbarn1(4 to 3),
         )
 
         val beregning = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 8))
@@ -697,7 +719,7 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
                 ),
             ),
             løpendeBidragListe = emptyList(),
-            omgjorteVedtak = mapOf(4 to 3),
+            omgjorteVedtak = omgjøringSøknadsbarn1(4 to 3),
         )
 
         val beregning = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 7))

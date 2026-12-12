@@ -146,9 +146,7 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService) {
             return LøpendeBidragOgBeregninger(
                 beregnetBeløpListe = beregningsdataIManuelleVedtak,
                 løpendeBidragListe = løpendeBidragIPerioden,
-                omgjorteVedtak = manuelleVedtakFiltrertMotBeregningsperiode
-                    .mapNotNull { vedtak -> vedtak.stønadsendring.omgjørVedtakId?.let { vedtak.vedtaksid to it } }
-                    .toMap(),
+                omgjorteVedtak = manuelleVedtakFiltrertMotBeregningsperiode.tilOmgjorteVedtak(),
                 vedtakstidspunkt = manuelleVedtakFiltrertMotBeregningsperiode.associate { it.vedtaksid to it.vedtakstidspunkt },
             )
         } catch (e: Exception) {
@@ -307,14 +305,28 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService) {
         }
 }
 
+/** En omgjøring (klage) av én stønad. Ett vedtak kan omgjøre ulike vedtak for ulike stønader. */
+data class OmgjøringAvStønad(val type: Stønadstype, val kravhaver: Personident, val sak: Saksnummer, val vedtaksid: Int)
+
+internal fun List<VedtakForStønad>.tilOmgjorteVedtak(): Map<OmgjøringAvStønad, Int> = mapNotNull { vedtak ->
+    vedtak.stønadsendring.omgjørVedtakId?.let { omgjortVedtaksid ->
+        OmgjøringAvStønad(
+            type = vedtak.stønadsendring.type,
+            kravhaver = vedtak.stønadsendring.kravhaver,
+            sak = vedtak.stønadsendring.sak,
+            vedtaksid = vedtak.vedtaksid,
+        ) to omgjortVedtaksid
+    }
+}.toMap()
+
 /**
- * @param omgjorteVedtak vedtaksid for en omgjøring (klage) og vedtaksid for vedtaket som omgjøringen erstatter
+ * @param omgjorteVedtak omgjøringen (klage) av en stønad og vedtaksid for vedtaket som omgjøringen erstatter
  * @param vedtakstidspunkt vedtakstidspunktet for hvert vedtak, slik at et nyere vedtak kan skilles fra et eldre
  */
 data class LøpendeBidragOgBeregninger(
     val beregnetBeløpListe: BidragBeregningResponsDto,
     val løpendeBidragListe: List<LøpendeBidrag>,
-    val omgjorteVedtak: Map<Int, Int> = emptyMap(),
+    val omgjorteVedtak: Map<OmgjøringAvStønad, Int> = emptyMap(),
     val vedtakstidspunkt: Map<Int, LocalDateTime> = emptyMap(),
 )
 
@@ -337,7 +349,8 @@ internal fun LøpendeBidragOgBeregninger.finnBeregningForPeriode(
     fun utelatVedtakOgOmgjorteVedtak(vedtaksid: Int) {
         var gjeldendeVedtaksid = vedtaksid
         while (vedtakUtenEgenBeregning.add(gjeldendeVedtaksid)) {
-            gjeldendeVedtaksid = omgjorteVedtak[gjeldendeVedtaksid] ?: break
+            gjeldendeVedtaksid =
+                omgjorteVedtak[OmgjøringAvStønad(løpendeBidrag.type, løpendeBidrag.kravhaver, løpendeBidrag.sak, gjeldendeVedtaksid)] ?: break
         }
     }
     // Et vedtak med uendret bidrag i perioden erstatter vedtaket det omgjør, også når det omgjorte vedtaket har en periode med senere
