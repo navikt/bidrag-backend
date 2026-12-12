@@ -268,8 +268,17 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         // Bidrag som har forskuddet som eneste hjemmel kan ikke settes høyere enn forskuddet, og teller derfor ikke med mer enn forskuddet
         // (pluss samværsfradraget, som trekkes fra til slutt) når evnen vurderes. Er det løpende bidraget høyere enn forskuddet, løper det
         // videre uendret, og da teller det løpende bidraget. Det samme gjelder et bidrag uten egen hjemmel når partene ikke er varslet om
-        // barnelova § 75: det kan ikke endres, og teller med det løpende bidraget.
-        val reduksjonTilForskudd = begrensetRevurderingPerOpprinneligBarn.sumOf { (søknadsbarnReferanse, begrensetRevurdering) ->
+        // barnelova § 75: det kan ikke endres, og teller med det løpende bidraget. Når alle barna i opprinnelig behandling er tatt opp som
+        // begrenset revurdering, gjelder det også revurderingsbarna.
+        val begrensetRevurderingPerRevurderingsbarn =
+            if (begrensetRevurderingPerOpprinneligBarn.all { it.second != null }) {
+                grunnlagSøknadsbarnListe
+                    .filter { !it.erDelAvOpprinneligBehandling }
+                    .map { it.beregnGrunnlag.søknadsbarnReferanse to EndeligBidragMapperV2.mapBegrensetRevurderingRevurderingsbarn(it.beregnGrunnlag) }
+            } else {
+                emptyList()
+            }
+        val reduksjonTilForskudd = (begrensetRevurderingPerOpprinneligBarn + begrensetRevurderingPerRevurderingsbarn).sumOf { (søknadsbarnReferanse, begrensetRevurdering) ->
             val hjemmel = begrensetRevurdering?.tilBeregningGrunnlag(vedtaksmåned)
             val løpendeForskudd = hjemmel?.løpendeForskudd
             val bidragTilFordeling = bidragTilFordelingListe.firstOrNull { it.gjelderBarnReferanse == søknadsbarnReferanse }?.innhold?.bidragTilFordeling

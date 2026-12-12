@@ -162,6 +162,23 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
     }
 
     @Test
+    fun `revurderingsbarn uten varsel skal telle med løpende bidrag når evnen vurderes`() {
+        // Barn B er revurderingsbarn, kan ikke endres og løper videre med 1000. Sammen med forskuddet til barn A er det under evnen på 8297,
+        // så barnelova § 75 gir ikke hjemmel til å sette bidraget til barn A høyere enn forskuddet.
+        val resultat = beregn(
+            barnA to Barn(løpendeForskudd = 2000, varsletForholdsmessigFordelingFra = varsletFraStart),
+            barnB to Barn(løpendeForskudd = null, begrensetRevurdering = false, revurderingsbarn = true),
+        )
+
+        assertSoftly {
+            resultat.sluttberegning(barnB, 2024, 12).uendretBidrag shouldBe true
+            resultat.beløp(barnB, 2024, 12) shouldBe løpendeBidrag
+            resultat.sluttberegning(barnA, 2024, 12).bidragJustertTilForskuddssats shouldBe true
+            resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(2000)
+        }
+    }
+
+    @Test
     fun `løpende bidrag for revurderingsbarn uten varsel skal dekkes av evnen før resten fordeles`() {
         // Barn B er revurderingsbarn og beholder løpende bidrag på 4000. Barn A får det som er igjen av evnen.
         val resultat = beregn(
