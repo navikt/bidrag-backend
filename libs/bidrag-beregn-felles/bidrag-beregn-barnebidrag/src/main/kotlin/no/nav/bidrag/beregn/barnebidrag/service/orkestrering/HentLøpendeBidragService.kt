@@ -373,10 +373,13 @@ internal fun LøpendeBidragOgBeregninger.finnBeregningForPeriode(
         }
     }
     while (true) {
-        val beregning = beregningerForStønad
+        val kandidater = beregningerForStønad
             .filter { it.vedtaksid == null || it.vedtaksid !in vedtakUtenEgenBeregning }
             .filter { !erErstattetAvNyereVedtak(it) }
-            .find { it.periode!!.fom.isBefore(periodeFom.plusMonths(1)) } ?: break
+        // En beregning som dekker måneden går foran en utløpt periode med senere fra-dato
+        val beregning = kandidater.find { it.periode!!.fom <= periodeFom && (it.periode!!.til == null || it.periode!!.til!! > periodeFom) }
+            ?: kandidater.find { it.periode!!.fom.isBefore(periodeFom.plusMonths(1)) }
+            ?: break
         if (!beregning.uendretBidrag) return beregning
 
         utelatVedtakOgOmgjorteVedtak(beregning.vedtaksid ?: break)
@@ -384,6 +387,41 @@ internal fun LøpendeBidragOgBeregninger.finnBeregningForPeriode(
     // Hvis manuelt vedtak ikke har matchende periode så må seneste periode brukes
     return beregnetBeløpListe.beregningListe.lastOrNull {
         !it.uendretBidrag && (it.vedtaksid == null || it.vedtaksid !in vedtakUtenEgenBeregning)
+    }
+}
+
+/**
+ * Deler en periode med løpende bidrag der beregningen den bygger på skifter. En periode med uendret bidrag har ingen egen beregning, og
+ * kan strekke seg over flere beregningsperioder i vedtaket før. Hver del bruker da sin beregning. Andre perioder deles ikke.
+ */
+internal fun LøpendeBidragOgBeregninger.delVedBeregningsbrudd(løpendeBidrag: LøpendeBidrag, periode: ÅrMånedsperiode): List<ÅrMånedsperiode> {
+    val beregningerForStønad = beregnetBeløpListe.beregningListe
+        .filter { it.personidentBarn == løpendeBidrag.kravhaver }
+        .filter { it.stønadstype == løpendeBidrag.type }
+        .filter { it.saksnummer == løpendeBidrag.sak.verdi }
+    val erUendretBidrag = beregningerForStønad.any {
+        it.uendretBidrag && it.periode!!.fom <= periode.fom && (it.periode!!.til == null || it.periode!!.til!! > periode.fom)
+    }
+    if (!erUendretBidrag) return listOf(periode)
+
+    val brudd = beregningerForStønad
+        .filter { !it.uendretBidrag }
+        .map { it.periode!!.fom }
+        .filter { it > periode.fom && (periode.til == null || it < periode.til!!) }
+        .distinct()
+        .sorted()
+    val grenser = listOf(periode.fom) + brudd
+    val delperioder = grenser.mapIndexed { indeks, fom -> ÅrMånedsperiode(fom, grenser.getOrNull(indeks + 1) ?: periode.til) }
+
+    // Delperioder som bruker samme beregning slås sammen igjen
+    return delperioder.fold(mutableListOf()) { resultat, delperiode ->
+        val forrige = resultat.lastOrNull()
+        if (forrige != null && finnBeregningForPeriode(løpendeBidrag, forrige.fom) === finnBeregningForPeriode(løpendeBidrag, delperiode.fom)) {
+            resultat[resultat.lastIndex] = ÅrMånedsperiode(forrige.fom, delperiode.til)
+        } else {
+            resultat.add(delperiode)
+        }
+        resultat
     }
 }
 
@@ -531,7 +569,16 @@ fun LøpendeBidragOgBeregninger.tilBeregnGrunnlag(
         var justertLøpendeBidragFørsteFom: YearMonth? = null
         var justertLøpendeBidragSisteTil: YearMonth? = null
 
-        løpendeBidrag.periodeListe.forEach { løpendeBidragPeriode ->
+        // Utlandsvedtak og oppfostringsvedtak har ikke beregningsdata, og periodene deles derfor ikke
+        val løpendeBidragPeriodeListe = if (utlandssak || oppfostringsbidrag) {
+            løpendeBidrag.periodeListe
+        } else {
+            løpendeBidrag.periodeListe.flatMap { periode ->
+                delVedBeregningsbrudd(løpendeBidrag, periode.periode).map { periode.copy(periode = it) }
+            }
+        }
+
+        løpendeBidragPeriodeListe.forEach { løpendeBidragPeriode ->
             // Sjekker løpendeBidragPerioder mot beregningsperiodeBarn. Perioder som helt overlapper beregningsperiodeBarn skal ignoreres
             // og perioder som delvis overlapper skal avkortes slik at det ikke finnes doble perioder.
             val justertPeriode = if (!barnetErSøknadsbarn) {
