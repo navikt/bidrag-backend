@@ -256,6 +256,139 @@ class VedtaksfiltreringTest {
     }
 
     @Test
+    fun `skal hoppe over vedtak med uendret bidrag i siste periode ved evnevurdering`() {
+        // gitt
+        val vedtakssett = oppretteVedtakssett(
+            setOf(
+                OppretteVedtakRequest(Y2K20, Y2K22, B1000, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K22, null, B1200, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K24, null, B1200, Beslutningsårsak.UENDRET_BIDRAG),
+            ),
+        )
+
+        // hvis
+        val vedtakForEvnevurdering = vedtaksfiltrering.finneVedtakForEvnevurderingNy(vedtakssett, ba1.personident)
+        val sisteManuelleVedtak = vedtaksfiltrering.finneSisteManuelleVedtak(vedtakssett)
+
+        // så
+        assertSoftly {
+            vedtakForEvnevurdering.shouldNotBeNull()
+            vedtakForEvnevurdering.vedtaksid shouldBe 2
+            sisteManuelleVedtak.shouldNotBeNull()
+            sisteManuelleVedtak.vedtaksid shouldBe 3
+        }
+    }
+
+    @Test
+    fun `skal hoppe over det omgjorte vedtaket når omgjøringen har uendret bidrag ved evnevurdering`() {
+        // gitt
+        val vedtakssett = oppretteVedtakssett(
+            setOf(
+                OppretteVedtakRequest(Y2K20, Y2K22, B1000, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K22, null, B1200, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K24, null, B1000, Beslutningsårsak.UENDRET_BIDRAG, omgjørVedtak = 2),
+            ),
+        )
+
+        // hvis
+        val vedtak = vedtaksfiltrering.finneVedtakForEvnevurderingNy(vedtakssett, ba1.personident)
+
+        // så
+        assertSoftly {
+            vedtak.shouldNotBeNull()
+            vedtak.vedtaksid shouldBe 1
+        }
+    }
+
+    @Test
+    fun `skal ikke bruke resultat fra annet vedtak i et omgjort vedtak når omgjøringen har uendret bidrag ved evnevurdering`() {
+        // gitt
+        val vedtakssett = oppretteVedtakssett(
+            setOf(
+                OppretteVedtakRequest(Y2K18, Y2K20, B1200, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K20, Y2K22, B1000, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K22, null, B1200, Beslutningsårsak.RESULTAT_FRA_ANNET_VEDTAK),
+                OppretteVedtakRequest(Y2K24, null, B1000, Beslutningsårsak.UENDRET_BIDRAG, omgjørVedtak = 3),
+            ),
+        )
+
+        // hvis
+        val vedtak = vedtaksfiltrering.finneVedtakForEvnevurderingNy(vedtakssett, ba1.personident)
+
+        // så
+        assertSoftly {
+            vedtak.shouldNotBeNull()
+            // Vedtak 3 er omgjort og skal ikke flytte søket til vedtak 1, som har samme beløp
+            vedtak.vedtaksid shouldBe 2
+        }
+    }
+
+    @Test
+    fun `skal ikke bruke resultat fra annet vedtak i et omgjort vedtak når omgjøringen har uendret bidrag ved henting av alle manuelle vedtak`() {
+        // gitt
+        val vedtakssett = oppretteVedtakssett(
+            setOf(
+                OppretteVedtakRequest(Y2K18, Y2K20, B1200, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K20, Y2K22, B1000, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K22, null, B1200, Beslutningsårsak.RESULTAT_FRA_ANNET_VEDTAK),
+                OppretteVedtakRequest(Y2K24, null, B1000, Beslutningsårsak.UENDRET_BIDRAG, omgjørVedtak = 3),
+            ),
+        )
+
+        // hvis
+        val vedtak = vedtaksfiltrering.finneAlleManuelleVedtak(vedtakssett)
+
+        // så
+        // Vedtak 3 er omgjort og skal ikke flytte søket forbi vedtak 2
+        vedtak.map { it.vedtaksid } shouldBe listOf(4, 2, 1)
+    }
+
+    @Test
+    fun `omgjøring med uendret bidrag for ett barn skal ikke påvirke resultat fra annet vedtak for et annet barn`() {
+        // gitt
+        // Vedtak 4 gjelder barn 1 og omgjør vedtak 3. Vedtak 1 til 3 gjelder barn 2.
+        val vedtakssett = oppretteVedtakssett(
+            setOf(
+                OppretteVedtakRequest(Y2K18, Y2K20, B1200, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K20, Y2K22, B1000, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K22, null, B1200, Beslutningsårsak.RESULTAT_FRA_ANNET_VEDTAK),
+                OppretteVedtakRequest(Y2K24, null, B1000, Beslutningsårsak.UENDRET_BIDRAG, omgjørVedtak = 3),
+            ),
+        ).map { if (it.vedtaksid == 4) it else it.copy(stønadsendring = it.stønadsendring.copy(kravhaver = ba2.personident)) }
+
+        // hvis
+        val vedtak = vedtaksfiltrering.finneAlleManuelleVedtak(vedtakssett)
+
+        // så
+        // Vedtak 3 for barn 2 er ikke omgjort, og flytter søket til vedtak 1, som har samme beløp
+        vedtak.map { it.vedtaksid } shouldBe listOf(4, 1)
+    }
+
+    @Test
+    fun `skal bevare omgjøringskjeden når et omgjort vedtak med resultat fra annet vedtak utelates`() {
+        // gitt
+        // Vedtak 4 omgjør vedtak 3, som har resultat fra annet vedtak og selv omgjør vedtak 2
+        val vedtakssett = oppretteVedtakssett(
+            setOf(
+                OppretteVedtakRequest(Y2K18, Y2K20, B1200, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K20, Y2K22, B1000, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K22, null, B1200, Beslutningsårsak.RESULTAT_FRA_ANNET_VEDTAK, omgjørVedtak = 2),
+                OppretteVedtakRequest(Y2K24, null, B1000, Beslutningsårsak.UENDRET_BIDRAG, omgjørVedtak = 3),
+            ),
+        )
+
+        // hvis
+        val vedtak = vedtaksfiltrering.finneAlleManuelleVedtak(vedtakssett)
+
+        // så
+        assertSoftly {
+            vedtak.map { it.vedtaksid } shouldBe listOf(4, 2, 1)
+            // Vedtak 3 er utelatt, og vedtak 4 peker derfor videre til vedtak 2
+            vedtak.first().stønadsendring.omgjørVedtakId shouldBe 2
+        }
+    }
+
+    @Test
     @Disabled("")
     fun `skal hoppe over klage`() {
         // gitt

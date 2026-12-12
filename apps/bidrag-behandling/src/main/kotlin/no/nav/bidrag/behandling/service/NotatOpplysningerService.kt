@@ -140,6 +140,7 @@ import no.nav.bidrag.transport.dokumentmaler.notat.NotatUnderholdBarnDto.NotatTi
 import no.nav.bidrag.transport.dokumentmaler.notat.NotatUnderholdDto
 import no.nav.bidrag.transport.dokumentmaler.notat.NotatUtgiftBeregningDto
 import no.nav.bidrag.transport.dokumentmaler.notat.NotatUtgiftspostDto
+import no.nav.bidrag.transport.dokumentmaler.notat.NotatVarsletHjemmelDto
 import no.nav.bidrag.transport.dokumentmaler.notat.NotatVedtakDetaljerDto
 import no.nav.bidrag.transport.dokumentmaler.notat.NotatVirkningstidspunktBarnDto
 import no.nav.bidrag.transport.dokumentmaler.notat.NotatVirkningstidspunktDto
@@ -540,6 +541,7 @@ class NotatOpplysningerService(
                                     endeligIlagtGebyr = it.endeligIlagtGebyr,
                                     begrunnelse = it.begrunnelse,
                                     rolle = rolle.rolle.tilNotatRolle(),
+                                    ikkeFørstegangsfastsettelse = it.ikkeFørstegangsfastsettelse,
                                 )
                             },
                         )
@@ -658,6 +660,7 @@ class NotatOpplysningerService(
         endeligIlagtGebyr = gebyrDetaljer.endeligIlagtGebyr,
         begrunnelse = gebyrDetaljer.begrunnelse,
         rolle = rolle.tilNotatRolle(),
+        ikkeFørstegangsfastsettelse = gebyrDetaljer.ikkeFørstegangsfastsettelse,
         søknad =
         gebyrDetaljer.søknad?.let {
             NotatGebyrDetaljerDto.NotatGebyrSøknadDetaljerDto(
@@ -1328,6 +1331,7 @@ private fun Behandling.tilVirkningstidspunktBarn(søknadsbarnForNotat: List<Roll
         beregnTil = it.beregnTil,
         innkreving = innkrevingstype == Innkrevingstype.MED_INNKREVING,
         etterfølgendeVedtakVirkningstidspunkt = hentNesteEtterfølgendeVedtak(it)?.virkningstidspunkt,
+        varsletHjemmel = it.varsletHjemmelListe.map { varslet -> NotatVarsletHjemmelDto(varslet.hjemmel, varslet.gjelderFra) },
     )
 }
 

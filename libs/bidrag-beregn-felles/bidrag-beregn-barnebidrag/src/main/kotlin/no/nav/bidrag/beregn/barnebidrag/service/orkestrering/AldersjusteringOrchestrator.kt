@@ -188,17 +188,39 @@ class AldersjusteringOrchestrator(
         val vedtaketErOpphør =
             sisteManuelleVedtak.vedtak.type == Vedtakstype.OPPHØR ||
                 Resultatkode.fraKode(førstePeriode.resultatkode)?.erOpphør() == true || førstePeriode.beløp == null
-        return if (vedtaketErOpphør && førstePeriode.periode.fom > aldersjusteringPeriodeFom) {
+        // En periode med uendret bidrag (begrenset revurdering uten hjemmel til å endre bidraget) har ingen beregning. Bidraget i perioden
+        // kommer fra vedtaket før, og det er det vedtaket aldersjusteringen skal bygge på. Er vedtaket en omgjøring, er det vedtaket før
+        // det omgjorte vedtaket som gjelder.
+        val løpendePeriodeErUendretBidrag =
+            stønadsendring.periodeListe.hentSisteLøpendePeriode(aldersjusteringPeriodeFom)
+                ?.let { Resultatkode.fraKode(it.resultatkode) } == Resultatkode.UENDRET_BIDRAG
+        return if ((vedtaketErOpphør && førstePeriode.periode.fom > aldersjusteringPeriodeFom) || løpendePeriodeErUendretBidrag) {
             // Hvis det fattet vedtak med fremtidig opphør så skal vi ignorere det og finne siste manuelle vedtak før opphørsvedtaket
             // Bidraget skal aldersjusteres helt til opphørsdatoen. Aldersjusteringen legger på opphørsdato basert på det som ligger i beløpshistorikken slik at opphøret beholdes
             finnSisteManuelleVedtakIgnorerFremtidigOpphør(
                 stønadsid,
                 aldersjusteringPeriodeFom,
-                ignorerVedtaksid = listOf(sisteManuelleVedtak.vedtaksId) + (ignorerVedtaksid ?: emptyList()),
+                ignorerVedtaksid = listOf(sisteManuelleVedtak.vedtaksId) +
+                    (if (løpendePeriodeErUendretBidrag) finnOmgjorteVedtakIKjeden(stønadsid, stønadsendring.omgjørVedtakId) else emptyList()) +
+                    (ignorerVedtaksid ?: emptyList()),
             )
         } else {
             sisteManuelleVedtak
         }
+    }
+
+    // Et omgjort vedtak kan selv være en omgjøring. Alle vedtakene i kjeden er erstattet, og ingen av dem har beregningen som gjelder.
+    private fun finnOmgjorteVedtakIKjeden(stønadsid: Stønadsid, omgjortVedtaksid: Int?): List<Int> {
+        val omgjorteVedtak = mutableListOf<Int>()
+        var nesteVedtaksid = omgjortVedtaksid
+        while (nesteVedtaksid != null && nesteVedtaksid !in omgjorteVedtak) {
+            omgjorteVedtak.add(nesteVedtaksid)
+            nesteVedtaksid = vedtakService.hentVedtak(nesteVedtaksid)
+                ?.stønadsendringListe
+                ?.find { it.type == stønadsid.type && identUtils.hentNyesteIdent(it.kravhaver) == identUtils.hentNyesteIdent(stønadsid.kravhaver) }
+                ?.omgjørVedtakId
+        }
+        return omgjorteVedtak
     }
 
     internal fun SisteManuelleVedtak.utførOgBeregn(

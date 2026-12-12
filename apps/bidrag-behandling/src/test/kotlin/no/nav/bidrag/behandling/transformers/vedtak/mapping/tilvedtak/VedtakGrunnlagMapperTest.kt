@@ -11,6 +11,7 @@ import io.mockk.junit5.MockKExtension
 import no.nav.bidrag.behandling.consumer.BidragPersonConsumer
 import no.nav.bidrag.behandling.database.datamodell.Behandling
 import no.nav.bidrag.behandling.database.datamodell.GebyrRolle
+import no.nav.bidrag.behandling.database.datamodell.Grunnlag
 import no.nav.bidrag.behandling.database.datamodell.GrunnlagFraVedtak
 import no.nav.bidrag.behandling.database.datamodell.Inntekt
 import no.nav.bidrag.behandling.database.datamodell.Rolle
@@ -31,6 +32,7 @@ import no.nav.bidrag.behandling.utils.testdata.opprettGyldigBehandlingForBeregni
 import no.nav.bidrag.behandling.utils.testdata.opprettPrivatAvtale
 import no.nav.bidrag.behandling.utils.testdata.opprettRolle
 import no.nav.bidrag.behandling.utils.testdata.opprettSakForBehandling
+import no.nav.bidrag.behandling.utils.testdata.opprettStønadDto
 import no.nav.bidrag.behandling.utils.testdata.opprettStønadPeriodeDto
 import no.nav.bidrag.behandling.utils.testdata.testdataBM
 import no.nav.bidrag.behandling.utils.testdata.testdataBarn1
@@ -41,6 +43,7 @@ import no.nav.bidrag.beregn.barnebidrag.BeregnGebyrApi
 import no.nav.bidrag.beregn.barnebidrag.BeregnSamværsklasseApi
 import no.nav.bidrag.commons.web.mock.stubSjablonProvider
 import no.nav.bidrag.commons.web.mock.stubSjablonService
+import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.diverse.Kilde
@@ -53,6 +56,7 @@ import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.vedtak.response.VedtakPeriodeDto
+import no.nav.bidrag.transport.felles.commonObjectmapper
 import no.nav.bidrag.transport.felles.toYearMonth
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
@@ -62,6 +66,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.web.client.HttpClientErrorException
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 
 @ExtendWith(MockKExtension::class)
@@ -159,6 +164,115 @@ class VedtakGrunnlagMapperTest {
             grunnlagsliste.validerHarGrunnlag(Grunnlagstype.DELBEREGNING_INNTEKTSBASERT_GEBYR, antall = 1)
             grunnlagsliste.validerHarGrunnlag(Grunnlagstype.DELBEREGNING_SUM_INNTEKT, antall = 1)
         }
+    }
+
+    private fun opprettBegrensetRevurderingMedInntektOverGebyrgrensen(): Behandling {
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(true, typeBehandling = TypeBehandling.BIDRAG)
+        behandling.søknadstype = Behandlingstype.BEGRENSET_REVURDERING
+        behandling.inntekter =
+            mutableSetOf(
+                Inntekt(
+                    belop = BigDecimal(900000),
+                    datoFom = behandling.virkningstidspunkt,
+                    datoTom = null,
+                    rolle = behandling.bidragsmottaker!!,
+                    taMed = true,
+                    gjelderBarn = behandling.søknadsbarn.first().ident,
+                    kilde = Kilde.MANUELL,
+                    behandling = behandling,
+                    type = Inntektsrapportering.AINNTEKT_BEREGNET_12MND,
+                    id = 1,
+                ),
+            )
+        return behandling
+    }
+
+    @Test
+    fun `skal ilegge gebyr i begrenset revurdering når et søknadsbarn ikke har løpende bidrag`() {
+        val behandling = opprettBegrensetRevurderingMedInntektOverGebyrgrensen()
+
+        val resultat = vedtakGrunnlagMapper.beregnGebyr(behandling, behandling.bidragsmottaker!!)
+
+        assertSoftly(resultat) {
+            ilagtGebyr shouldBe true
+            ikkeFørstegangsfastsettelse shouldBe false
+            resultatkode shouldBe Resultatkode.GEBYR_ILAGT
+        }
+    }
+
+    @Test
+    fun `skal ikke ilegge gebyr i begrenset revurdering når alle søknadsbarn har løpende bidrag`() {
+        val behandling = opprettBegrensetRevurderingMedInntektOverGebyrgrensen()
+        behandling.søknadsbarn.forEach { søknadsbarn ->
+            behandling.leggTilGrunnlagBeløpshistorikk(
+                Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG,
+                søknadsbarn,
+                listOf(
+                    opprettStønadPeriodeDto(
+                        ÅrMånedsperiode(behandling.virkningstidspunkt!!.minusYears(1), null),
+                        beløp = BigDecimal("2000"),
+                    ),
+                ),
+            )
+        }
+
+        val resultat = vedtakGrunnlagMapper.beregnGebyr(behandling, behandling.bidragsmottaker!!)
+
+        assertSoftly(resultat) {
+            ilagtGebyr shouldBe false
+            ikkeFørstegangsfastsettelse shouldBe true
+            resultatkode shouldBe Resultatkode.GEBYR_FRITATT
+        }
+    }
+
+    @Test
+    fun `skal ilegge gebyr i klage på begrenset revurdering når det ikke løp bidrag før vedtaket som omgjøres`() {
+        val behandling = opprettBegrensetRevurderingMedInntektOverGebyrgrensen()
+        behandling.søknadstype = Behandlingstype.KLAGE_BEGRENSET_SATS
+        behandling.vedtakstype = Vedtakstype.KLAGE
+        val søknadsbarn = behandling.søknadsbarn.first()
+        // Før vedtaket som omgjøres løp det ikke bidrag. Bidraget som løper nå kommer fra vedtaket som omgjøres.
+        mapOf(true to emptyList(), false to listOf(opprettStønadPeriodeDto(ÅrMånedsperiode(behandling.virkningstidspunkt!!, null), beløp = BigDecimal("2000"))))
+            .forEach { (fraVedtakSomSkalOmgjøres, perioder) ->
+                behandling.grunnlag.add(
+                    Grunnlag(
+                        type = Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG,
+                        rolle = søknadsbarn,
+                        behandling = behandling,
+                        innhentet = LocalDateTime.now(),
+                        aktiv = LocalDateTime.now(),
+                        gjelder = søknadsbarn.ident,
+                        grunnlagFraVedtakSomSkalOmgjøres = fraVedtakSomSkalOmgjøres,
+                        data = commonObjectmapper.writeValueAsString(opprettStønadDto(stønadstype = Stønadstype.BIDRAG, periodeListe = perioder)),
+                    ),
+                )
+            }
+
+        val resultat = vedtakGrunnlagMapper.beregnGebyr(behandling, behandling.bidragsmottaker!!)
+
+        resultat.ilagtGebyr shouldBe true
+    }
+
+    @Test
+    fun `skal ilegge gebyr i ordinær søknad når alle søknadsbarn har løpende bidrag`() {
+        val behandling = opprettBegrensetRevurderingMedInntektOverGebyrgrensen()
+        behandling.søknadstype = Behandlingstype.SØKNAD
+        behandling.søknadsbarn.forEach { søknadsbarn ->
+            behandling.leggTilGrunnlagBeløpshistorikk(
+                Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG,
+                søknadsbarn,
+                listOf(
+                    opprettStønadPeriodeDto(
+                        ÅrMånedsperiode(behandling.virkningstidspunkt!!.minusYears(1), null),
+                        beløp = BigDecimal("2000"),
+                    ),
+                ),
+            )
+        }
+
+        val resultat = vedtakGrunnlagMapper.beregnGebyr(behandling, behandling.bidragsmottaker!!)
+
+        resultat.ilagtGebyr shouldBe true
     }
 
     @Test

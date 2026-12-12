@@ -76,6 +76,7 @@ enum class Grunnlagstype {
     SØKNAD,
     BEHANDLING_DETALJER,
     VIRKNINGSTIDSPUNKT,
+    VARSLET_HJEMMEL,
     NOTAT,
     SAK_DETALJER,
 

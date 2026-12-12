@@ -816,6 +816,39 @@ class GrunnlagMockServiceTest {
     }
 
     @Test
+    fun `skal lagre beløpshistorikk forskudd i begrenset revurdering når barnet har stønadstype bidrag`() {
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(true, typeBehandling = TypeBehandling.BIDRAG)
+        val søknadsbarn = behandling.søknadsbarn.first()
+        mockGrunnlagrespons(
+            opprettHentGrunnlagDto(),
+            opprettHentGrunnlagDto(),
+        )
+        behandling.stonadstype = Stønadstype.BIDRAG
+        behandling.søknadstype = Behandlingstype.BEGRENSET_REVURDERING
+        søknadsbarn.stønadstype = Stønadstype.BIDRAG
+        every { bidragStønadConsumer.hentHistoriskeStønader(match { it.type == Stønadstype.FORSKUDD }) } returns
+            opprettStønadDto(
+                stønadstype = Stønadstype.FORSKUDD,
+                periodeListe =
+                listOf(
+                    opprettStønadPeriodeDto(ÅrMånedsperiode(LocalDate.parse("2023-01-01"), null)).copy(
+                        vedtaksid = 200,
+                        valutakode = "NOK",
+                    ),
+                ),
+            )
+
+        grunnlagService.oppdatereGrunnlagForBehandling(behandling)
+
+        assertSoftly(behandling.grunnlag.find { it.type == Grunnlagsdatatype.BELØPSHISTORIKK_FORSKUDD }) {
+            shouldNotBeNull()
+            konvertereData<StønadDto>().shouldNotBeNull()
+            gjelder shouldBe søknadsbarn.ident
+            rolle shouldBe søknadsbarn
+        }
+    }
+
+    @Test
     fun `skal lagre beløpshistorikk grunnlag hvis bidrag 18 år`() {
         val behandling = opprettGyldigBehandlingForBeregningOgVedtak(true, typeBehandling = TypeBehandling.BIDRAG)
         val søknadsbarn = behandling.søknadsbarn.first()

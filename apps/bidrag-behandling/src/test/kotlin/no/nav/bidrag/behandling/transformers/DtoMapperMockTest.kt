@@ -45,6 +45,7 @@ import no.nav.bidrag.beregn.barnebidrag.BeregnSamværsklasseApi
 import no.nav.bidrag.commons.web.mock.stubKodeverkProvider
 import no.nav.bidrag.commons.web.mock.stubSjablonProvider
 import no.nav.bidrag.commons.web.mock.stubSjablonService
+import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.diverse.Kilde
@@ -112,6 +113,17 @@ class DtoMapperMockTest {
         every { validerBehandlingService.kanBehandlesINyLøsning(any()) } returns null
         every { tilgangskontrollService.harBeskyttelse(any()) } returns false
         every { tilgangskontrollService.harTilgang(any(), any()) } returns true
+    }
+
+    @Test
+    fun `skal vise at bidraget er tatt opp etter forskotteringsloven`() {
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(generateId = true, typeBehandling = TypeBehandling.BIDRAG)
+
+        dtomapper.tilDto(behandling).erTattOppEtterForskotteringsloven shouldBe false
+
+        behandling.søknadstype = Behandlingstype.BEGRENSET_REVURDERING
+
+        dtomapper.tilDto(behandling).erTattOppEtterForskotteringsloven shouldBe true
     }
 
     @Test

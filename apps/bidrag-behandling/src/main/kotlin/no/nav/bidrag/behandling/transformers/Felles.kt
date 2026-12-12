@@ -17,6 +17,7 @@ import no.nav.bidrag.behandling.service.hentVedtak
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregningsperiode
 import no.nav.bidrag.behandling.transformers.vedtak.personIdentNav
 import no.nav.bidrag.commons.util.secureLogger
+import no.nav.bidrag.domene.enums.behandling.HjemmelEgetTiltak
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
@@ -191,6 +192,63 @@ fun LocalDate?.erUnder12År(basertPåDato: LocalDate = LocalDate.now()) = Period
 fun Behandling.finnesLøpendeForskuddForRolle(rolle: Rolle): Boolean = finnSistePeriodeLøpendeForskuddPeriodeInnenforSøktFomDato(rolle) != null
 
 fun Behandling.finnesLøpendeBidragForRolle(rolle: Rolle): Boolean = finnSistePeriodeLøpendePeriodeInnenforSøktFomDato(rolle) != null
+
+// Når Nav tar opp bidraget etter forskotteringsloven § 3, ilegges gebyr bare ved førstegangsfastsettelse. Det er en førstegangsfastsettelse
+// når minst ett søknadsbarn ikke har løpende bidrag fra før. I en klage eller omgjøring gjelder bidraget som løp før vedtaket som omgjøres.
+// søknadsid angir gebyrsøknaden i en forholdsmessig fordeling. Da gjelder vurderingen søknadstypen, barna og søkt fra-dato i den søknaden.
+fun Behandling.erTattOppEtterForskotteringslovenMedLøpendeBidrag(søknadsid: Long? = null): Boolean {
+    val gjelderEnSøknad = erIForholdsmessigFordeling && søknadsid != null
+    val barnISøknaden =
+        søknadsbarn
+            .filter { !it.erRevurderingsbarn }
+            .filter { !gjelderEnSøknad || it.søknaderUnderBehandling().any { søknad -> søknad.søknadsid == søknadsid } }
+    val søknadstyper =
+        if (gjelderEnSøknad) {
+            barnISøknaden.flatMap { it.søknaderUnderBehandling().filter { søknad -> søknad.søknadsid == søknadsid } }.map { it.behandlingstype }
+        } else {
+            listOf(søknadstype)
+        }
+    return søknadstyper.isNotEmpty() && søknadstyper.all { it?.erTattOppEtterForskotteringsloven() == true } &&
+        barnISøknaden.all { barn ->
+            val søktFomDato =
+                if (gjelderEnSøknad) barn.søknaderUnderBehandling().firstOrNull { it.søknadsid == søknadsid }?.søknadFomDato else null
+            finnesLøpendeBidragVedSøktFomDato(barn, søktFomDato ?: eldsteSøktFomDato)
+        }
+}
+
+// I en klage eller omgjøring gjelder bidraget som løp før vedtaket som omgjøres. Finnes ikke den beløpshistorikken, brukes den gjeldende.
+private fun Behandling.finnesLøpendeBidragVedSøktFomDato(rolle: Rolle, søktFomDato: LocalDate): Boolean {
+    val beløpshistorikk =
+        (if (erKlageEllerOmgjøring) hentGrunnlagBeløpshistorikkForRolle(rolle, grunnlagFraVedtakSomSkalOmgjøres = true) else null)
+            ?: hentGrunnlagBeløpshistorikkForRolle(rolle, false)
+    val sistePeriode = beløpshistorikk.konverterTilStønadDto()?.periodeListe?.maxByOrNull { it.periode.fom } ?: return false
+    return sistePeriode.periode.til == null || sistePeriode.periode.til!! > YearMonth.from(søktFomDato)
+}
+
+private fun Rolle.søknaderUnderBehandling() = forholdsmessigFordeling?.søknaderUnderBehandling.orEmpty()
+
+// I en forholdsmessig fordeling har hvert barn sine egne søknader, og søknadstypen kan være ulik mellom barna. Ellers gjelder søknadstypen
+// til behandlingen alle barna.
+fun Behandling.erTattOppEtterForskotteringsloven(søknadsbarn: Rolle): Boolean = if (erIForholdsmessigFordeling) {
+    søknadsbarn.søknaderUnderBehandling().any { it.behandlingstype?.erTattOppEtterForskotteringsloven() == true }
+} else {
+    søknadstype?.erTattOppEtterForskotteringsloven() == true
+}
+
+fun Behandling.harBarnTattOppEtterForskotteringsloven(): Boolean = søknadsbarn.any { erTattOppEtterForskotteringsloven(it) }
+
+// Hjemlene partene til barnet kan være varslet om. Et revurderingsbarn er ikke selv tatt opp etter forskotteringsloven, men alle parter i en
+// forholdsmessig fordeling skal varsles. Partene til revurderingsbarnet kan derfor være varslet om barnelova § 75 andre ledd når et annet
+// barn i behandlingen er tatt opp etter forskotteringsloven.
+fun Behandling.hjemlerSomKanVarsles(søknadsbarn: Rolle): Set<HjemmelEgetTiltak> = when {
+    søknadsbarn.erRevurderingsbarn ->
+        if (harBarnTattOppEtterForskotteringsloven()) setOf(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_75_ANDRE_LEDD) else emptySet()
+
+    erTattOppEtterForskotteringsloven(søknadsbarn) ->
+        setOf(HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD, HjemmelEgetTiltak.BARNELOVA_PARAGRAF_75_ANDRE_LEDD)
+
+    else -> emptySet()
+}
 
 fun Behandling.finnesLøpendeBidragForRolleEldsteVirkning(rolle: Rolle): Boolean = finnSistePeriodeLøpendePeriodeInnenforEldsteVirkning(rolle) != null
 

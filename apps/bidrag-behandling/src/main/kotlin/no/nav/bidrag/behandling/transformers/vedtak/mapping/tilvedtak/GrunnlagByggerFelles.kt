@@ -59,6 +59,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.NotatGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.Person
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningGebyr
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SøknadGrunnlag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.VarsletHjemmelGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.VirkningstidspunktGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.hentPerson
 import no.nav.bidrag.transport.behandling.felles.grunnlag.opprettInnhentetHusstandsmedlemGrunnlagsreferanse
@@ -195,7 +196,7 @@ fun Behandling.byggGrunnlagSøknad(søknadsbarn: List<Rolle> = this.søknadsbarn
                         søktFraDato = søknad.søknadFomDato ?: søktFomDato,
                         søktAv = søknad.søktAvType,
                         behandlerenhet = søknad.enhet,
-                        begrensetRevurdering = søknad.behandlingstype?.erBegrensetRevurdering() == true,
+                        begrensetRevurdering = søknad.behandlingstype?.erTattOppEtterForskotteringsloven() == true,
                         innkrevingsgrunnlag = erInnkreving,
                         saksnummer = søknad.saksnummer ?: it.saksnummer,
                         egetTiltak =
@@ -233,7 +234,8 @@ fun Behandling.byggGrunnlagSøknad(søknadsbarn: List<Rolle> = this.søknadsbarn
                     behandlerenhet = behandlerEnhet,
                     søktFraDato = søktFomDato,
                     søktAv = soknadFra,
-                    begrensetRevurdering = søknadstype?.erBegrensetRevurdering() == true,
+                    begrensetRevurdering = søknadstype?.erTattOppEtterForskotteringsloven() == true,
+                    behandlingstype = søknadstype,
                     innkrevingsgrunnlag = erInnkreving,
                     saksnummer = saksnummer,
                     egetTiltak =
@@ -336,6 +338,23 @@ fun byggGrunnlagVirkningstidspunktResultatvedtak(
         ),
     ),
 )
+
+// Ett grunnlag per hjemmel saksbehandler har varslet partene om, per søknadsbarn
+fun Behandling.byggGrunnlagVarsletHjemmel(
+    søknadsbarn: List<Rolle> = this.søknadsbarn,
+    grunnlagFraBeregning: List<GrunnlagDto> = emptyList(),
+): Set<GrunnlagDto> = søknadsbarn
+    .flatMap { sb ->
+        val søknadsbarnGrunnlag = grunnlagFraBeregning.hentPerson(sb.ident) ?: sb.tilGrunnlagPerson()
+        sb.varsletHjemmelListe.map {
+            GrunnlagDto(
+                referanse = "${Grunnlagstype.VARSLET_HJEMMEL}_${it.hjemmel}_${søknadsbarnGrunnlag.referanse}",
+                type = Grunnlagstype.VARSLET_HJEMMEL,
+                gjelderBarnReferanse = søknadsbarnGrunnlag.referanse,
+                innhold = POJONode(VarsletHjemmelGrunnlag(hjemmel = it.hjemmel, gjelderFra = it.gjelderFra)),
+            )
+        }
+    }.toSet()
 
 fun Behandling.byggGrunnlagVirkningsttidspunkt(
     søknadsbarn: List<Rolle> = this.søknadsbarn,
@@ -985,10 +1004,15 @@ fun Behandling.byggGrunnlagBeløpshistorikkAlleForRolle(søknadsbarn: Rolle): Li
     }
 }
 
-fun Behandling.byggGrunnlagBeløpshistorikkBidrag(søknadsbarn: Rolle): GrunnlagDto {
+/**
+ * @param grunnlagFraVedtakSomSkalOmgjøres velger mellom beløpshistorikken fra før vedtaket som omgjøres (true) og gjeldende
+ * beløpshistorikk (false) i en klage eller omgjøring. Finnes ikke den valgte, brukes siste innhentede beløpshistorikk.
+ */
+fun Behandling.byggGrunnlagBeløpshistorikkBidrag(søknadsbarn: Rolle, grunnlagFraVedtakSomSkalOmgjøres: Boolean? = null): GrunnlagDto {
     val grunnlagBh =
-        grunnlag
-            .hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG)
+        grunnlagFraVedtakSomSkalOmgjøres
+            ?.let { grunnlag.hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG, it) }
+            ?: grunnlag.hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG)
     return grunnlagBh
         .konverterTilStønadDto()
         .tilGrunnlagBeløpshistorikk(
@@ -1001,10 +1025,14 @@ fun Behandling.byggGrunnlagBeløpshistorikkBidrag(søknadsbarn: Rolle): Grunnlag
         )
 }
 
-fun Behandling.byggGrunnlagBeløpshistorikkBidrag18År(søknadsbarn: Rolle): GrunnlagDto {
+/**
+ * @param grunnlagFraVedtakSomSkalOmgjøres se [byggGrunnlagBeløpshistorikkBidrag]
+ */
+fun Behandling.byggGrunnlagBeløpshistorikkBidrag18År(søknadsbarn: Rolle, grunnlagFraVedtakSomSkalOmgjøres: Boolean? = null): GrunnlagDto {
     val grunnlagBh =
-        grunnlag
-            .hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG_18_ÅR)
+        grunnlagFraVedtakSomSkalOmgjøres
+            ?.let { grunnlag.hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG_18_ÅR, it) }
+            ?: grunnlag.hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG_18_ÅR)
     return grunnlagBh
         .konverterTilStønadDto()
         .tilGrunnlagBeløpshistorikk(
@@ -1017,10 +1045,14 @@ fun Behandling.byggGrunnlagBeløpshistorikkBidrag18År(søknadsbarn: Rolle): Gru
         )
 }
 
-fun Behandling.byggGrunnlagBeløpshistorikkForskudd(søknadsbarn: Rolle): GrunnlagDto {
+/**
+ * @param grunnlagFraVedtakSomSkalOmgjøres se [byggGrunnlagBeløpshistorikkBidrag]
+ */
+fun Behandling.byggGrunnlagBeløpshistorikkForskudd(søknadsbarn: Rolle, grunnlagFraVedtakSomSkalOmgjøres: Boolean? = null): GrunnlagDto {
     val grunnlagBh =
-        grunnlag
-            .hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_FORSKUDD)
+        grunnlagFraVedtakSomSkalOmgjøres
+            ?.let { grunnlag.hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_FORSKUDD, it) }
+            ?: grunnlag.hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_FORSKUDD)
     return grunnlagBh
         .konverterTilStønadDto()
         .tilGrunnlagBeløpshistorikk(

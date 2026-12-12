@@ -146,6 +146,11 @@ fun List<GrunnlagDto>.resultatSluttberegning(grunnlagsreferanseListe: List<Grunn
     val bidragJustertForDeltBosted = andelDeltBosted != null
     val sluttberegningInnhold = sluttberegning.innholdTilObjekt<SluttberegningBarnebidragV2>()
     return when {
+        // Uten hjemmel til å endre bidraget gjøres det ingen vurdering av perioden, heller ikke av avslagsgrunnene under
+        sluttberegningInnhold.uendretBidrag -> {
+            Resultatkode.UENDRET_BIDRAG
+        }
+
         sluttberegningInnhold.ikkeOmsorgForBarnet -> {
             Resultatkode.IKKE_OMSORG
         }
@@ -159,13 +164,15 @@ fun List<GrunnlagDto>.resultatSluttberegning(grunnlagsreferanseListe: List<Grunn
             Resultatkode.FULLT_UNDERHOLDT_AV_OFFENTLIG
         }
 
+        // Reduksjonen til forskuddssats gjøres etter justeringen for BPs barnetillegg, og går derfor foran den
+        sluttberegningInnhold.bidragJustertTilForskuddssats -> {
+            Resultatkode.BIDRAG_JUSTERT_TIL_FORSKUDDSSATS
+        }
+
         bpsBarnetillegg?.innhold?.erBidragJustertTilNettoBarnetilleggBP == true -> {
             Resultatkode.BIDRAG_JUSTERT_FOR_NETTO_BARNETILLEGG_BP
         }
 
-        // TODO: Hvordan hente informasjom om forskudssats?
-//        bidragJustertManueltTilForskuddssats -> Resultatkode.BIDRAG_JUSTERT_MANUELT_TIL_FORSKUDDSSATS
-//        bidragJustertTilForskuddssats -> Resultatkode.BIDRAG_JUSTERT_TIL_FORSKUDDSSATS
         sluttberegningInnhold.barnetErSelvforsørget -> {
             Resultatkode.BARNET_ER_SELVFORSØRGET
         }
@@ -461,6 +468,8 @@ data class DelberegningBidragTilFordeling(
     val nettoBidragEtterBarnetilleggBM: BigDecimal = BigDecimal.ZERO,
     val bruttoBidragEtterBarnetilleggBM: BigDecimal = BigDecimal.ZERO,
     val erBidragJustertForNettoBarnetilleggBM: Boolean = false,
+    val erBegrensetTilForskudd: Boolean = false,
+    val erLøpendeBidragVidereført: Boolean = false,
 ) : Delberegning
 
 data class DelberegningSumBidragTilFordeling(
@@ -503,6 +512,12 @@ data class SluttberegningBarnebidragV2(
     val bidragIkkeBeregnetDeltBosted: Boolean = false,
     @Schema(description = "Forpleiningen er lik eller høyere enn U. Bidraget beregnes ikke, og perioden gir avslag eller opphør")
     val forpleiningDekkerUnderholdskostnaden: Boolean = false,
+    @Schema(description = "Begrenset revurdering: bidraget er redusert til løpende forskudd, fordi forskotteringsloven § 3 er eneste hjemmel")
+    val bidragJustertTilForskuddssats: Boolean = false,
+    @Schema(description = "Begrenset revurdering: perioden har ingen hjemmel til å endre bidraget, og resultatBeløp er det løpende bidraget")
+    val uendretBidrag: Boolean = false,
+    @Schema(description = "Begrenset revurdering: løpende forskudd for barnet i perioden")
+    val løpendeForskudd: BigDecimal? = null,
 ) : Sluttberegning
 
 data class DelberegningBidragTilFordelingLøpendeBidrag(

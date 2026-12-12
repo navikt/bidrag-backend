@@ -15,6 +15,7 @@ import no.nav.bidrag.transport.behandling.beregning.felles.BeregnGrunnlagAldersj
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
+import java.time.YearMonth
 
 /**
  * BeregnBarnebidragApi eksponerer api for å beregne barnebidrag.
@@ -52,6 +53,7 @@ class BeregnBarnebidragApi {
         grunnlagPrivatAvtaleListe: List<BeregnGrunnlag> = emptyList(),
         grunnlagValutakursListe: List<GrunnlagDto> = emptyList(),
         grunnlagOpprinneligBeregningListe: List<GrunnlagDto> = emptyList(),
+        vedtaksmåned: YearMonth? = null,
     ): List<BeregnetBarnebidragResultatV2> = service.beregnBarnebidragV2(
         beregningsperiode = beregningsperiode,
         grunnlagSøknadsbarnListe = grunnlagSøknadsbarnListe,
@@ -59,6 +61,7 @@ class BeregnBarnebidragApi {
         grunnlagPrivatAvtaleListe = grunnlagPrivatAvtaleListe,
         grunnlagValutakursListe = grunnlagValutakursListe,
         grunnlagOpprinneligBeregningListe = grunnlagOpprinneligBeregningListe,
+        vedtaksmåned = vedtaksmåned,
     )
 
     fun beregnAlleSøknadsbarn(beregnGrunnlagListe: List<BeregnGrunnlag>): List<Pair<BidragsberegningResultatBarnV2, List<GrunnlagDto>>> = service.beregnBarnebidragAlleSøknadsbarn(beregnGrunnlagListe)

@@ -58,6 +58,17 @@ enum class Behandlingstype(
         BEGRENSET_REVURDERING,
     ).contains(this)
 
+    /**
+     * Bidraget er tatt opp av Nav etter forskotteringsloven § 3, og kan bare endres i perioder med forskudd og opp til forskuddet.
+     * REVURDERING er ikke med, i motsetning til i [erBegrensetRevurdering].
+     */
+    fun erTattOppEtterForskotteringsloven() = listOf(
+        PARAGRAF_35_C_BEGRENSET_SATS,
+        OMGJØRING_BEGRENSET_SATS,
+        KLAGE_BEGRENSET_SATS,
+        BEGRENSET_REVURDERING,
+    ).contains(this)
+
     fun erForholdsmessigFordeling() = listOf(
         FORHOLDSMESSIG_FORDELING,
         FORHOLDSMESSIG_FORDELING_KLAGE,

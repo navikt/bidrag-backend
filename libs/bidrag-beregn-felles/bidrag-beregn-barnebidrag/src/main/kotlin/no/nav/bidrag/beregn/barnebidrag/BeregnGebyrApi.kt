@@ -11,5 +11,14 @@ class BeregnGebyrApi(sjablonService: SjablonService) {
 
     private val service = BeregnGebyrService(sjablonService)
 
-    fun beregnGebyr(grunnlagsliste: List<GrunnlagDto>, referanseTilRolle: Grunnlagsreferanse, referansePostfix: String? = null) = service.beregnGebyr(grunnlagsliste, referanseTilRolle, referansePostfix)
+    /**
+     * @param ikkeFørstegangsfastsettelse bidraget er tatt opp av Nav etter forskotteringsloven § 3 og det løper bidrag fra før. Da ilegges
+     * det ikke gebyr, uavhengig av inntekt. Manuelt overstyrt gebyr gjelder fortsatt.
+     */
+    fun beregnGebyr(
+        grunnlagsliste: List<GrunnlagDto>,
+        referanseTilRolle: Grunnlagsreferanse,
+        referansePostfix: String? = null,
+        ikkeFørstegangsfastsettelse: Boolean = false,
+    ) = service.beregnGebyr(grunnlagsliste, referanseTilRolle, referansePostfix, ikkeFørstegangsfastsettelse)
 }

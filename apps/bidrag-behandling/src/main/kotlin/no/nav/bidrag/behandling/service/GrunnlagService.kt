@@ -82,6 +82,7 @@ import no.nav.bidrag.behandling.transformers.cuttoffBidrag18ÅrAlder
 import no.nav.bidrag.behandling.transformers.eksplisitteYtelserGrunnlagsdatatype
 import no.nav.bidrag.behandling.transformers.erBidrag
 import no.nav.bidrag.behandling.transformers.erOverAntallÅrGammel
+import no.nav.bidrag.behandling.transformers.erTattOppEtterForskotteringsloven
 import no.nav.bidrag.behandling.transformers.filtrerSakerHvorPersonErBP
 import no.nav.bidrag.behandling.transformers.grunnlag.erBarnTilBMUnder12År
 import no.nav.bidrag.behandling.transformers.grunnlag.finnRolleGrunnlagGjelder
@@ -90,6 +91,7 @@ import no.nav.bidrag.behandling.transformers.grunnlag.henteNyesteGrunnlag
 import no.nav.bidrag.behandling.transformers.grunnlag.inntekterOgYtelser
 import no.nav.bidrag.behandling.transformers.grunnlag.summertAinntektstyper
 import no.nav.bidrag.behandling.transformers.grunnlag.summertSkattegrunnlagstyper
+import no.nav.bidrag.behandling.transformers.harBarnTattOppEtterForskotteringsloven
 import no.nav.bidrag.behandling.transformers.inntekt.opprettTransformerInntekterRequest
 import no.nav.bidrag.behandling.transformers.konverterTilStønadDto
 import no.nav.bidrag.behandling.transformers.kreverGrunnlag
@@ -593,7 +595,7 @@ class GrunnlagService(
         if (skalHenteBeløpshistorikk18År) {
             feilrapporteringer.putAll(hentOgLagreBeløpshistorikk(Stønadstype.BIDRAG18AAR, behandling, true))
         }
-        if (behandling.søknadstype == Behandlingstype.BEGRENSET_REVURDERING) {
+        if (behandling.harBarnTattOppEtterForskotteringsloven()) {
             feilrapporteringer.putAll(hentOgLagreBeløpshistorikk(Stønadstype.FORSKUDD, behandling, true))
         }
         return feilrapporteringer
@@ -732,7 +734,7 @@ class GrunnlagService(
         if (skalHenteBeløpshistorikk18År) {
             feilrapporteringer.putAll(hentOgLagreBeløpshistorikk(Stønadstype.BIDRAG18AAR, behandling, false))
         }
-        if (behandling.søknadstype == Behandlingstype.BEGRENSET_REVURDERING) {
+        if (behandling.harBarnTattOppEtterForskotteringsloven()) {
             feilrapporteringer.putAll(hentOgLagreBeløpshistorikk(Stønadstype.FORSKUDD, behandling, false))
         }
         return feilrapporteringer
@@ -809,7 +811,13 @@ class GrunnlagService(
                 Stønadstype.BIDRAG18AAR -> Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG_18_ÅR
                 else -> return emptyMap()
             }
-        behandling.søknadsbarn.filter { it.stønadstype == null || it.stønadstype == stønadstype }.forEach { sb ->
+        // Forskuddet hentes for søknadsbarn som er tatt opp etter forskotteringsloven, også når barnets egen stønadstype er bidrag
+        val søknadsbarnMedBeløpshistorikk =
+            behandling.søknadsbarn.filter {
+                (stønadstype == Stønadstype.FORSKUDD && behandling.erTattOppEtterForskotteringsloven(it)) ||
+                    it.stønadstype == null || it.stønadstype == stønadstype
+            }
+        søknadsbarnMedBeløpshistorikk.forEach { sb ->
             try {
                 val eksisterendeGrunnlag =
                     behandling.grunnlag.hentSisteGrunnlagSomGjelderRolle(sb, type, fraOpprinneligVedtakstidspunkt)

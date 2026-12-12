@@ -2,6 +2,8 @@ package no.nav.bidrag.beregn.barnebidrag.mapper
 
 import no.nav.bidrag.beregn.barnebidrag.bo.AndelAvBidragsevneDelberegningPeriodeGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.AndelAvBidragsevnePeriodeGrunnlag
+import no.nav.bidrag.beregn.barnebidrag.bo.BegrensetRevurderingV2PeriodeGrunnlag
+import no.nav.bidrag.beregn.barnebidrag.bo.BeløpshistorikkPeriodeGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.BidragJustertForBPBarnetilleggDelberegningPeriodeGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.BidragJustertForBPBarnetilleggPeriodeGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.BidragTilFordelingDelberegningPeriodeGrunnlag
@@ -28,10 +30,13 @@ import no.nav.bidrag.beregn.barnebidrag.bo.SumBidragTilFordelingDelberegningPeri
 import no.nav.bidrag.beregn.barnebidrag.bo.SumBidragTilFordelingPeriodeGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.UnderholdskostnadDelberegningPeriodeGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.ValutakursGrunnlagTilBeregning
+import no.nav.bidrag.beregn.barnebidrag.bo.VarsletHjemmelPeriodeGrunnlag
 import no.nav.bidrag.beregn.core.service.mapper.CoreMapper
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
+import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.beregning.felles.BeregnGrunnlag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.BeløpshistorikkGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.BostatusPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningAndelAvBidragsevne
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBidragJustertForBPBarnetillegg
@@ -51,7 +56,9 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.PrivatAvtaleGrunnlagV2
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SamværsklassePeriode
+import no.nav.bidrag.transport.behandling.felles.grunnlag.SøknadGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutakursGrunnlag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.VarsletHjemmelGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.filtrerOgKonverterBasertPåEgenReferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.filtrerOgKonverterBasertPåFremmedReferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
@@ -151,7 +158,10 @@ internal object EndeligBidragMapperV2 : CoreMapper() {
         ),
     )
 
-    fun mapSluttberegningBarnebidragGrunnlag(mottattGrunnlag: BeregnGrunnlag) = SluttberegningBarnebidragV2PeriodeGrunnlag(
+    fun mapSluttberegningBarnebidragGrunnlag(
+        mottattGrunnlag: BeregnGrunnlag,
+        erRevurderingsbarnUtenEgenHjemmel: Boolean = false,
+    ) = SluttberegningBarnebidragV2PeriodeGrunnlag(
         beregningsperiode = mottattGrunnlag.periode,
         bidragJustertForBPBarnetilleggDelberegningPeriodeGrunnlagListe = mapBidragJustertForBPBarnetillegg(mottattGrunnlag),
         samværsfradragDelberegningPeriodeGrunnlagListe = mapSamværsfradrag(
@@ -165,7 +175,58 @@ internal object EndeligBidragMapperV2 : CoreMapper() {
             gjelderBarnReferanse = mottattGrunnlag.søknadsbarnReferanse,
         ),
         underholdskostnadDelberegningPeriodeGrunnlagListe = mapUnderholdskostnad(mottattGrunnlag),
+        begrensetRevurderingPeriodeGrunnlag =
+        if (erRevurderingsbarnUtenEgenHjemmel) {
+            mapBegrensetRevurderingRevurderingsbarn(mottattGrunnlag)
+        } else {
+            mapBegrensetRevurdering(mottattGrunnlag)
+        },
     )
+
+    // Gir null når bidraget for søknadsbarnet ikke er tatt opp som begrenset revurdering. Har barnet også en annen søknad, gir den søknaden
+    // hjemmel til å endre bidraget, og reglene for begrenset revurdering gjelder ikke.
+    fun mapBegrensetRevurdering(mottattGrunnlag: BeregnGrunnlag): BegrensetRevurderingV2PeriodeGrunnlag? {
+        val søknadListe = mottattGrunnlag.grunnlagListe
+            .filtrerOgKonverterBasertPåEgenReferanse<SøknadGrunnlag>(Grunnlagstype.SØKNAD)
+            .filter { it.gjelderBarnReferanse == null || it.gjelderBarnReferanse == mottattGrunnlag.søknadsbarnReferanse }
+        if (søknadListe.isEmpty() || søknadListe.any { !it.innhold.begrensetRevurdering }) return null
+
+        return mapBegrensetRevurderingGrunnlag(mottattGrunnlag, medForskudd = true)
+    }
+
+    // Et revurderingsbarn er ikke selv tatt opp etter forskotteringsloven § 3, så forskuddet til barnet gir ingen hjemmel. Når alle barna i
+    // opprinnelig behandling er tatt opp som begrenset revurdering, kan bidraget til revurderingsbarnet bare endres etter barnelova § 75.
+    fun mapBegrensetRevurderingRevurderingsbarn(mottattGrunnlag: BeregnGrunnlag) = mapBegrensetRevurderingGrunnlag(mottattGrunnlag, medForskudd = false)
+
+    private fun mapBegrensetRevurderingGrunnlag(mottattGrunnlag: BeregnGrunnlag, medForskudd: Boolean): BegrensetRevurderingV2PeriodeGrunnlag {
+        val beløpshistorikkBidragType =
+            if (mottattGrunnlag.stønadstype == Stønadstype.BIDRAG18AAR) Grunnlagstype.BELØPSHISTORIKK_BIDRAG_18_ÅR else Grunnlagstype.BELØPSHISTORIKK_BIDRAG
+        return BegrensetRevurderingV2PeriodeGrunnlag(
+            beløpshistorikkForskuddPeriodeGrunnlag =
+            if (medForskudd) mapBeløpshistorikk(mottattGrunnlag, Grunnlagstype.BELØPSHISTORIKK_FORSKUDD) else null,
+            beløpshistorikkBidragPeriodeGrunnlag = mapBeløpshistorikk(mottattGrunnlag, beløpshistorikkBidragType),
+            nettoBarnetilleggBPDelberegningPeriodeGrunnlagListe = mapNettoBarnetillegg(
+                beregnGrunnlag = mottattGrunnlag,
+                referanseTilRolle = finnReferanseTilRolle(
+                    grunnlagListe = mottattGrunnlag.grunnlagListe,
+                    grunnlagstype = Grunnlagstype.PERSON_BIDRAGSPLIKTIG,
+                ),
+            ),
+            varsletHjemmelPeriodeGrunnlagListe = mottattGrunnlag.grunnlagListe
+                .filtrerOgKonverterBasertPåEgenReferanse<VarsletHjemmelGrunnlag>(Grunnlagstype.VARSLET_HJEMMEL)
+                .filter { it.gjelderBarnReferanse == null || it.gjelderBarnReferanse == mottattGrunnlag.søknadsbarnReferanse }
+                .map { VarsletHjemmelPeriodeGrunnlag(referanse = it.referanse, varsletHjemmel = it.innhold) },
+            bidragTilFordelingBegrensetTilForskuddPeriodeListe = mottattGrunnlag.grunnlagListe
+                .filtrerOgKonverterBasertPåEgenReferanse<DelberegningBidragTilFordeling>(Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING)
+                .filter { it.gjelderBarnReferanse == mottattGrunnlag.søknadsbarnReferanse && it.innhold.erBegrensetTilForskudd }
+                .map { it.innhold.periode },
+        )
+    }
+
+    private fun mapBeløpshistorikk(beregnGrunnlag: BeregnGrunnlag, grunnlagstype: Grunnlagstype): BeløpshistorikkPeriodeGrunnlag? = beregnGrunnlag.grunnlagListe
+        .filtrerOgKonverterBasertPåEgenReferanse<BeløpshistorikkGrunnlag>(grunnlagType = grunnlagstype)
+        .map { BeløpshistorikkPeriodeGrunnlag(referanse = it.referanse, beløpshistorikkPeriode = it.innhold) }
+        .firstOrNull()
 
     private fun mapUnderholdskostnad(beregnGrunnlag: BeregnGrunnlag): List<UnderholdskostnadDelberegningPeriodeGrunnlag> {
         try {

@@ -176,7 +176,8 @@ class VedtakTilBehandlingMapping(
         val behandling =
             Behandling(
                 id = if (lesemodus) 1 else null,
-                søknadstype = søknadstype,
+                // Vedtaket viser varslet hjemmel bare når behandlingen er tatt opp etter forskotteringsloven
+                søknadstype = søknadstype ?: hentSøknad().behandlingstype?.takeIf { it.erTattOppEtterForskotteringsloven() },
                 vedtaksid = if (lesemodus) vedtaksid else null,
                 behandlingstema = behandlingstema,
                 vedtakstype = vedtakType ?: type,
