@@ -228,6 +228,18 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
     }
 
     @Test
+    fun `løpende bidrag som løper videre for barn som bor hos BP skal telle med samværsfradraget når evnen vurderes`() {
+        // Evnen er lavere når barn A bor hos BP. Det løpende bidraget til barn A på 1200 og forskuddet til barn B er til sammen under
+        // evnen. Med samværsfradraget til barn A er summen over evnen, og barnelova § 75 gir hjemmel for barn B.
+        val resultat = beregn(
+            barnA to Barn(løpendeForskudd = null, løpendeBidrag = BigDecimal(1200), borHosBP = true),
+            barnB to Barn(løpendeForskudd = 2000, varsletForholdsmessigFordelingFra = varsletFraStart),
+        )
+
+        resultat.sluttberegningReferanser(barnB, 2024, 12) shouldContain varsletReferanse(barnB)
+    }
+
+    @Test
     fun `revurderingsbarn uten varsel skal telle med løpende bidrag når evnen vurderes`() {
         // Barn B er revurderingsbarn, kan ikke endres og løper videre med 1000. Sammen med forskuddet til barn A er det under evnen på 8297,
         // så barnelova § 75 gir ikke hjemmel til å sette bidraget til barn A høyere enn forskuddet.

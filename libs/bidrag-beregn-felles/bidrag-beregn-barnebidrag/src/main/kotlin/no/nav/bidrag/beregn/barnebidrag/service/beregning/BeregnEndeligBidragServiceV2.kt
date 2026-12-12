@@ -287,6 +287,21 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                 emptyList()
             }
         val begrensetRevurderingPerBarn = begrensetRevurderingPerOpprinneligBarn + begrensetRevurderingPerRevurderingsbarn
+
+        // Samværsfradraget trekkes fra til slutt, og regnes derfor med i beløpet evnen skal dekke. Ved delt bosted er det ikke samværsfradrag.
+        fun samværsfradragIVedtaksmåneden(søknadsbarnReferanse: String): BigDecimal {
+            val erDeltBosted = grunnlagAlleBarn
+                .filtrerOgKonverterBasertPåEgenReferanse<DelberegningBidragspliktigesAndelDeltBosted>(
+                    Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_ANDEL_DELT_BOSTED,
+                )
+                .any { it.gjelderBarnReferanse == søknadsbarnReferanse && it.innhold.periode.inneholder(vedtaksmåned) }
+            if (erDeltBosted) return BigDecimal.ZERO
+            return grunnlagAlleBarn
+                .filtrerOgKonverterBasertPåEgenReferanse<DelberegningSamværsfradrag>(Grunnlagstype.DELBEREGNING_SAMVÆRSFRADRAG)
+                .firstOrNull { it.gjelderBarnReferanse == søknadsbarnReferanse && it.innhold.periode.inneholder(vedtaksmåned) }
+                ?.innhold?.beløp ?: BigDecimal.ZERO
+        }
+
         // Løpende bidrag som løper videre uendret for barn der perioden ellers gir avslag, og som derfor mangler bidrag til fordeling
         val videreførteBidragUtenFordeling = begrensetRevurderingPerBarn.mapNotNull { (søknadsbarnReferanse, begrensetRevurdering) ->
             val hjemmel = begrensetRevurdering?.tilBeregningGrunnlag(vedtaksmåned)
@@ -298,7 +313,11 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                 } else {
                     !begrensetRevurdering.erVarsletOmForholdsmessigFordeling(vedtaksmåned)
                 }
-            if (manglerBidragTilFordeling && løperVidereUendret) søknadsbarnReferanse to løpendeBidrag!! else null
+            if (manglerBidragTilFordeling && løperVidereUendret) {
+                søknadsbarnReferanse to løpendeBidrag!! + samværsfradragIVedtaksmåneden(søknadsbarnReferanse)
+            } else {
+                null
+            }
         }.toMap()
         val reduksjonTilForskudd = begrensetRevurderingPerBarn.sumOf { (søknadsbarnReferanse, begrensetRevurdering) ->
             val hjemmel = begrensetRevurdering?.tilBeregningGrunnlag(vedtaksmåned)
@@ -314,19 +333,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             } else if (!erUtenHjemmelOgVarsel && (løpendeForskudd == null || !hjemmel.harHjemmelForskudd)) {
                 BigDecimal.ZERO
             } else {
-                val erDeltBosted = grunnlagAlleBarn
-                    .filtrerOgKonverterBasertPåEgenReferanse<DelberegningBidragspliktigesAndelDeltBosted>(
-                        Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_ANDEL_DELT_BOSTED,
-                    )
-                    .any { it.gjelderBarnReferanse == søknadsbarnReferanse && it.innhold.periode.inneholder(vedtaksmåned) }
-                val samværsfradrag = if (erDeltBosted) {
-                    BigDecimal.ZERO
-                } else {
-                    grunnlagAlleBarn
-                        .filtrerOgKonverterBasertPåEgenReferanse<DelberegningSamværsfradrag>(Grunnlagstype.DELBEREGNING_SAMVÆRSFRADRAG)
-                        .firstOrNull { it.gjelderBarnReferanse == søknadsbarnReferanse && it.innhold.periode.inneholder(vedtaksmåned) }
-                        ?.innhold?.beløp ?: BigDecimal.ZERO
-                }
+                val samværsfradrag = samværsfradragIVedtaksmåneden(søknadsbarnReferanse)
                 val videreførtLøpendeBidrag = hjemmel.løpendeBidrag?.takeIf { erUtenHjemmelOgVarsel || it > løpendeForskudd }
                 if (videreførtLøpendeBidrag != null) {
                     bidragTilFordeling - (videreførtLøpendeBidrag + samværsfradrag)
