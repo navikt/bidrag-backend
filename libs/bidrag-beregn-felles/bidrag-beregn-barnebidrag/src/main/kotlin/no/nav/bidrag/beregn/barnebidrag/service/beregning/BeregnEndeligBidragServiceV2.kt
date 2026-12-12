@@ -354,10 +354,27 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             hjemmel != null && hjemmel.løpendeBidrag == null && !hjemmel.harHjemmelForskudd && !hjemmel.harHjemmelBarnetillegg &&
                 !begrensetRevurdering.erVarsletOmForholdsmessigFordeling(vedtaksmåned)
         }.map { it.first }.toSet()
+        // Løpende bidrag som løper videre uendret for barn som har bidrag til fordeling
+        val videreførteBidragMedFordeling = begrensetRevurderingPerBarn.mapNotNull { (søknadsbarnReferanse, begrensetRevurdering) ->
+            val hjemmel = begrensetRevurdering?.tilBeregningGrunnlag(vedtaksmåned)
+            val løpendeBidrag = hjemmel?.løpendeBidrag
+            val løperVidereUendret = hjemmel != null && løpendeBidrag != null && !hjemmel.harHjemmelBarnetillegg &&
+                if (hjemmel.harHjemmelForskudd) {
+                    løpendeBidrag > hjemmel.løpendeForskudd!!
+                } else {
+                    !begrensetRevurdering.erVarsletOmForholdsmessigFordeling(vedtaksmåned)
+                }
+            if (løperVidereUendret && søknadsbarnReferanse !in videreførteBidragUtenFordeling) søknadsbarnReferanse to løpendeBidrag!! else null
+        }.toMap()
         // Et bidrag på 0 etter samværsfradraget, for eksempel ved delt bosted med BPs andel av U på nøyaktig 50 %, er heller ikke et
-        // bidrag BP betaler
+        // bidrag BP betaler. For et bidrag som løper videre uendret er det det løpende bidraget som teller.
         val antallBarnMedBidrag = bidragTilFordelingListe.count {
-            it.innhold.nettoBidragEtterBarnetilleggBM > BigDecimal.ZERO && it.gjelderBarnReferanse !in barnUtenBidrag
+            val videreførtBidrag = videreførteBidragMedFordeling[it.gjelderBarnReferanse]
+            if (videreførtBidrag != null) {
+                videreførtBidrag > BigDecimal.ZERO
+            } else {
+                it.innhold.nettoBidragEtterBarnetilleggBM > BigDecimal.ZERO && it.gjelderBarnReferanse !in barnUtenBidrag
+            }
         }
 
         // Summen og evnen er de samme for alle barna
