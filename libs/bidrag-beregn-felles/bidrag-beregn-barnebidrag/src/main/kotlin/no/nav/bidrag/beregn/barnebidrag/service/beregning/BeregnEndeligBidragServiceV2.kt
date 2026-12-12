@@ -92,6 +92,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         grunnlagLøpendeBidragListe: List<BeregnGrunnlagJustert>,
         grunnlagPrivatAvtaleListe: List<BeregnGrunnlagJustert>,
         grunnlagValutakursListe: List<GrunnlagDto> = emptyList(),
+        vedtaksmåned: YearMonth? = null,
     ): List<BeregnGrunnlagJustert> {
         // Søknadsbarn: Kaller delberegning Bidragspliktiges andel delt bosted
         val grunnlagMedDeltBostedListe = grunnlagSøknadsbarnListe.map { beregnGrunnlag ->
@@ -113,7 +114,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             grunnlagPrivatAvtaleListe = grunnlagPrivatAvtaleListe,
             grunnlagValutakursListe = grunnlagValutakursListe,
         )
-        val forholdsmessigFordelingHjemmel = finnForholdsmessigFordelingHjemmel(beregningsperiode, grunnlagUtenBegrensningListe)
+        val forholdsmessigFordelingHjemmel = finnForholdsmessigFordelingHjemmel(beregningsperiode, grunnlagUtenBegrensningListe, vedtaksmåned)
         var utvidetGrunnlagSøknadsbarnListe = if (forholdsmessigFordelingHjemmel == null) {
             grunnlagUtenBegrensningListe
         } else {
@@ -240,14 +241,17 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
     private fun finnForholdsmessigFordelingHjemmel(
         beregningsperiode: ÅrMånedsperiode,
         grunnlagSøknadsbarnListe: List<BeregnGrunnlagJustert>,
+        månedVedtaketFattes: YearMonth? = null,
     ): ForholdsmessigFordelingHjemmelGrunnlag? {
         val begrensetRevurderingPerOpprinneligBarn = grunnlagSøknadsbarnListe
             .filter { it.erDelAvOpprinneligBehandling }
             .map { it.beregnGrunnlag.søknadsbarnReferanse to EndeligBidragMapperV2.mapBegrensetRevurdering(it.beregnGrunnlag) }
         if (begrensetRevurderingPerOpprinneligBarn.none { it.second != null }) return null
 
-        // Evnen vurderes i siste måned av beregningsperioden, som er måneden vedtaket fattes
+        // Evnen vurderes i måneden vedtaket fattes, som er siste måned av beregningsperioden. Slutter beregningsperioden før måneden
+        // vedtaket fattes, løper det ikke bidrag for søknadsbarna på vedtakstidspunktet, og da er det heller ingen evnesprekk.
         val vedtakstidspunkt = beregningsperiode.til ?: YearMonth.now()
+        val erOpphørtFørVedtakstidspunkt = månedVedtaketFattes != null && !månedVedtaketFattes.isBefore(vedtakstidspunkt)
         val vedtaksmåned = ÅrMånedsperiode(vedtakstidspunkt.minusMonths(1), vedtakstidspunkt)
         val grunnlagAlleBarn = grunnlagSøknadsbarnListe.flatMap { it.beregnGrunnlag.grunnlagListe }.distinctBy { it.referanse }
 
@@ -278,14 +282,31 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             } else {
                 emptyList()
             }
-        val reduksjonTilForskudd = (begrensetRevurderingPerOpprinneligBarn + begrensetRevurderingPerRevurderingsbarn).sumOf { (søknadsbarnReferanse, begrensetRevurdering) ->
+        val begrensetRevurderingPerBarn = begrensetRevurderingPerOpprinneligBarn + begrensetRevurderingPerRevurderingsbarn
+        // Løpende bidrag som løper videre uendret for barn der perioden ellers gir avslag, og som derfor mangler bidrag til fordeling
+        val videreførteBidragUtenFordeling = begrensetRevurderingPerBarn.mapNotNull { (søknadsbarnReferanse, begrensetRevurdering) ->
+            val hjemmel = begrensetRevurdering?.tilBeregningGrunnlag(vedtaksmåned)
+            val løpendeBidrag = hjemmel?.løpendeBidrag
+            val manglerBidragTilFordeling = bidragTilFordelingListe.none { it.gjelderBarnReferanse == søknadsbarnReferanse }
+            val løperVidereUendret = hjemmel != null && løpendeBidrag != null && !hjemmel.harHjemmelBarnetillegg &&
+                if (hjemmel.harHjemmelForskudd) {
+                    løpendeBidrag > hjemmel.løpendeForskudd!!
+                } else {
+                    !begrensetRevurdering.erVarsletOmForholdsmessigFordeling(vedtaksmåned)
+                }
+            if (manglerBidragTilFordeling && løperVidereUendret) søknadsbarnReferanse to løpendeBidrag!! else null
+        }.toMap()
+        val reduksjonTilForskudd = begrensetRevurderingPerBarn.sumOf { (søknadsbarnReferanse, begrensetRevurdering) ->
             val hjemmel = begrensetRevurdering?.tilBeregningGrunnlag(vedtaksmåned)
             val løpendeForskudd = hjemmel?.løpendeForskudd
             val bidragTilFordeling = bidragTilFordelingListe.firstOrNull { it.gjelderBarnReferanse == søknadsbarnReferanse }?.innhold?.bidragTilFordeling
             val erUtenHjemmelOgVarsel = hjemmel != null && !hjemmel.harHjemmelForskudd && !hjemmel.harHjemmelBarnetillegg &&
                 !begrensetRevurdering.erVarsletOmForholdsmessigFordeling(vedtaksmåned)
-            if (hjemmel == null || bidragTilFordeling == null || hjemmel.harHjemmelBarnetillegg) {
+            if (hjemmel == null || hjemmel.harHjemmelBarnetillegg) {
                 BigDecimal.ZERO
+            } else if (bidragTilFordeling == null) {
+                // Perioden gir avslag, men et løpende bidrag som løper videre uendret betales fortsatt av BP
+                -(videreførteBidragUtenFordeling[søknadsbarnReferanse] ?: BigDecimal.ZERO)
             } else if (!erUtenHjemmelOgVarsel && (løpendeForskudd == null || !hjemmel.harHjemmelForskudd)) {
                 BigDecimal.ZERO
             } else {
@@ -321,10 +342,11 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             ?.innhold
 
         return ForholdsmessigFordelingHjemmelGrunnlag(
-            erEvnesprekkPåVedtakstidspunkt = andelAvBidragsevne != null &&
+            erEvnesprekkPåVedtakstidspunkt = !erOpphørtFørVedtakstidspunkt && andelAvBidragsevne != null &&
                 andelAvBidragsevne.evneJustertForPrioriterteBidrag <
                 andelAvBidragsevne.sumBidragTilFordelingJustertForPrioriterteBidrag - reduksjonTilForskudd,
-            betalerBidragForFlereBarnPåVedtakstidspunkt = bidragTilFordelingListe.size + antallLøpendeBidrag + antallPrivatAvtale > 1,
+            betalerBidragForFlereBarnPåVedtakstidspunkt =
+            bidragTilFordelingListe.size + videreførteBidragUtenFordeling.size + antallLøpendeBidrag + antallPrivatAvtale > 1,
             begrensetRevurderingOpprinneligeBarnListe = begrensetRevurderingPerOpprinneligBarn.map { it.second },
         )
     }

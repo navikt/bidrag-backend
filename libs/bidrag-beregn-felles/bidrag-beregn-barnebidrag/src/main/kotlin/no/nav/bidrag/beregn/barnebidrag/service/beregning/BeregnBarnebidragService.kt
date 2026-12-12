@@ -267,6 +267,8 @@ class BeregnBarnebidragService : BeregnService() {
         grunnlagPrivatAvtaleListe: List<BeregnGrunnlag> = emptyList(),
         grunnlagValutakursListe: List<GrunnlagDto> = emptyList(),
         grunnlagOpprinneligBeregningListe: List<GrunnlagDto> = emptyList(),
+        // Måneden vedtaket fattes. Uten verdi brukes siste måned av beregningsperioden.
+        vedtaksmåned: YearMonth? = null,
     ): List<BeregnetBarnebidragResultatV2> {
         secureLogger.debug {
             "Beregning av barnebidrag - for periode ${beregningsperiode.fom}-${beregningsperiode.til}. " +
@@ -329,6 +331,7 @@ class BeregnBarnebidragService : BeregnService() {
             grunnlagLøpendeBidragListe = utvidetGrunnlagLøpendeBidragListe,
             grunnlagPrivatAvtaleListe = utvidetGrunnlagPrivatAvtaleListe,
             grunnlagValutakursListe = grunnlagValutakursListe,
+            vedtaksmåned = vedtaksmåned,
         )
 
         // Sjekker om det finnes perioder hvor det ikke er full evne for noen av søknadsbarna og det samtidig finnes løpende bidrag (norske bidrag)
