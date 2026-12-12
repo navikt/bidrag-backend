@@ -344,6 +344,27 @@ class VedtaksfiltreringTest {
     }
 
     @Test
+    fun `omgjøring med uendret bidrag for ett barn skal ikke påvirke resultat fra annet vedtak for et annet barn`() {
+        // gitt
+        // Vedtak 4 gjelder barn 1 og omgjør vedtak 3. Vedtak 1 til 3 gjelder barn 2.
+        val vedtakssett = oppretteVedtakssett(
+            setOf(
+                OppretteVedtakRequest(Y2K18, Y2K20, B1200, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K20, Y2K22, B1000, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K22, null, B1200, Beslutningsårsak.RESULTAT_FRA_ANNET_VEDTAK),
+                OppretteVedtakRequest(Y2K24, null, B1000, Beslutningsårsak.UENDRET_BIDRAG, omgjørVedtak = 3),
+            ),
+        ).map { if (it.vedtaksid == 4) it else it.copy(stønadsendring = it.stønadsendring.copy(kravhaver = ba2.personident)) }
+
+        // hvis
+        val vedtak = vedtaksfiltrering.finneAlleManuelleVedtak(vedtakssett)
+
+        // så
+        // Vedtak 3 for barn 2 er ikke omgjort, og flytter søket til vedtak 1, som har samme beløp
+        vedtak.map { it.vedtaksid } shouldBe listOf(4, 1)
+    }
+
+    @Test
     @Disabled("")
     fun `skal hoppe over klage`() {
         // gitt

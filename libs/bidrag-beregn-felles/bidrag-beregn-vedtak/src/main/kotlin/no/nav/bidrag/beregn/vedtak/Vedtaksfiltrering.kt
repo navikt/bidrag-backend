@@ -5,6 +5,7 @@ import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.vedtak.Vedtakskilde
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.ident.Personident
+import no.nav.bidrag.domene.sak.Stønadsid
 import no.nav.bidrag.transport.behandling.vedtak.response.VedtakForStønad
 import no.nav.bidrag.transport.behandling.vedtak.response.søknadKlageRefId
 import org.springframework.stereotype.Service
@@ -87,14 +88,15 @@ class Vedtaksfiltrering {
 
         val vedtaksdetaljerListe = mutableListOf<VedtakForStønad>()
         // Vedtak som er omgjort av et vedtak med uendret bidrag. Beregningen for en periode med uendret bidrag hentes fra vedtaket før
-        // det omgjorte vedtaket.
-        val omgjortAvVedtakMedUendretBidrag = mutableSetOf<Int>()
+        // det omgjorte vedtaket. Samlingen kan inneholde vedtak for flere stønader, så omgjøringen gjelder bare for samme stønad.
+        val omgjortAvVedtakMedUendretBidrag = mutableSetOf<Pair<Stønadsid, Int>>()
 
         while (iterator.hasNext()) {
             val vedtaksdetaljer = iterator.next()
-            val erOmgjortAvVedtakMedUendretBidrag = vedtaksdetaljer.vedtak.vedtaksid in omgjortAvVedtakMedUendretBidrag
+            val stønadsid = vedtaksdetaljer.vedtak.stønadsendring.let { Stønadsid(it.type, it.kravhaver, it.skyldner, it.sak) }
+            val erOmgjortAvVedtakMedUendretBidrag = (stønadsid to vedtaksdetaljer.vedtak.vedtaksid) in omgjortAvVedtakMedUendretBidrag
             if (vedtaksdetaljer.vedtak.harPeriodeMedUendretBidrag() || erOmgjortAvVedtakMedUendretBidrag) {
-                vedtaksdetaljer.vedtak.idTilOmgjortVedtak()?.let { omgjortAvVedtakMedUendretBidrag.add(it) }
+                vedtaksdetaljer.vedtak.idTilOmgjortVedtak()?.let { omgjortAvVedtakMedUendretBidrag.add(stønadsid to it) }
             }
 
             // Håndtere resultat fra annet vedtak
