@@ -576,8 +576,14 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
         resultat.map { it.vedtaksid } shouldBe listOf(4, 3, 2)
     }
 
-    private fun beregning(vedtaksid: Int, periodeFom: YearMonth, samværsklasse: Samværsklasse?, uendretBidrag: Boolean = false) = BidragBeregningResponsDto.BidragBeregning(
-        periode = ÅrMånedsperiode(periodeFom, null),
+    private fun beregning(
+        vedtaksid: Int,
+        periodeFom: YearMonth,
+        samværsklasse: Samværsklasse?,
+        uendretBidrag: Boolean = false,
+        periodeTil: YearMonth? = null,
+    ) = BidragBeregningResponsDto.BidragBeregning(
+        periode = ÅrMånedsperiode(periodeFom, periodeTil),
         saksnummer = saksnummer,
         personidentBarn = Personident(personIdentSøknadsbarn1),
         datoSøknad = LocalDate.now(),
@@ -649,6 +655,43 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
             // Juli har uendret bidrag i vedtak 3, og beregningen hentes fra vedtak 2
             uendretPeriode?.vedtaksid shouldBe 2
             uendretPeriode?.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
+        }
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `finnBeregningForPeriode skal bruke beregningen i et eldre vedtak etter slutten av et tidsavgrenset nyere vedtak`() {
+        val løpendeBidragOgBeregninger = LøpendeBidragOgBeregninger(
+            beregnetBeløpListe = BidragBeregningResponsDto(
+                listOf(
+                    beregning(vedtaksid = 2, periodeFom = YearMonth.of(2024, 5), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2),
+                    beregning(
+                        vedtaksid = 3,
+                        periodeFom = YearMonth.of(2024, 3),
+                        samværsklasse = Samværsklasse.SAMVÆRSKLASSE_3,
+                        periodeTil = YearMonth.of(2024, 7),
+                    ),
+                    beregning(
+                        vedtaksid = 3,
+                        periodeFom = YearMonth.of(2024, 1),
+                        samværsklasse = null,
+                        uendretBidrag = true,
+                        periodeTil = YearMonth.of(2024, 3),
+                    ),
+                ),
+            ),
+            løpendeBidragListe = emptyList(),
+            vedtakstidspunkt = mapOf(3 to LocalDateTime.parse("2024-08-01T00:00:00"), 2 to LocalDateTime.parse("2023-01-01T00:00:00")),
+        )
+
+        val iPeriodenTilNyereVedtak = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 6))
+        val etterNyereVedtak = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 7))
+
+        assertSoftly {
+            // Juni har en egen beregning i vedtak 3, som erstatter vedtak 2
+            iPeriodenTilNyereVedtak?.vedtaksid shouldBe 3
+            // Vedtak 3 slutter i juli, og da gjelder beregningen i vedtak 2 fra mai
+            etterNyereVedtak?.vedtaksid shouldBe 2
         }
     }
 

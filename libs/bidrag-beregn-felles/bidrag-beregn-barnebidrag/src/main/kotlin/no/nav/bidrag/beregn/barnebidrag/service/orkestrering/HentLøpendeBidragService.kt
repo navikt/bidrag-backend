@@ -358,15 +358,18 @@ internal fun LøpendeBidragOgBeregninger.finnBeregningForPeriode(
     beregningerForStønad
         .filter { it.uendretBidrag && it.periode!!.fom <= periodeFom && (it.periode!!.til == null || it.periode!!.til!! > periodeFom) }
         .forEach { beregning -> beregning.vedtaksid?.let { utelatVedtakOgOmgjorteVedtak(it) } }
-    // Eldre vedtak hentes bare fordi et nyere vedtak har en periode med uendret bidrag. Det nyere vedtaket erstatter likevel de eldre fra og med
-    // sin første periode, så en periode i et eldre vedtak kan ikke brukes for måneder det nyere vedtaket har en egen beregning for.
+    // Eldre vedtak hentes bare fordi et nyere vedtak har en periode med uendret bidrag. Det nyere vedtaket erstatter likevel de eldre i
+    // periodene det har en egen beregning for, så en periode i et eldre vedtak kan ikke brukes for disse månedene. Etter slutten av et
+    // tidsavgrenset nyere vedtak gjelder beregningen i det eldre vedtaket igjen.
     fun erErstattetAvNyereVedtak(beregning: BidragBeregningResponsDto.BidragBeregning): Boolean {
         val tidspunkt = vedtakstidspunkt[beregning.vedtaksid] ?: return false
         return beregningerForStønad.groupBy { it.vedtaksid }.any { (vedtaksid, perioder) ->
             vedtaksid != null && vedtaksid != beregning.vedtaksid && vedtaksid !in vedtakUtenEgenBeregning &&
                 perioder.any { it.uendretBidrag } &&
                 vedtakstidspunkt[vedtaksid]?.isAfter(tidspunkt) == true &&
-                perioder.minOf { it.periode!!.fom } <= periodeFom
+                perioder.any {
+                    !it.uendretBidrag && it.periode!!.fom <= periodeFom && (it.periode!!.til == null || it.periode!!.til!! > periodeFom)
+                }
         }
     }
     while (true) {
