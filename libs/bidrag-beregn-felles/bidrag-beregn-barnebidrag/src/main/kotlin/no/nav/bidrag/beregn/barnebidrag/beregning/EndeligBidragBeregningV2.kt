@@ -106,9 +106,13 @@ internal object EndeligBidragBeregningV2 {
             nettoBidragEtterBarnetilleggBM = nettoBidragEtterBarnetilleggBM.avrundetMedToDesimaler,
             bruttoBidragEtterBarnetilleggBM = bidragTilFordeling.avrundetMedToDesimaler,
             erBidragJustertForNettoBarnetilleggBM = erBidragJustertForNettoBarnetilleggBM,
-            // Et løpende bidrag som løper videre uendret skal dekkes av evnen, også når perioden ellers ville gitt avslag
+            // Et løpende bidrag som løper videre uendret skal dekkes av evnen, også når perioden ellers ville gitt avslag. Uten hjemmel til
+            // å endre bidraget og uten løpende bidrag betaler BP ikke noe for barnet, og barnet deltar ikke i fordelingen.
             erAvslag = videreførtLøpendeBidrag == null &&
-                (barnetErSelvforsørget || søknadsbarnetBorHosBP || bidragIkkeBeregnetDeltBosted || forpleiningDekkerUnderholdskostnaden),
+                (
+                    grunnlag.løpendeBidragUtenHjemmelBeregningGrunnlag != null ||
+                        barnetErSelvforsørget || søknadsbarnetBorHosBP || bidragIkkeBeregnetDeltBosted || forpleiningDekkerUnderholdskostnaden
+                    ),
             erBegrensetTilForskudd = erBegrensetTilForskudd,
             erLøpendeBidragVidereført = videreførtLøpendeBidrag != null,
             grunnlagsreferanseListe = listOfNotNull(

@@ -196,7 +196,7 @@ internal object EndeligBidragMapperV2 : CoreMapper() {
 
     // Et revurderingsbarn er ikke selv tatt opp etter forskotteringsloven § 3, så forskuddet til barnet gir ingen hjemmel. Når alle barna i
     // opprinnelig behandling er tatt opp som begrenset revurdering, kan bidraget til revurderingsbarnet bare endres etter barnelova § 75.
-    private fun mapBegrensetRevurderingRevurderingsbarn(mottattGrunnlag: BeregnGrunnlag) = mapBegrensetRevurderingGrunnlag(mottattGrunnlag, medForskudd = false)
+    fun mapBegrensetRevurderingRevurderingsbarn(mottattGrunnlag: BeregnGrunnlag) = mapBegrensetRevurderingGrunnlag(mottattGrunnlag, medForskudd = false)
 
     private fun mapBegrensetRevurderingGrunnlag(mottattGrunnlag: BeregnGrunnlag, medForskudd: Boolean): BegrensetRevurderingV2PeriodeGrunnlag {
         val beløpshistorikkBidragType =

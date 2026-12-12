@@ -160,6 +160,8 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                 virkningFraPeriode = beregnGrunnlag.virkningFraPeriode,
                 forholdsmessigFordelingHjemmel = forholdsmessigFordelingHjemmel,
                 skalBegrensesTilForskudd = forholdsmessigFordelingHjemmel != null && beregnGrunnlag.erDelAvOpprinneligBehandling,
+                erRevurderingsbarnUtenEgenHjemmel = !beregnGrunnlag.erDelAvOpprinneligBehandling &&
+                    forholdsmessigFordelingHjemmel?.erAlleOpprinneligeBarnBegrensetRevurdering == true,
             )
             beregnGrunnlag.utvidMedNyeGrunnlag(delberegningBidragTilFordeling)
         }
@@ -265,12 +267,17 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
 
         // Bidrag som har forskuddet som eneste hjemmel kan ikke settes høyere enn forskuddet, og teller derfor ikke med mer enn forskuddet
         // (pluss samværsfradraget, som trekkes fra til slutt) når evnen vurderes. Er det løpende bidraget høyere enn forskuddet, løper det
-        // videre uendret, og da teller det løpende bidraget.
+        // videre uendret, og da teller det løpende bidraget. Det samme gjelder et bidrag uten egen hjemmel når partene ikke er varslet om
+        // barnelova § 75: det kan ikke endres, og teller med det løpende bidraget.
         val reduksjonTilForskudd = begrensetRevurderingPerOpprinneligBarn.sumOf { (søknadsbarnReferanse, begrensetRevurdering) ->
             val hjemmel = begrensetRevurdering?.tilBeregningGrunnlag(vedtaksmåned)
             val løpendeForskudd = hjemmel?.løpendeForskudd
             val bidragTilFordeling = bidragTilFordelingListe.firstOrNull { it.gjelderBarnReferanse == søknadsbarnReferanse }?.innhold?.bidragTilFordeling
-            if (hjemmel == null || løpendeForskudd == null || bidragTilFordeling == null || !hjemmel.harHjemmelForskudd || hjemmel.harHjemmelBarnetillegg) {
+            val erUtenHjemmelOgVarsel = hjemmel != null && !hjemmel.harHjemmelForskudd && !hjemmel.harHjemmelBarnetillegg &&
+                !begrensetRevurdering.erVarsletOmForholdsmessigFordeling(vedtaksmåned)
+            if (hjemmel == null || bidragTilFordeling == null || hjemmel.harHjemmelBarnetillegg) {
+                BigDecimal.ZERO
+            } else if (!erUtenHjemmelOgVarsel && (løpendeForskudd == null || !hjemmel.harHjemmelForskudd)) {
                 BigDecimal.ZERO
             } else {
                 val erDeltBosted = grunnlagAlleBarn
@@ -286,11 +293,14 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                         .firstOrNull { it.gjelderBarnReferanse == søknadsbarnReferanse && it.innhold.periode.inneholder(vedtaksmåned) }
                         ?.innhold?.beløp ?: BigDecimal.ZERO
                 }
-                val videreførtLøpendeBidrag = hjemmel.løpendeBidrag?.takeIf { it > løpendeForskudd }
+                val videreførtLøpendeBidrag = hjemmel.løpendeBidrag?.takeIf { erUtenHjemmelOgVarsel || it > løpendeForskudd }
                 if (videreførtLøpendeBidrag != null) {
                     bidragTilFordeling - (videreførtLøpendeBidrag + samværsfradrag)
+                } else if (erUtenHjemmelOgVarsel) {
+                    // Det løper ikke noe bidrag for barnet, og BP betaler da ikke noe for barnet
+                    bidragTilFordeling
                 } else {
-                    maxOf(bidragTilFordeling - (løpendeForskudd + samværsfradrag), BigDecimal.ZERO)
+                    maxOf(bidragTilFordeling - (løpendeForskudd!! + samværsfradrag), BigDecimal.ZERO)
                 }
             }
         }
@@ -409,13 +419,18 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         virkningFraPeriode: YearMonth? = null,
         forholdsmessigFordelingHjemmel: ForholdsmessigFordelingHjemmelGrunnlag? = null,
         skalBegrensesTilForskudd: Boolean = false,
+        erRevurderingsbarnUtenEgenHjemmel: Boolean = false,
     ): List<GrunnlagDto> {
         // Mapper ut grunnlag som skal brukes for å beregne bidrag til fordeling
         val bidragTilFordelingPeriodeGrunnlag = EndeligBidragMapperV2.mapBidragTilFordelingGrunnlag(
             mottattGrunnlag = mottattGrunnlag,
         ).copy(
             begrensetRevurderingPeriodeGrunnlag =
-            if (skalBegrensesTilForskudd) EndeligBidragMapperV2.mapBegrensetRevurdering(mottattGrunnlag) else null,
+            when {
+                erRevurderingsbarnUtenEgenHjemmel -> EndeligBidragMapperV2.mapBegrensetRevurderingRevurderingsbarn(mottattGrunnlag)
+                skalBegrensesTilForskudd -> EndeligBidragMapperV2.mapBegrensetRevurdering(mottattGrunnlag)
+                else -> null
+            },
             forholdsmessigFordelingHjemmelGrunnlag = forholdsmessigFordelingHjemmel,
         )
 
@@ -1316,8 +1331,11 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         val erUtenHjemmel = begrensetRevurdering != null && !begrensetRevurdering.harHjemmelForskudd &&
             !begrensetRevurdering.harHjemmelBarnetillegg && !begrensetRevurdering.harHjemmelForholdsmessigFordeling
         val løpendeBidragUtenHjemmelBeregningGrunnlag =
-            if (erUtenHjemmel && begrensetRevurdering.løpendeBidrag != null && løpendeBidragReferanse != null) {
-                LøpendeBidragUtenHjemmelBeregningGrunnlag(referanse = løpendeBidragReferanse, løpendeBidrag = begrensetRevurdering.løpendeBidrag)
+            if (erUtenHjemmel) {
+                LøpendeBidragUtenHjemmelBeregningGrunnlag(
+                    referanse = løpendeBidragReferanse.takeIf { begrensetRevurdering.løpendeBidrag != null },
+                    løpendeBidrag = begrensetRevurdering.løpendeBidrag,
+                )
             } else {
                 null
             }
@@ -2029,6 +2047,10 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             ) + (if (harHjemmelBarnetillegg) varsletBarnetillegg.map { it.referanse } else emptyList()) +
                 (if (harHjemmelForholdsmessigFordeling) varsletForholdsmessigFordeling.map { it.referanse } else emptyList()),
         )
+    }
+
+    private fun BegrensetRevurderingV2PeriodeGrunnlag.erVarsletOmForholdsmessigFordeling(bruddPeriode: ÅrMånedsperiode) = varsletHjemmelPeriodeGrunnlagListe.any {
+        it.varsletHjemmel.hjemmel == HjemmelEgetTiltak.BARNELOVA_PARAGRAF_75_ANDRE_LEDD && !it.varsletHjemmel.gjelderFra.isAfter(bruddPeriode.fom)
     }
 
     // Forskotteringsloven § 3 eller barnelova § 70 sjette ledd gir hjemmel til å ta opp bidraget i perioden
