@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.mockk.mockkObject
 import no.nav.bidrag.beregn.barnebidrag.felles.FellesTest
@@ -196,6 +197,22 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
     }
 
     @Test
+    fun `barn uten hjemmel og uten løpende bidrag skal ikke telle som et barn BP betaler bidrag for`() {
+        // Evnen dekker ikke forskuddet til barn A. BP betaler ikke noe for barn B, så BP betaler bare bidrag for ett barn, og barnelova
+        // § 75 gir ikke hjemmel for barn A.
+        val resultat = beregn(
+            barnA to Barn(løpendeForskudd = 2000, varsletForholdsmessigFordelingFra = varsletFraStart),
+            barnB to Barn(løpendeForskudd = null, løpendeBidrag = null),
+            inntektBP = 250000,
+        )
+
+        assertSoftly {
+            resultat.beløp(barnA, 2024, 12)!! shouldBeLessThan BigDecimal(2000)
+            resultat.sluttberegningReferanser(barnA, 2024, 12) shouldNotContain varsletReferanse(barnA)
+        }
+    }
+
+    @Test
     fun `løpende bidrag som løper videre for barn som bor hos BP skal telle med når evnen vurderes`() {
         // Barn A bor hos BP og beholder løpende bidrag på 6000. Sammen med forskuddet til barn B er det over evnen på 8297, så barnelova
         // § 75 gir hjemmel for barn B.
@@ -370,6 +387,7 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
         vararg barn: Pair<String, Barn>,
         medSøknaderForAlleBarn: Boolean = false,
         vedtaksmåned: YearMonth? = null,
+        inntektBP: Int = 500000,
     ): List<BeregnetBarnebidragResultatV2> {
         val request: List<BeregnGrunnlag> =
             lesFilOgByggRequestGenerisk("src/test/resources/testfiler/barnebidrag/barnebidragV2_avslag_flere_barn_kontroll.json")
@@ -384,7 +402,7 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
                 val søknaderAndreBarn =
                     barn.filter { medSøknaderForAlleBarn && it.first != referanse }.map { søknad(it.first, it.second.begrensetRevurdering, it.second.egetTiltak) }
                 beregnGrunnlag.copy(
-                    grunnlagListe = beregnGrunnlag.grunnlagListe.map { it.medInntektBP(500000).medBostatus(referanse, oppsett.borHosBP).somRevurderingsbarn(referanse, oppsett.revurderingsbarn) } + søknaderAndreBarn + listOfNotNull(
+                    grunnlagListe = beregnGrunnlag.grunnlagListe.map { it.medInntektBP(inntektBP).medBostatus(referanse, oppsett.borHosBP).somRevurderingsbarn(referanse, oppsett.revurderingsbarn) } + søknaderAndreBarn + listOfNotNull(
                         søknad(referanse, oppsett.begrensetRevurdering, oppsett.egetTiltak),
                         beløpshistorikk(referanse, Grunnlagstype.BELØPSHISTORIKK_BIDRAG, oppsett.løpendeBidrag, oppsett.løpendeBidragEndresTil),
                         oppsett.løpendeForskudd?.let { beløpshistorikk(referanse, Grunnlagstype.BELØPSHISTORIKK_FORSKUDD, BigDecimal(it)) },

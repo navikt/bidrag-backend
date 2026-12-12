@@ -339,6 +339,14 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             }
         }
 
+        // Barn uten egen hjemmel, uten varsel om barnelova § 75 og uten løpende bidrag: BP betaler ikke bidrag for disse barna
+        val antallBarnUtenBidrag = begrensetRevurderingPerBarn.count { (søknadsbarnReferanse, begrensetRevurdering) ->
+            val hjemmel = begrensetRevurdering?.tilBeregningGrunnlag(vedtaksmåned)
+            hjemmel != null && hjemmel.løpendeBidrag == null && !hjemmel.harHjemmelForskudd && !hjemmel.harHjemmelBarnetillegg &&
+                !begrensetRevurdering.erVarsletOmForholdsmessigFordeling(vedtaksmåned) &&
+                bidragTilFordelingListe.any { it.gjelderBarnReferanse == søknadsbarnReferanse }
+        }
+
         // Summen og evnen er de samme for alle barna
         val andelAvBidragsevne = grunnlagAlleBarn
             .filtrerOgKonverterBasertPåEgenReferanse<DelberegningAndelAvBidragsevne>(Grunnlagstype.DELBEREGNING_ANDEL_AV_BIDRAGSEVNE)
@@ -350,7 +358,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                 andelAvBidragsevne.evneJustertForPrioriterteBidrag <
                 andelAvBidragsevne.sumBidragTilFordelingJustertForPrioriterteBidrag - reduksjonTilForskudd,
             betalerBidragForFlereBarnPåVedtakstidspunkt =
-            bidragTilFordelingListe.size + videreførteBidragUtenFordeling.size + antallLøpendeBidrag + antallPrivatAvtale > 1,
+            bidragTilFordelingListe.size - antallBarnUtenBidrag + videreførteBidragUtenFordeling.size + antallLøpendeBidrag + antallPrivatAvtale > 1,
             begrensetRevurderingOpprinneligeBarnListe = begrensetRevurderingPerOpprinneligBarn.map { it.second },
         )
     }
