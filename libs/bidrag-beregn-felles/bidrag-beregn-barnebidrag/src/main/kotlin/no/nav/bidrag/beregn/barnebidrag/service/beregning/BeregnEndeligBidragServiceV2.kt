@@ -264,16 +264,20 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         val bidragTilFordelingListe = grunnlagAlleBarn
             .filtrerOgKonverterBasertPåEgenReferanse<DelberegningBidragTilFordeling>(Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING)
             .filter { it.innhold.periode.inneholder(vedtaksmåned) }
+        // Bare bidrag over 0 er bidrag BP betaler. Samværsfradraget gjør ikke et bidrag på 0 til et bidrag BP betaler.
         val antallLøpendeBidrag = grunnlagAlleBarn
             .filtrerOgKonverterBasertPåEgenReferanse<DelberegningBidragTilFordelingLøpendeBidrag>(
                 Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG,
             )
-            .count { it.innhold.periode.inneholder(vedtaksmåned) }
+            .count {
+                it.innhold.periode.inneholder(vedtaksmåned) &&
+                    it.innhold.bidragTilFordeling - (it.innhold.samværsfradrag ?: BigDecimal.ZERO) > BigDecimal.ZERO
+            }
         val antallPrivatAvtale = grunnlagAlleBarn
             .filtrerOgKonverterBasertPåEgenReferanse<DelberegningBidragTilFordelingPrivatAvtale>(
                 Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING_PRIVAT_AVTALE,
             )
-            .count { it.innhold.periode.inneholder(vedtaksmåned) }
+            .count { it.innhold.periode.inneholder(vedtaksmåned) && it.innhold.indeksregulertBeløp > BigDecimal.ZERO }
 
         // Bidrag som har forskuddet som eneste hjemmel kan ikke settes høyere enn forskuddet, og teller derfor ikke med mer enn forskuddet
         // (pluss samværsfradraget, som trekkes fra til slutt) når evnen vurderes. Er det løpende bidraget høyere enn forskuddet, løper det
@@ -309,7 +313,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             val hjemmel = begrensetRevurdering?.tilBeregningGrunnlag(vedtaksmåned)
             val løpendeBidrag = hjemmel?.løpendeBidrag
             val manglerBidragTilFordeling = bidragTilFordelingListe.none { it.gjelderBarnReferanse == søknadsbarnReferanse }
-            val løperVidereUendret = hjemmel != null && løpendeBidrag != null && !hjemmel.harHjemmelBarnetillegg &&
+            val løperVidereUendret = hjemmel != null && løpendeBidrag != null && løpendeBidrag > BigDecimal.ZERO && !hjemmel.harHjemmelBarnetillegg &&
                 if (hjemmel.harHjemmelForskudd) {
                     løpendeBidrag > hjemmel.løpendeForskudd!!
                 } else {
