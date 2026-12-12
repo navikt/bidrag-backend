@@ -349,11 +349,15 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         }
 
         // Barn uten egen hjemmel, uten varsel om barnelova § 75 og uten løpende bidrag: BP betaler ikke bidrag for disse barna
-        val antallBarnUtenBidrag = begrensetRevurderingPerBarn.count { (søknadsbarnReferanse, begrensetRevurdering) ->
+        val barnUtenBidrag = begrensetRevurderingPerBarn.filter { (_, begrensetRevurdering) ->
             val hjemmel = begrensetRevurdering?.tilBeregningGrunnlag(vedtaksmåned)
             hjemmel != null && hjemmel.løpendeBidrag == null && !hjemmel.harHjemmelForskudd && !hjemmel.harHjemmelBarnetillegg &&
-                !begrensetRevurdering.erVarsletOmForholdsmessigFordeling(vedtaksmåned) &&
-                bidragTilFordelingListe.any { it.gjelderBarnReferanse == søknadsbarnReferanse }
+                !begrensetRevurdering.erVarsletOmForholdsmessigFordeling(vedtaksmåned)
+        }.map { it.first }.toSet()
+        // Et bidrag på 0 etter samværsfradraget, for eksempel ved delt bosted med BPs andel av U på nøyaktig 50 %, er heller ikke et
+        // bidrag BP betaler
+        val antallBarnMedBidrag = bidragTilFordelingListe.count {
+            it.innhold.nettoBidragEtterBarnetilleggBM > BigDecimal.ZERO && it.gjelderBarnReferanse !in barnUtenBidrag
         }
 
         // Summen og evnen er de samme for alle barna
@@ -367,7 +371,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                 andelAvBidragsevne.evneJustertForPrioriterteBidrag <
                 andelAvBidragsevne.sumBidragTilFordelingJustertForPrioriterteBidrag - reduksjonTilForskudd,
             betalerBidragForFlereBarnPåVedtakstidspunkt =
-            bidragTilFordelingListe.size - antallBarnUtenBidrag + videreførteBidragUtenFordeling.size + antallLøpendeBidrag + antallPrivatAvtale > 1,
+            antallBarnMedBidrag + videreførteBidragUtenFordeling.size + antallLøpendeBidrag + antallPrivatAvtale > 1,
             begrensetRevurderingOpprinneligeBarnListe = begrensetRevurderingPerOpprinneligBarn.map { it.second },
         )
     }
