@@ -34,25 +34,45 @@ export default function Virkningstidspunkt() {
   );
 }
 
-// Hjemlene partene er varslet om, med måneden hver hjemmel gjelder fra
+const varsletHjemmelTekst = (varslet: NotatVarsletHjemmelDto) =>
+  `${varslet.hjemmelVisningsnavn}, fra ${varslet.gjelderFra.slice(5, 7)}.${varslet.gjelderFra.slice(0, 4)}`;
+
+const varsletHjemmelNøkkel = (varsletHjemmel: NotatVarsletHjemmelDto[]) =>
+  varsletHjemmel
+    .map((varslet) => `${varslet.hjemmel}:${varslet.gjelderFra}`)
+    .sort()
+    .join("|");
+
+// Hjemlene partene er varslet om, med måneden hver hjemmel gjelder fra. Er hjemlene ulike mellom barna, vises de for hvert barn.
 function VarsletHjemmel({
   barnListe,
 }: {
   barnListe: NotatVirkningstidspunktBarnDto[];
 }) {
-  const varsletHjemmel = barnListe
-    .map((barn) => barn.varsletHjemmel ?? [])
-    .reduce<NotatVarsletHjemmelDto[]>(
-      (flest, neste) => (neste.length > flest.length ? neste : flest),
-      [],
-    );
-  if (varsletHjemmel.length == 0) return null;
+  const varsletHjemmelPerBarn = barnListe.map((barn) => ({
+    navn: barn.rolle.navn,
+    varsletHjemmel: barn.varsletHjemmel ?? [],
+  }));
+  if (varsletHjemmelPerBarn.every((barn) => barn.varsletHjemmel.length == 0))
+    return null;
+  const erLikForAlle = varsletHjemmelPerBarn.every(
+    (barn) =>
+      varsletHjemmelNøkkel(barn.varsletHjemmel) ==
+      varsletHjemmelNøkkel(varsletHjemmelPerBarn[0].varsletHjemmel),
+  );
+  const rader = erLikForAlle
+    ? varsletHjemmelPerBarn[0].varsletHjemmel.map(varsletHjemmelTekst)
+    : varsletHjemmelPerBarn.flatMap((barn) =>
+        barn.varsletHjemmel.map(
+          (varslet) => `${barn.navn}: ${varsletHjemmelTekst(varslet)}`,
+        ),
+      );
   return (
     <DataViewTable
       labelColWidth={"100px"}
-      data={varsletHjemmel.map((varslet, i) => ({
+      data={rader.map((rad, i) => ({
         label: i == 0 ? "Varslet hjemmel" : "",
-        value: `${varslet.hjemmelVisningsnavn}, fra ${varslet.gjelderFra.slice(5, 7)}.${varslet.gjelderFra.slice(0, 4)}`,
+        value: rad,
       }))}
     />
   );
