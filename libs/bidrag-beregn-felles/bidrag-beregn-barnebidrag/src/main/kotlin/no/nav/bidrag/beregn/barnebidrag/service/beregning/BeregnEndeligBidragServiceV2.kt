@@ -248,11 +248,15 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             .map { it.beregnGrunnlag.søknadsbarnReferanse to EndeligBidragMapperV2.mapBegrensetRevurdering(it.beregnGrunnlag) }
         if (begrensetRevurderingPerOpprinneligBarn.none { it.second != null }) return null
 
-        // Evnen vurderes i måneden vedtaket fattes, som er siste måned av beregningsperioden. Slutter beregningsperioden før måneden
-        // vedtaket fattes, løper det ikke bidrag for søknadsbarna på vedtakstidspunktet, og da er det heller ingen evnesprekk.
-        val vedtakstidspunkt = beregningsperiode.til ?: YearMonth.now()
-        val erOpphørtFørVedtakstidspunkt = månedVedtaketFattes != null && !månedVedtaketFattes.isBefore(vedtakstidspunkt)
-        val vedtaksmåned = ÅrMånedsperiode(vedtakstidspunkt.minusMonths(1), vedtakstidspunkt)
+        // Evnen vurderes i måneden vedtaket fattes. Er måneden ikke oppgitt, eller starter beregningsperioden senere, brukes siste måned
+        // av beregningsperioden. Slutter beregningsperioden før måneden vedtaket fattes, løper det ikke bidrag for søknadsbarna på
+        // vedtakstidspunktet, og da er det heller ingen evnesprekk.
+        val beregningsperiodeTil = beregningsperiode.til ?: YearMonth.now()
+        val erOpphørtFørVedtakstidspunkt = månedVedtaketFattes != null && !månedVedtaketFattes.isBefore(beregningsperiodeTil)
+        val månedForEvnevurdering = månedVedtaketFattes
+            ?.takeIf { !it.isBefore(beregningsperiode.fom) && it.isBefore(beregningsperiodeTil) }
+            ?: beregningsperiodeTil.minusMonths(1)
+        val vedtaksmåned = ÅrMånedsperiode(månedForEvnevurdering, månedForEvnevurdering.plusMonths(1))
         val grunnlagAlleBarn = grunnlagSøknadsbarnListe.flatMap { it.beregnGrunnlag.grunnlagListe }.distinctBy { it.referanse }
 
         val bidragTilFordelingListe = grunnlagAlleBarn

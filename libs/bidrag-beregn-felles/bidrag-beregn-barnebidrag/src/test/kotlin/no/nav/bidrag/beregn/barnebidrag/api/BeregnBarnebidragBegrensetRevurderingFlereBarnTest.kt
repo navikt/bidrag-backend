@@ -181,6 +181,21 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
     }
 
     @Test
+    fun `evnen skal vurderes i måneden vedtaket fattes når beregningsperioden slutter senere`() {
+        // Det løpende bidraget til barn A øker fra 1000 til 6000 i oktober. I september dekker evnen bidraget til barn A og forskuddet til
+        // barn B, i siste måned av beregningsperioden gjør den ikke det.
+        val barn = arrayOf(
+            barnA to Barn(løpendeForskudd = null, løpendeBidragEndresTil = YearMonth.of(2024, 10) to BigDecimal(6000)),
+            barnB to Barn(løpendeForskudd = 2000, varsletForholdsmessigFordelingFra = varsletFraStart),
+        )
+
+        assertSoftly {
+            beregn(*barn).sluttberegningReferanser(barnB, 2024, 12) shouldContain varsletReferanse(barnB)
+            beregn(*barn, vedtaksmåned = YearMonth.of(2024, 9)).sluttberegningReferanser(barnB, 2024, 12) shouldNotContain varsletReferanse(barnB)
+        }
+    }
+
+    @Test
     fun `løpende bidrag som løper videre for barn som bor hos BP skal telle med når evnen vurderes`() {
         // Barn A bor hos BP og beholder løpende bidrag på 6000. Sammen med forskuddet til barn B er det over evnen på 8297, så barnelova
         // § 75 gir hjemmel for barn B.
