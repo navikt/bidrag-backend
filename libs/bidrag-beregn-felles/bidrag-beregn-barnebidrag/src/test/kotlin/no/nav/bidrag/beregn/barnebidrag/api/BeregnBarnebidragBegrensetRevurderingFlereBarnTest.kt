@@ -129,6 +129,22 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
     }
 
     @Test
+    fun `løpende bidrag for barn uten forskudd skal dekkes av evnen før resten fordeles når bidraget løper videre uendret`() {
+        // Barn A har ikke forskudd og beholder løpende bidrag på 4000. Evnen på 8297 dekker da bidraget og samværsfradraget til barn A
+        // først, og barn B får det som er igjen av evnen etter eget samværsfradrag, som når barn A har forskudd under løpende bidrag.
+        val resultat = beregn(
+            barnA to Barn(løpendeForskudd = null, løpendeBidrag = BigDecimal(4000)),
+            barnB to Barn(løpendeForskudd = 7000),
+        )
+
+        assertSoftly {
+            resultat.sluttberegning(barnA, 2024, 12).uendretBidrag shouldBe true
+            resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(4000)
+            resultat.beløp(barnB, 2024, 12) shouldBe BigDecimal(3410)
+        }
+    }
+
+    @Test
     fun `varsel om forholdsmessig fordeling skal gjelde fra måneden det er varslet fra`() {
         val resultat = beregn(
             barnA to Barn(løpendeForskudd = 2000, varsletForholdsmessigFordelingFra = YearMonth.of(2024, 10)),

@@ -76,9 +76,10 @@ internal object EndeligBidragBeregningV2 {
         // Begrenset revurdering: når forskotteringsloven § 3 er eneste hjemmel kan bidraget ikke settes høyere enn forskuddet. Da er det
         // forskuddet (pluss samværsfradraget, som trekkes fra til slutt) som skal dekkes av evnen til BP.
         val forskuddMedSamværsfradrag = grunnlag.forskuddBeregningGrunnlag?.let { it.løpendeForskudd + samværsfradrag }
-        // Et løpende bidrag som er høyere enn forskuddet løper videre uendret. Da er det det løpende bidraget BP betaler, og det er det
-        // beløpet evnen skal dekke før resten av evnen fordeles mellom de andre barna.
-        val videreførtLøpendeBidrag = grunnlag.forskuddBeregningGrunnlag?.let { forskudd -> forskudd.løpendeBidrag?.takeIf { it > forskudd.løpendeForskudd } }
+        // Et løpende bidrag løper videre uendret når det er høyere enn forskuddet, eller når perioden ikke har hjemmel til å endre bidraget.
+        // Da er det det løpende bidraget BP betaler, og det er det beløpet evnen skal dekke før resten av evnen fordeles mellom de andre barna.
+        val videreførtLøpendeBidrag = grunnlag.løpendeBidragUtenHjemmelBeregningGrunnlag?.løpendeBidrag
+            ?: grunnlag.forskuddBeregningGrunnlag?.let { forskudd -> forskudd.løpendeBidrag?.takeIf { it > forskudd.løpendeForskudd } }
         val erBegrensetTilForskudd =
             videreførtLøpendeBidrag == null && forskuddMedSamværsfradrag != null && bidragTilFordelingFørForskudd > forskuddMedSamværsfradrag
         val bidragTilFordeling = when {
@@ -117,6 +118,7 @@ internal object EndeligBidragBeregningV2 {
                 grunnlag.samværsfradragBeregningGrunnlag.referanse,
                 grunnlag.bidragspliktigesAndelDeltBostedBeregningGrunnlag?.referanse,
                 grunnlag.forskuddBeregningGrunnlag?.referanse.takeIf { erBegrensetTilForskudd || videreførtLøpendeBidrag != null },
+                grunnlag.løpendeBidragUtenHjemmelBeregningGrunnlag?.referanse,
             ),
         )
     }

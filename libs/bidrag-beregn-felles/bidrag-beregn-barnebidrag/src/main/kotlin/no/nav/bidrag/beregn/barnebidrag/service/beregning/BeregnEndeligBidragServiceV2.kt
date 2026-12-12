@@ -41,6 +41,7 @@ import no.nav.bidrag.beregn.barnebidrag.bo.ForholdsmessigFordelingHjemmelGrunnla
 import no.nav.bidrag.beregn.barnebidrag.bo.ForskuddBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.IndeksreguleringPrivatAvtaleDelberegningBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.LøpendeBidragTilFordelingBeregningGrunnlag
+import no.nav.bidrag.beregn.barnebidrag.bo.LøpendeBidragUtenHjemmelBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.SamværsfradragDelberegningBeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.SluttberegningBarnebidragV2BeregningGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.bo.SluttberegningBarnebidragV2PeriodeGrunnlag
@@ -1311,6 +1312,15 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             } else {
                 null
             }
+        val løpendeBidragReferanse = begrensetRevurderingPeriodeGrunnlag?.beløpshistorikkBidragPeriodeGrunnlag?.referanse
+        val erUtenHjemmel = begrensetRevurdering != null && !begrensetRevurdering.harHjemmelForskudd &&
+            !begrensetRevurdering.harHjemmelBarnetillegg && !begrensetRevurdering.harHjemmelForholdsmessigFordeling
+        val løpendeBidragUtenHjemmelBeregningGrunnlag =
+            if (erUtenHjemmel && begrensetRevurdering.løpendeBidrag != null && løpendeBidragReferanse != null) {
+                LøpendeBidragUtenHjemmelBeregningGrunnlag(referanse = løpendeBidragReferanse, løpendeBidrag = begrensetRevurdering.løpendeBidrag)
+            } else {
+                null
+            }
 
         return BidragTilFordelingBeregningGrunnlag(
             underholdskostnadBeregningGrunnlag = underholdskostnadBeregningGrunnlag,
@@ -1320,6 +1330,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             bidragspliktigesAndelDeltBostedBeregningGrunnlag = bidragspliktigesAndelDeltBostedBeregningGrunnlag,
             søknadsbarnetBorHosBpGrunnlag = søknadsbarnetBorHosBpGrunnlag,
             forskuddBeregningGrunnlag = forskuddBeregningGrunnlag,
+            løpendeBidragUtenHjemmelBeregningGrunnlag = løpendeBidragUtenHjemmelBeregningGrunnlag,
         )
     }
 

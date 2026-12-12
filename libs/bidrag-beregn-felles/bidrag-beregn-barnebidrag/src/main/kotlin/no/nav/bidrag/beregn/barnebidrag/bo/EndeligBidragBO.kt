@@ -212,7 +212,11 @@ data class BidragTilFordelingBeregningGrunnlag(
     val søknadsbarnetBorHosBpGrunnlag: SøknadsbarnetBorHosBpGrunnlag,
     /** Satt når forskotteringsloven § 3 er eneste hjemmel til å endre bidraget i perioden */
     val forskuddBeregningGrunnlag: ForskuddBeregningGrunnlag? = null,
+    /** Satt når en begrenset revurdering ikke har hjemmel til å endre bidraget i perioden, og det løper et bidrag for barnet fra før */
+    val løpendeBidragUtenHjemmelBeregningGrunnlag: LøpendeBidragUtenHjemmelBeregningGrunnlag? = null,
 )
+
+data class LøpendeBidragUtenHjemmelBeregningGrunnlag(val referanse: String, val løpendeBidrag: BigDecimal)
 
 /** @param løpendeBidrag bidraget som løper for barnet fra før. Er det høyere enn forskuddet, løper det videre uendret. */
 data class ForskuddBeregningGrunnlag(val referanse: String, val løpendeForskudd: BigDecimal, val løpendeBidrag: BigDecimal? = null)
