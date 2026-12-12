@@ -440,7 +440,10 @@ fun Map<Stønadsid, List<VedtakForStønad>>.filtrerVedtakMotBeregningsperiode(be
                     relevanteVedtakListe.add(vedtak)
                     return@forEach
                 }
-                if (vedtak.stønadsendring.periodeListe.firstOrNull()?.periode?.fom?.isBefore(beregningsperiode.fom.plusMonths(1)) == true) {
+                // Et vedtak der alle periodene slutter før eller ved starten av beregningsperioden dekker ikke starten
+                val perioder = vedtak.stønadsendring.periodeListe.map { it.periode }
+                val erUtløptVedStarten = perioder.isNotEmpty() && perioder.all { it.til != null && it.til!! <= beregningsperiode.fom }
+                if (!erUtløptVedStarten && perioder.firstOrNull()?.fom?.isBefore(beregningsperiode.fom.plusMonths(1)) == true) {
                     // vedtaket dekker starten av beregningsperioden og vi kan avslutte søket
                     relevanteVedtakListe.add(vedtak)
                     return@run

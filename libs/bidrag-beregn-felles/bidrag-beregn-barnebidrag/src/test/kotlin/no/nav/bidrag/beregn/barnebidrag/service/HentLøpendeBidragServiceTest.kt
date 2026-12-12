@@ -512,6 +512,7 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
         periodeFom: YearMonth,
         resultatkode: String = "KBB",
         omgjørVedtakId: Int? = null,
+        periodeTil: YearMonth? = null,
     ): VedtakForStønad {
         val vedtak = opprettVedtakForStønadBidragsberegning(
             skyldner = personIdentBidragspliktig,
@@ -525,7 +526,7 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
             stønadsendring = vedtak.stønadsendring.copy(
                 omgjørVedtakId = omgjørVedtakId,
                 periodeListe = vedtak.stønadsendring.periodeListe.map {
-                    it.copy(periode = ÅrMånedsperiode(periodeFom, null), resultatkode = resultatkode)
+                    it.copy(periode = ÅrMånedsperiode(periodeFom, periodeTil), resultatkode = resultatkode)
                 },
             ),
         )
@@ -810,6 +811,23 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
             delperioder.map { løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), it.fom)?.vedtaksid } shouldBe
                 listOf(2, 3, 2)
         }
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `filtrerVedtakMotBeregningsperiode skal fortsette forbi et vedtak som er utløpt ved starten av beregningsperioden`() {
+        val vedtak = listOf(
+            vedtakForStønad(vedtaksid = 4, periodeFom = YearMonth.of(2024, 1), resultatkode = "UEB"),
+            vedtakForStønad(vedtaksid = 3, periodeFom = YearMonth.of(2024, 3), periodeTil = YearMonth.of(2024, 7)),
+            vedtakForStønad(vedtaksid = 2, periodeFom = YearMonth.of(2023, 1)),
+            vedtakForStønad(vedtaksid = 1, periodeFom = YearMonth.of(2022, 1)),
+        )
+
+        val resultat = mapOf(stønadsidSøknadsbarn1() to vedtak)
+            .filtrerVedtakMotBeregningsperiode(ÅrMånedsperiode(YearMonth.of(2024, 7), null))
+
+        // Vedtak 3 slutter i juli og dekker ikke starten av beregningsperioden. Vedtak 2 gjør det, og søket stopper der.
+        resultat.map { it.vedtaksid } shouldBe listOf(4, 3, 2)
     }
 
     @Test
