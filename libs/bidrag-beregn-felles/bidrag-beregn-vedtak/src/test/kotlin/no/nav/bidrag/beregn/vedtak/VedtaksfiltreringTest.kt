@@ -365,6 +365,30 @@ class VedtaksfiltreringTest {
     }
 
     @Test
+    fun `skal bevare omgjøringskjeden når et omgjort vedtak med resultat fra annet vedtak utelates`() {
+        // gitt
+        // Vedtak 4 omgjør vedtak 3, som har resultat fra annet vedtak og selv omgjør vedtak 2
+        val vedtakssett = oppretteVedtakssett(
+            setOf(
+                OppretteVedtakRequest(Y2K18, Y2K20, B1200, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K20, Y2K22, B1000, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K22, null, B1200, Beslutningsårsak.RESULTAT_FRA_ANNET_VEDTAK, omgjørVedtak = 2),
+                OppretteVedtakRequest(Y2K24, null, B1000, Beslutningsårsak.UENDRET_BIDRAG, omgjørVedtak = 3),
+            ),
+        )
+
+        // hvis
+        val vedtak = vedtaksfiltrering.finneAlleManuelleVedtak(vedtakssett)
+
+        // så
+        assertSoftly {
+            vedtak.map { it.vedtaksid } shouldBe listOf(4, 2, 1)
+            // Vedtak 3 er utelatt, og vedtak 4 peker derfor videre til vedtak 2
+            vedtak.first().stønadsendring.omgjørVedtakId shouldBe 2
+        }
+    }
+
+    @Test
     @Disabled("")
     fun `skal hoppe over klage`() {
         // gitt

@@ -90,6 +90,8 @@ class Vedtaksfiltrering {
         // Vedtak som er omgjort av et vedtak med uendret bidrag. Beregningen for en periode med uendret bidrag hentes fra vedtaket før
         // det omgjorte vedtaket. Samlingen kan inneholde vedtak for flere stønader, så omgjøringen gjelder bare for samme stønad.
         val omgjortAvVedtakMedUendretBidrag = mutableSetOf<Pair<Stønadsid, Int>>()
+        // Omgjorte vedtak som utelates, og vedtaket de selv omgjør
+        val utelatteOmgjorteVedtak = mutableMapOf<Pair<Stønadsid, Int>, Int?>()
 
         while (iterator.hasNext()) {
             val vedtaksdetaljer = iterator.next()
@@ -102,7 +104,10 @@ class Vedtaksfiltrering {
             // Håndtere resultat fra annet vedtak
             if (vedtaksdetaljer.vedtak.erResultatFraAnnetVedtak()) {
                 // Et omgjort vedtak skal ikke flytte søket forbi vedtaket før det
-                if (erOmgjortAvVedtakMedUendretBidrag) continue
+                if (erOmgjortAvVedtakMedUendretBidrag) {
+                    utelatteOmgjorteVedtak[stønadsid to vedtaksdetaljer.vedtak.vedtaksid] = vedtaksdetaljer.vedtak.idTilOmgjortVedtak()
+                    continue
+                }
                 iterator.hoppeTilBeløp(vedtaksdetaljer.periode.beløp)
                 if (!iterator.hasNext()) return emptyList()
                 continue
@@ -120,7 +125,18 @@ class Vedtaksfiltrering {
             secureLogger.warn { "Fant ingen tidligere vedtak for barn med personident ${vedtak.firstOrNull()?.stønadsendring?.kravhaver?.verdi}" }
         }
 
-        return vedtaksdetaljerListe
+        // Et utelatt vedtak finnes ikke i listen. Vedtak som omgjør det, peker derfor videre til vedtaket det utelatte vedtaket omgjør,
+        // slik at omgjøringskjeden er hel.
+        return vedtaksdetaljerListe.map { vedtak ->
+            val stønadsid = vedtak.stønadsendring.let { Stønadsid(it.type, it.kravhaver, it.skyldner, it.sak) }
+            var omgjortVedtaksid = vedtak.idTilOmgjortVedtak()
+            var antallUtelatte = 0
+            while (omgjortVedtaksid != null && (stønadsid to omgjortVedtaksid) in utelatteOmgjorteVedtak && antallUtelatte < utelatteOmgjorteVedtak.size) {
+                omgjortVedtaksid = utelatteOmgjorteVedtak[stønadsid to omgjortVedtaksid]
+                antallUtelatte++
+            }
+            if (antallUtelatte > 0) vedtak.copy(stønadsendring = vedtak.stønadsendring.copy(omgjørVedtakId = omgjortVedtaksid)) else vedtak
+        }
     }
 
     private fun VedtakForStønad.erOpprettetAvBatchEllerAldersjusteringIndeksregulering(): Boolean = kilde == Vedtakskilde.AUTOMATISK || type == Vedtakstype.INDEKSREGULERING || type == Vedtakstype.ALDERSJUSTERING
