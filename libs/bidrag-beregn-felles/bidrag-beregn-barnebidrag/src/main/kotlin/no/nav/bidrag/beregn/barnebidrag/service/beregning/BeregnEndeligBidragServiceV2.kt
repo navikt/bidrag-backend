@@ -251,11 +251,13 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         // Evnen vurderes i måneden vedtaket fattes. Er måneden ikke oppgitt, eller starter beregningsperioden senere, brukes siste måned
         // av beregningsperioden. Slutter beregningsperioden før måneden vedtaket fattes, løper det ikke bidrag for søknadsbarna på
         // vedtakstidspunktet, og da er det heller ingen evnesprekk.
-        val beregningsperiodeTil = beregningsperiode.til ?: YearMonth.now()
-        val erOpphørtFørVedtakstidspunkt = månedVedtaketFattes != null && !månedVedtaketFattes.isBefore(beregningsperiodeTil)
+        // En åpen beregningsperiode har ingen slutt, og kan derfor ikke være opphørt.
+        val beregningsperiodeTil = beregningsperiode.til
+        val erOpphørtFørVedtakstidspunkt =
+            månedVedtaketFattes != null && beregningsperiodeTil != null && !månedVedtaketFattes.isBefore(beregningsperiodeTil)
         val månedForEvnevurdering = månedVedtaketFattes
-            ?.takeIf { !it.isBefore(beregningsperiode.fom) && it.isBefore(beregningsperiodeTil) }
-            ?: beregningsperiodeTil.minusMonths(1)
+            ?.takeIf { !it.isBefore(beregningsperiode.fom) && (beregningsperiodeTil == null || it.isBefore(beregningsperiodeTil)) }
+            ?: (beregningsperiodeTil ?: YearMonth.now()).minusMonths(1)
         val vedtaksmåned = ÅrMånedsperiode(månedForEvnevurdering, månedForEvnevurdering.plusMonths(1))
         val grunnlagAlleBarn = grunnlagSøknadsbarnListe.flatMap { it.beregnGrunnlag.grunnlagListe }.distinctBy { it.referanse }
 

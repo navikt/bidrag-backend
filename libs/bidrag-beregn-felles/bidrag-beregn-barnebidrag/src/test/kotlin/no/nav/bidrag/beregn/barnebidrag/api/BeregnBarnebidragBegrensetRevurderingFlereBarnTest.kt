@@ -240,6 +240,18 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
     }
 
     @Test
+    fun `forholdsmessig fordeling skal gi hjemmel når beregningsperioden er åpen og vedtaket fattes i inneværende måned`() {
+        val resultat = beregn(
+            barnA to Barn(løpendeForskudd = 2000, varsletForholdsmessigFordelingFra = varsletFraStart),
+            barnB to Barn(løpendeForskudd = 7000, varsletForholdsmessigFordelingFra = varsletFraStart),
+            vedtaksmåned = YearMonth.now(),
+            periode = ÅrMånedsperiode(beregningsperiode.fom, null),
+        )
+
+        resultat.sluttberegningReferanser(barnA, 2024, 12) shouldContain varsletReferanse(barnA)
+    }
+
+    @Test
     fun `revurderingsbarn uten varsel skal telle med løpende bidrag når evnen vurderes`() {
         // Barn B er revurderingsbarn, kan ikke endres og løper videre med 1000. Sammen med forskuddet til barn A er det under evnen på 8297,
         // så barnelova § 75 gir ikke hjemmel til å sette bidraget til barn A høyere enn forskuddet.
@@ -400,13 +412,14 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
         medSøknaderForAlleBarn: Boolean = false,
         vedtaksmåned: YearMonth? = null,
         inntektBP: Int = 500000,
+        periode: ÅrMånedsperiode = beregningsperiode,
     ): List<BeregnetBarnebidragResultatV2> {
         val request: List<BeregnGrunnlag> =
             lesFilOgByggRequestGenerisk("src/test/resources/testfiler/barnebidrag/barnebidragV2_avslag_flere_barn_kontroll.json")
         val barnPerReferanse = barn.toMap()
 
         return api.beregnBarnebidragV2(
-            beregningsperiode = beregningsperiode,
+            beregningsperiode = periode,
             vedtaksmåned = vedtaksmåned,
             grunnlagSøknadsbarnListe = request.map { beregnGrunnlag ->
                 val referanse = beregnGrunnlag.søknadsbarnReferanse
