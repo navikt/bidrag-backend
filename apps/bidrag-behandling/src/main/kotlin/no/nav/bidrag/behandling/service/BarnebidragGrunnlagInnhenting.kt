@@ -86,6 +86,7 @@ class BarnebidragGrunnlagInnhenting(
                     stønadstype = Stønadstype.FORSKUDD,
                     skyldner = personIdentNav,
                     gjelderBarnIdent = gjelderBarnIdent,
+                    saksnummer = Saksnummer(saksnummer),
                     fraOpprinneligVedtakstidspunkt = fraOpprinneligVedtakstidspunkt,
                 )
             } else {

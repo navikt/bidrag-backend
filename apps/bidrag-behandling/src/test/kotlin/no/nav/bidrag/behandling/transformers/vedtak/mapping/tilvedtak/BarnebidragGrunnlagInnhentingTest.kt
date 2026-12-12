@@ -7,7 +7,9 @@ import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.mockk.every
 import io.mockk.mockkClass
+import io.mockk.slot
 import no.nav.bidrag.behandling.consumer.BidragBeløpshistorikkConsumer
 import no.nav.bidrag.behandling.database.datamodell.Behandling
 import no.nav.bidrag.behandling.database.datamodell.Grunnlag
@@ -26,6 +28,7 @@ import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.transport.behandling.belopshistorikk.request.HentStønadHistoriskRequest
 import no.nav.bidrag.transport.behandling.felles.grunnlag.BeløpshistorikkGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
 import no.nav.bidrag.transport.felles.commonObjectmapper
@@ -49,6 +52,23 @@ class BarnebidragGrunnlagInnhentingTest {
         behandling.søknadstype = Behandlingstype.SØKNAD
         val grunnlagsliste = barnebidragGrunnlagInnhenting.byggGrunnlagBeløpshistorikk(behandling, behandling.søknadsbarn.first())
         grunnlagsliste shouldHaveSize 1
+    }
+
+    @Test
+    fun `skal hente forskudd med saksnummeret til barnet`() {
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(true, typeBehandling = TypeBehandling.BIDRAG)
+        val request = slot<HentStønadHistoriskRequest>()
+        every { bidragStønadConsumer.hentHistoriskeStønader(capture(request)) } returns null
+
+        barnebidragGrunnlagInnhenting.hentBeløpshistorikk(
+            behandling = behandling,
+            gjelderBarnIdent = behandling.søknadsbarn.first().ident!!,
+            saksnummer = "22222222",
+            stønadstype = Stønadstype.FORSKUDD,
+            fraOpprinneligVedtakstidspunkt = false,
+        )
+
+        request.captured.sak.verdi shouldBe "22222222"
     }
 
     @Test
