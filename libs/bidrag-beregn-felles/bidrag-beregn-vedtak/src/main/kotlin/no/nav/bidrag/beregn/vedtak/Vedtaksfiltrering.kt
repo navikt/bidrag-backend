@@ -86,12 +86,21 @@ class Vedtaksfiltrering {
             )
 
         val vedtaksdetaljerListe = mutableListOf<VedtakForStønad>()
+        // Vedtak som er omgjort av et vedtak med uendret bidrag. Beregningen for en periode med uendret bidrag hentes fra vedtaket før
+        // det omgjorte vedtaket.
+        val omgjortAvVedtakMedUendretBidrag = mutableSetOf<Int>()
 
         while (iterator.hasNext()) {
             val vedtaksdetaljer = iterator.next()
+            val erOmgjortAvVedtakMedUendretBidrag = vedtaksdetaljer.vedtak.vedtaksid in omgjortAvVedtakMedUendretBidrag
+            if (vedtaksdetaljer.vedtak.harPeriodeMedUendretBidrag() || erOmgjortAvVedtakMedUendretBidrag) {
+                vedtaksdetaljer.vedtak.idTilOmgjortVedtak()?.let { omgjortAvVedtakMedUendretBidrag.add(it) }
+            }
 
             // Håndtere resultat fra annet vedtak
             if (vedtaksdetaljer.vedtak.erResultatFraAnnetVedtak()) {
+                // Et omgjort vedtak skal ikke flytte søket forbi vedtaket før det
+                if (erOmgjortAvVedtakMedUendretBidrag) continue
                 iterator.hoppeTilBeløp(vedtaksdetaljer.periode.beløp)
                 if (!iterator.hasNext()) return emptyList()
                 continue

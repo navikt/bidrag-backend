@@ -324,6 +324,26 @@ class VedtaksfiltreringTest {
     }
 
     @Test
+    fun `skal ikke bruke resultat fra annet vedtak i et omgjort vedtak når omgjøringen har uendret bidrag ved henting av alle manuelle vedtak`() {
+        // gitt
+        val vedtakssett = oppretteVedtakssett(
+            setOf(
+                OppretteVedtakRequest(Y2K18, Y2K20, B1200, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K20, Y2K22, B1000, Beslutningsårsak.KOSTNADSBEREGNET_BIDRAG),
+                OppretteVedtakRequest(Y2K22, null, B1200, Beslutningsårsak.RESULTAT_FRA_ANNET_VEDTAK),
+                OppretteVedtakRequest(Y2K24, null, B1000, Beslutningsårsak.UENDRET_BIDRAG, omgjørVedtak = 3),
+            ),
+        )
+
+        // hvis
+        val vedtak = vedtaksfiltrering.finneAlleManuelleVedtak(vedtakssett)
+
+        // så
+        // Vedtak 3 er omgjort og skal ikke flytte søket forbi vedtak 2
+        vedtak.map { it.vedtaksid } shouldBe listOf(4, 2, 1)
+    }
+
+    @Test
     @Disabled("")
     fun `skal hoppe over klage`() {
         // gitt
