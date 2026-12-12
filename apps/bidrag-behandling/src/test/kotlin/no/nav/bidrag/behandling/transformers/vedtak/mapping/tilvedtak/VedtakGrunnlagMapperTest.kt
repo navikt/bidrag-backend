@@ -187,6 +187,14 @@ class VedtakGrunnlagMapperTest {
         return behandling
     }
 
+    private fun Behandling.leggTilLøpendeBidragForAlleSøknadsbarn() = søknadsbarn.forEach { søknadsbarn ->
+        leggTilGrunnlagBeløpshistorikk(
+            Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG,
+            søknadsbarn,
+            listOf(opprettStønadPeriodeDto(ÅrMånedsperiode(virkningstidspunkt!!.minusYears(1), null), beløp = BigDecimal("2000"))),
+        )
+    }
+
     @Test
     fun `skal ilegge gebyr i begrenset revurdering når et søknadsbarn ikke har løpende bidrag`() {
         val behandling = opprettBegrensetRevurderingMedInntektOverGebyrgrensen()
@@ -203,18 +211,7 @@ class VedtakGrunnlagMapperTest {
     @Test
     fun `skal ikke ilegge gebyr i begrenset revurdering når alle søknadsbarn har løpende bidrag`() {
         val behandling = opprettBegrensetRevurderingMedInntektOverGebyrgrensen()
-        behandling.søknadsbarn.forEach { søknadsbarn ->
-            behandling.leggTilGrunnlagBeløpshistorikk(
-                Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG,
-                søknadsbarn,
-                listOf(
-                    opprettStønadPeriodeDto(
-                        ÅrMånedsperiode(behandling.virkningstidspunkt!!.minusYears(1), null),
-                        beløp = BigDecimal("2000"),
-                    ),
-                ),
-            )
-        }
+        behandling.leggTilLøpendeBidragForAlleSøknadsbarn()
 
         val resultat = vedtakGrunnlagMapper.beregnGebyr(behandling, behandling.bidragsmottaker!!)
 
@@ -257,18 +254,7 @@ class VedtakGrunnlagMapperTest {
     fun `skal ilegge gebyr i ordinær søknad når alle søknadsbarn har løpende bidrag`() {
         val behandling = opprettBegrensetRevurderingMedInntektOverGebyrgrensen()
         behandling.søknadstype = Behandlingstype.SØKNAD
-        behandling.søknadsbarn.forEach { søknadsbarn ->
-            behandling.leggTilGrunnlagBeløpshistorikk(
-                Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG,
-                søknadsbarn,
-                listOf(
-                    opprettStønadPeriodeDto(
-                        ÅrMånedsperiode(behandling.virkningstidspunkt!!.minusYears(1), null),
-                        beløp = BigDecimal("2000"),
-                    ),
-                ),
-            )
-        }
+        behandling.leggTilLøpendeBidragForAlleSøknadsbarn()
 
         val resultat = vedtakGrunnlagMapper.beregnGebyr(behandling, behandling.bidragsmottaker!!)
 
