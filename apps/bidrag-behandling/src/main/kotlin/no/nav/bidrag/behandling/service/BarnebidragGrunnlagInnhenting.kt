@@ -60,7 +60,11 @@ class BarnebidragGrunnlagInnhenting(
         }
 
         if (søknadsbarn.stønadstypeBarnEllerBehandling == Stønadstype.BIDRAG18AAR) {
-            val grunnlag = behandling.byggGrunnlagBeløpshistorikkBidrag18År(søknadsbarn)
+            val grunnlag =
+                behandling.byggGrunnlagBeløpshistorikkBidrag18År(
+                    søknadsbarn,
+                    grunnlagFraVedtakSomSkalOmgjøres = true.takeIf { erOmgjøringEtterForskotteringsloven },
+                )
             grunnlagsliste.add(grunnlag)
         }
 

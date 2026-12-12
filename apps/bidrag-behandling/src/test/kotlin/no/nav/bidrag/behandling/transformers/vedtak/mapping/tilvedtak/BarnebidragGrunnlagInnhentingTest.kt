@@ -292,6 +292,23 @@ class BarnebidragGrunnlagInnhentingTest {
     }
 
     @Test
+    fun `skal bruke 18-årsbidraget fra før vedtaket som omgjøres i klage på begrenset revurdering`() {
+        val behandling = opprettBehandlingMedBeløpshistorikkFørOgEtterVedtaketSomOmgjøres(Behandlingstype.KLAGE_BEGRENSET_SATS)
+        behandling.stonadstype = Stønadstype.BIDRAG18AAR
+        behandling.leggTilBeløpshistorikk(Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG_18_ÅR, BigDecimal(1000), fraVedtakSomSkalOmgjøres = true)
+        behandling.leggTilBeløpshistorikk(Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG_18_ÅR, BigDecimal(2000), fraVedtakSomSkalOmgjøres = false)
+
+        val grunnlagsliste = barnebidragGrunnlagInnhenting.byggGrunnlagBeløpshistorikk(behandling, behandling.søknadsbarn.first())
+
+        grunnlagsliste
+            .first { it.type == Grunnlagstype.BELØPSHISTORIKK_BIDRAG_18_ÅR }
+            .innholdTilObjekt<BeløpshistorikkGrunnlag>()
+            .beløpshistorikk
+            .first()
+            .beløp shouldBe BigDecimal(1000)
+    }
+
+    @Test
     fun `skal hente grunnlag hvis søknadstype er Begrenset revurdering hvis ingen bidrag eller forskudd `() {
         val behandling = opprettGyldigBehandlingForBeregningOgVedtak(true, typeBehandling = TypeBehandling.BIDRAG)
 

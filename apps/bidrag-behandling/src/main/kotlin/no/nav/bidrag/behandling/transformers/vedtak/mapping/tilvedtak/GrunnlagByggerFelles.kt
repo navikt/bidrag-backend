@@ -1025,10 +1025,14 @@ fun Behandling.byggGrunnlagBeløpshistorikkBidrag(søknadsbarn: Rolle, grunnlagF
         )
 }
 
-fun Behandling.byggGrunnlagBeløpshistorikkBidrag18År(søknadsbarn: Rolle): GrunnlagDto {
+/**
+ * @param grunnlagFraVedtakSomSkalOmgjøres se [byggGrunnlagBeløpshistorikkBidrag]
+ */
+fun Behandling.byggGrunnlagBeløpshistorikkBidrag18År(søknadsbarn: Rolle, grunnlagFraVedtakSomSkalOmgjøres: Boolean? = null): GrunnlagDto {
     val grunnlagBh =
-        grunnlag
-            .hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG_18_ÅR)
+        grunnlagFraVedtakSomSkalOmgjøres
+            ?.let { grunnlag.hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG_18_ÅR, it) }
+            ?: grunnlag.hentSisteGrunnlagSomGjelderRolle(søknadsbarn, Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG_18_ÅR)
     return grunnlagBh
         .konverterTilStønadDto()
         .tilGrunnlagBeløpshistorikk(
