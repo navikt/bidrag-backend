@@ -329,6 +329,7 @@ class BeregnBarnebidragService : BeregnService() {
             grunnlagLøpendeBidragListe = utvidetGrunnlagLøpendeBidragListe,
             grunnlagPrivatAvtaleListe = utvidetGrunnlagPrivatAvtaleListe,
             grunnlagValutakursListe = grunnlagValutakursListe,
+            grunnlagOpprinneligBeregningListe = grunnlagOpprinneligBeregningListe,
         )
 
         // Sjekker om det finnes perioder hvor det ikke er full evne for noen av søknadsbarna og det samtidig finnes løpende bidrag (norske bidrag)
