@@ -16,6 +16,7 @@ azure:
         cluster: dev-gcp
 ingresses:
   - https://bidrag-dokument-arkiv-feature.intern.dev.nav.no
+  - https://bidrag-dokument-arkiv-feature.dev-fss-pub.nais.io
 kafka:
   pool: nav-dev
 cpu:
