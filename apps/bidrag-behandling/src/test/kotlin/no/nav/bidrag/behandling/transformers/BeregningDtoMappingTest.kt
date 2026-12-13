@@ -28,6 +28,7 @@ import no.nav.bidrag.behandling.utils.testdata.oppretteTestbehandling
 import no.nav.bidrag.behandling.utils.testdata.oppretteUtgift
 import no.nav.bidrag.behandling.utils.testdata.testdataBarn1
 import no.nav.bidrag.behandling.utils.testdata.testdataBarn2
+import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX
 import no.nav.bidrag.commons.service.AppContext
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
@@ -55,14 +56,20 @@ import no.nav.bidrag.transport.behandling.beregning.forskudd.ResultatBeregning
 import no.nav.bidrag.transport.behandling.beregning.forskudd.ResultatPeriode
 import no.nav.bidrag.transport.behandling.beregning.særbidrag.BeregnetSærbidragResultat
 import no.nav.bidrag.transport.behandling.felles.grunnlag.BeregnetBidragPerBarn
+import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningAndelAvBidragsevne
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBarnIHusstand
+import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBidragTilFordeling
+import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBidragsevne
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBidragspliktigesBeregnedeTotalbidrag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBoforhold
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningSumBidragTilFordeling
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningSumInntekt
+import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningVoksneIHusstand
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.InnholdMedReferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.Person
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SivilstandPeriode
+import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragV2
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutaPar
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutakursGrunnlag
 import org.junit.jupiter.api.AfterEach
@@ -929,6 +936,149 @@ class BeregningDtoMappingTest {
         val resultat = listOf(periode1Btf, periode2Btf).finnFørsteSomOverlapper(ÅrMånedsperiode(YearMonth.of(2026, 10), null))
 
         resultat shouldBe periode2Btf
+    }
+
+    @Test
+    fun `skal bruke sum bidrag til fordeling fra 2A som er referert fra sluttberegning for hver splittet periode`() {
+        val periode1 = ÅrMånedsperiode(YearMonth.of(2026, 7), YearMonth.of(2026, 10))
+        val periode2 = ÅrMånedsperiode(YearMonth.of(2026, 10), YearMonth.of(2027, 7))
+        val helPeriode = ÅrMånedsperiode(YearMonth.of(2026, 7), YearMonth.of(2027, 7))
+
+        val sum2APeriode1 =
+            sumBidragTilFordeling(
+                referanse = "delberegning_sum_bidrag_til_fordeling_202607$BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX",
+                periode = periode1,
+                sumBidragTilFordeling = 2510,
+            )
+        val sum2APeriode2 =
+            sumBidragTilFordeling(
+                referanse = "delberegning_sum_bidrag_til_fordeling_202610$BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX",
+                periode = periode2,
+                sumBidragTilFordeling = 4000,
+            )
+        val sum2B =
+            sumBidragTilFordeling(
+                referanse = "delberegning_sum_bidrag_til_fordeling_202607",
+                periode = helPeriode,
+                sumBidragTilFordeling = 3500,
+            )
+        val bidragTilFordeling =
+            GrunnlagDto(
+                type = Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING,
+                referanse = "delberegning_bidrag_til_fordeling_202607",
+                innhold =
+                POJONode(
+                    DelberegningBidragTilFordeling(
+                        periode = helPeriode,
+                        bidragTilFordeling = BigDecimal(1500),
+                        uMinusNettoBarnetilleggBM = BigDecimal(5000),
+                        bpAndelAvUMinusSamværsfradrag = BigDecimal(1500),
+                    ),
+                ),
+            )
+        val andelAvBidragsevne =
+            GrunnlagDto(
+                type = Grunnlagstype.DELBEREGNING_ANDEL_AV_BIDRAGSEVNE,
+                referanse = "delberegning_andel_av_bidragsevne_202607",
+                innhold =
+                POJONode(
+                    DelberegningAndelAvBidragsevne(
+                        periode = helPeriode,
+                        andelAvEvneBeløp = BigDecimal(1000),
+                        andelAvSumBidragTilFordelingFaktor = BigDecimal("0.5"),
+                        sumBidragTilFordelingJustertForPrioriterteBidrag = BigDecimal(3500),
+                        bidragEtterFordeling = BigDecimal(1000),
+                        evneJustertForPrioriterteBidrag = BigDecimal(2000),
+                        harBPFullEvne = false,
+                    ),
+                ),
+                grunnlagsreferanseListe = listOf(sum2B.referanse, bidragTilFordeling.referanse),
+            )
+        val voksneIHusstand =
+            GrunnlagDto(
+                type = Grunnlagstype.DELBEREGNING_VOKSNE_I_HUSSTAND,
+                referanse = "delberegning_voksne_i_husstand_202607",
+                innhold = POJONode(DelberegningVoksneIHusstand(periode = helPeriode, borMedAndreVoksne = false)),
+            )
+        val barnIHusstand =
+            GrunnlagDto(
+                type = Grunnlagstype.DELBEREGNING_BARN_I_HUSSTAND,
+                referanse = "delberegning_barn_i_husstand_202607",
+                innhold = POJONode(DelberegningBarnIHusstand(periode = helPeriode, antallBarn = 0.0)),
+            )
+        val boforhold =
+            GrunnlagDto(
+                type = Grunnlagstype.DELBEREGNING_BOFORHOLD,
+                referanse = "delberegning_boforhold_202607",
+                innhold =
+                POJONode(
+                    DelberegningBoforhold(
+                        periode = helPeriode,
+                        antallBarn = 0.0,
+                        borMedAndreVoksne = false,
+                    ),
+                ),
+                grunnlagsreferanseListe = listOf(voksneIHusstand.referanse, barnIHusstand.referanse),
+            )
+        val bidragsevne =
+            GrunnlagDto(
+                type = Grunnlagstype.DELBEREGNING_BIDRAGSEVNE,
+                referanse = "delberegning_bidragsevne_202607",
+                innhold =
+                POJONode(
+                    DelberegningBidragsevne(
+                        periode = helPeriode,
+                        beløp = BigDecimal(2000),
+                        skatt =
+                        DelberegningBidragsevne.Skatt(
+                            minstefradrag = BigDecimal.ZERO,
+                            skattAlminneligInntekt = BigDecimal.ZERO,
+                            trinnskatt = BigDecimal.ZERO,
+                            trygdeavgift = BigDecimal.ZERO,
+                            sumSkatt = BigDecimal.ZERO,
+                        ),
+                        underholdBarnEgenHusstand = BigDecimal.ZERO,
+                    ),
+                ),
+                grunnlagsreferanseListe = listOf(boforhold.referanse),
+            )
+        val sluttberegningPeriode1 =
+            GrunnlagDto(
+                type = Grunnlagstype.SLUTTBEREGNING_BARNEBIDRAG,
+                referanse = "sluttberegning_202607",
+                innhold = POJONode(SluttberegningBarnebidragV2(periode = periode1, beregnetBeløp = BigDecimal(1000), resultatBeløp = BigDecimal(1000))),
+                grunnlagsreferanseListe = listOf(andelAvBidragsevne.referanse, bidragsevne.referanse, sum2APeriode1.referanse),
+            )
+        val sluttberegningPeriode2 =
+            GrunnlagDto(
+                type = Grunnlagstype.SLUTTBEREGNING_BARNEBIDRAG,
+                referanse = "sluttberegning_202610",
+                innhold = POJONode(SluttberegningBarnebidragV2(periode = periode2, beregnetBeløp = BigDecimal(1000), resultatBeløp = BigDecimal(1000))),
+                grunnlagsreferanseListe = listOf(andelAvBidragsevne.referanse, bidragsevne.referanse, sum2APeriode2.referanse),
+            )
+
+        val grunnlagsliste: List<GrunnlagDto> =
+            listOf(
+                sum2APeriode1.grunnlag as GrunnlagDto,
+                sum2APeriode2.grunnlag as GrunnlagDto,
+                sum2B.grunnlag as GrunnlagDto,
+                bidragTilFordeling,
+                andelAvBidragsevne,
+                voksneIHusstand,
+                barnIHusstand,
+                boforhold,
+                bidragsevne,
+                sluttberegningPeriode1,
+                sluttberegningPeriode2,
+            )
+
+        val detaljerPeriode1 = grunnlagsliste.byggGrunnlagForholdsmessigFordeling(listOf(sluttberegningPeriode1.referanse), periode1)
+        val detaljerPeriode2 = grunnlagsliste.byggGrunnlagForholdsmessigFordeling(listOf(sluttberegningPeriode2.referanse), periode2)
+
+        assertSoftly {
+            detaljerPeriode1?.beregningFordelingAvBidragSjekkEvnesprekk?.sumBidragTilFordeling shouldBe BigDecimal(2510)
+            detaljerPeriode2?.beregningFordelingAvBidragSjekkEvnesprekk?.sumBidragTilFordeling shouldBe BigDecimal(4000)
+        }
     }
 
     private fun sumBidragTilFordeling(
