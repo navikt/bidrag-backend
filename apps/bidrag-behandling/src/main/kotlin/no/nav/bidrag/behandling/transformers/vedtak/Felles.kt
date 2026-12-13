@@ -40,7 +40,7 @@ val særbidragDirekteAvslagskoderSomKreverBeregning = listOf(Resultatkode.GODKJE
 val resultatkoderSomErManuellVedtak = listOf(
     Resultatkode.INNVILGET_VEDTAK,
     Resultatkode.VEDTAK_INNKREVING_AV_SÆRBIDRAG,
-    Resultatkode.UTENLANDSK_AVGJORELSE,
+    Resultatkode.UTENLANDSK_AVGJØRELSE,
     Resultatkode.STADSFESTELSE,
 )
 val særbidragDirekteAvslagskoderSomInneholderUtgifter =

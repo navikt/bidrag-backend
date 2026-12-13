@@ -424,8 +424,8 @@ class TilgangskontrollServiceTest {
             every { TokenUtils.hentSaksbehandlerIdent() } returns navident
             every { microsoftGraphConsumer.hentGrupperForBruker(navident) } returns
                 BrukerGrupperResponse(grupper.map { mockk { every { navn } returns it } })
-            every { kodeverkService.hentAdgruppe(Informasjonstilgang.BISYS) } returns bisysGruppe
-            every { kodeverkService.hentAdgruppe(Informasjonstilgang.LESE) } returns leseGruppe
+            every { kodeverkService.hentAdgrupper(Informasjonstilgang.BISYS) } returns listOf(bisysGruppe)
+            every { kodeverkService.hentAdgrupper(Informasjonstilgang.LESE) } returns listOf(leseGruppe)
             every { kodeverkService.hentAdgruppe(Behandlingstema.BIDRAG) } returns bidragGruppe
         }
 
@@ -477,8 +477,8 @@ class TilgangskontrollServiceTest {
             every { TokenUtils.hentSaksbehandlerIdent() } returns navident
             every { microsoftGraphConsumer.hentGrupperForBruker(navident) } returns
                 BrukerGrupperResponse(grupper.map { mockk { every { navn } returns it } })
-            every { kodeverkService.hentAdgruppe(Informasjonstilgang.BISYS) } returns bisysGruppe
-            every { kodeverkService.hentAdgruppe(Informasjonstilgang.BEHANDLE) } returns behandleGruppe
+            every { kodeverkService.hentAdgrupper(Informasjonstilgang.BISYS) } returns listOf(bisysGruppe)
+            every { kodeverkService.hentAdgrupper(Informasjonstilgang.BEHANDLE) } returns listOf(behandleGruppe)
             every { kodeverkService.hentAdgruppe(Behandlingstema.BIDRAG) } returns bidragGruppe
         }
 
@@ -534,12 +534,13 @@ class TilgangskontrollServiceTest {
                 )
             every { microsoftGraphConsumer.hentGrupperForBruker("Z999999") } returns grupperResponse
 
-            every { kodeverkService.hentAdgruppe(Informasjonstilgang.BISYS) } returns "0000-GA-BISYS"
-            every { kodeverkService.hentAdgruppe(Informasjonstilgang.UTLAND) } returns "0000-GA-UTLAND"
-            every { kodeverkService.hentAdgruppe(Informasjonstilgang.LESE) } returns "0000-GA-LESE"
-            every { kodeverkService.hentAdgruppe(Informasjonstilgang.BEHANDLE) } returns "0000-GA-BEHANDLE"
+            every { kodeverkService.hentAdgrupper(Informasjonstilgang.BISYS) } returns listOf("0000-GA-BISYS")
+            every { kodeverkService.hentAdgrupper(Informasjonstilgang.UTLAND) } returns listOf("0000-GA-UTLAND")
+            every { kodeverkService.hentAdgrupper(Informasjonstilgang.LESE) } returns listOf("0000-GA-LESE")
+            every { kodeverkService.hentAdgrupper(Informasjonstilgang.BEHANDLE) } returns listOf("0000-GA-BEHANDLE")
             every { kodeverkService.hentAdgruppe(Behandlingstema.FARSSKAP) } returns "0000-GA-FARSSKAP"
-            every { kodeverkService.hentAdgruppe(Informasjonstilgang.ADMINISTRASJON) } returns "0000-GA-ADMINISTRASJON"
+            every { kodeverkService.hentAdgrupper(Informasjonstilgang.ADMINISTRASJON) } returns
+                listOf("0000-GA-ADMINISTRASJON", "0000-GA-Bisys-RTV_FPA")
             every { kodeverkService.hentAdgruppe(any<Behandlingstema>()) } returns "ANNET"
 
             val tilganger = tilgangskontrollService.hentBrukertilganger()
@@ -547,6 +548,25 @@ class TilgangskontrollServiceTest {
             tilganger.bisysTilgang shouldBe true
             tilganger.utlandTilgang shouldBe false
             tilganger.leseSakTilgang shouldBe true
+        }
+
+        @Test
+        fun `skal gi administrasjonstilgang med alternativ AD-gruppe`() {
+            every { TokenUtils.hentSaksbehandlerIdent() } returns "Z999999"
+            every { microsoftGraphConsumer.hentGrupperForBruker("Z999999") } returns
+                BrukerGrupperResponse(
+                    listOf(
+                        mockk { every { navn } returns "0000-GA-Bisys-RTV_FPA" },
+                    ),
+                )
+            every { kodeverkService.hentAdgrupper(any<Informasjonstilgang>()) } returns emptyList()
+            every { kodeverkService.hentAdgrupper(Informasjonstilgang.ADMINISTRASJON) } returns
+                listOf("0000-GA-Bisys-Administrasjon", "0000-GA-Bisys-RTV_FPA")
+            every { kodeverkService.hentAdgruppe(any<Behandlingstema>()) } returns "ANNET"
+
+            val tilganger = tilgangskontrollService.hentBrukertilganger()
+
+            tilganger.administrasjonTilgang shouldBe true
         }
     }
 }

@@ -105,6 +105,10 @@ management:
       enabled: true
 ```
 
+### Gjentilkoblinger
+
+Aiven lukker tilkoblinger til Valkey som har stått ubrukt i 5 minutter, og Lettuce kobler til igjen med en gang. Biblioteket setter `io.lettuce.core.protocol.ConnectionWatchdog` til `WARN`, slik at dette ikke fyller loggen med `Reconnecting` og `Reconnected` på INFO-nivå. Vil du se dem, setter du `logging.level.io.lettuce.core.protocol.ConnectionWatchdog: INFO` i `application.yaml`.
+
 ## Metrikker
 
 Metrikkene registreres første gang en cache tas i bruk. De havner i appens `MeterRegistry`, og hvis appen ikke har actuator, i `Metrics.globalRegistry`.

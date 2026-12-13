@@ -67,5 +67,10 @@ enum class Valutakode(
 
     companion object {
         fun fraVisningsnavn(visningsnavn: String): Valutakode? = entries.firstOrNull { it.visningsnavn == visningsnavn }
+        fun fraKode(kode: String): Valutakode? = try {
+            Valutakode.valueOf(kode)
+        } catch (e: Exception) {
+            null
+        }
     }
 }

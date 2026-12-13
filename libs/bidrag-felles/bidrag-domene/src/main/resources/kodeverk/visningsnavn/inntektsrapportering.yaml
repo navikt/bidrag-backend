@@ -185,3 +185,7 @@ BARNETILLEGG:
   intern: "Barnetillegg"
   bruker:
     NB: "Barnetillegg"
+FORDEL_SKATTEKLASSE_2_BIDRAGSMOTTAKER:
+  intern: "Fordel skatteklasse 2 bidragsmottaker"
+  bruker:
+    NB: "Fordel skatteklasse 2 bidragsmottaker"

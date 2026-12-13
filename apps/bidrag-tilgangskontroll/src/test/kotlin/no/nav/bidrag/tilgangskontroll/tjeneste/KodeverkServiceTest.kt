@@ -2,6 +2,7 @@ package no.nav.bidrag.tilgangskontroll.tjeneste
 
 import io.kotest.matchers.shouldBe
 import no.nav.bidrag.domene.enums.behandling.Behandlingstema
+import no.nav.bidrag.tilgangskontroll.model.kodeverk.Informasjonstilgang
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -42,5 +43,16 @@ class KodeverkServiceTest {
     fun `skal hente riktig GA-kode for behandlingstema REISEKOSTNADER`() {
         val adgruppe = kodeverkService.hentAdgruppe(Behandlingstema.REISEKOSTNADER)
         adgruppe shouldBe "0000-GA-Bisys-Reisekostnader"
+    }
+
+    @Test
+    fun `skal hente alle GA-koder for informasjonstilgang ADMINISTRASJON`() {
+        val adgrupper = kodeverkService.hentAdgrupper(Informasjonstilgang.ADMINISTRASJON)
+
+        adgrupper shouldBe
+            listOf(
+                "0000-GA-Bisys-Administrasjon",
+                "0000-GA-Bisys-RTV_FPA",
+            )
     }
 }

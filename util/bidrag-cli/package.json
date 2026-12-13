@@ -18,7 +18,7 @@
     "lint:fix": "eslint 'src/**/*.{ts,js}' --fix"
   },
   "dependencies": {
-    "minimatch": ">=11.0.9",
+    "minimatch": ">=11.0.10",
     "chalk": "^6.0.1",
     "clipboardy": "^5.3.2",
     "commander": "^15.1.0",
@@ -39,7 +39,7 @@
     "@types/node-fetch": "^2.6.13",
     "@typescript-eslint/eslint-plugin": "^8.73.0",
     "@typescript-eslint/parser": "^8.31.0",
-    "eslint": "^10.13.0",
+    "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.7",
     "prettier": "^3.10.1",
