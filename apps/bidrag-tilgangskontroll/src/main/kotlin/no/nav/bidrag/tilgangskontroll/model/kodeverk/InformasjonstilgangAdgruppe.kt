@@ -1,5 +1,5 @@
 package no.nav.bidrag.tilgangskontroll.model.kodeverk
 
 data class InformasjonstilgangAdgruppe(
-    val adgruppe: String,
+    val adgruppe: List<String>,
 )

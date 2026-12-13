@@ -12,6 +12,9 @@ registries:
     scope: "@navikt"
 updates:
   - package-ecosystem: "npm"
+    # Lange branchnavn kan overskride GCPs OIDC-grense ved deploy til q1/q2.
+    pull-request-branch-name:
+      max-length: 60
     directories:
       - "/util/bidrag-cli"
       - "/util/bidrag-cloudfunctions/database-auditlog"

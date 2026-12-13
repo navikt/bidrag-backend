@@ -24,5 +24,5 @@ data class LøpendeBidragssak(
     @Schema(description = "Løpende beløp i stønaden på dato angitt i requesten")
     val løpendeBeløp: BigDecimal,
     @Schema(description = "Valutakoden tilhørende stønadsbeløpet")
-    val valutakode: String = "NOK",
+    val valutakode: Valutakode = Valutakode.NOK,
 )

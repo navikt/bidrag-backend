@@ -1236,6 +1236,102 @@ class GrunnlagMappingTest {
             result.message shouldContain "Mangler grunnlagsreferanse for offentlig inntekt AINNTEKT_BEREGNET_12MND"
         }
 
+        @Test
+        fun `skal bruke grunnlagsreferanser fra opprinnelig A-inntekt når nytt grunnlag har annen periode for inntekt fra opprinnelig vedtakstidspunkt`(): Unit = behandlingTilGrunnlagMapping.run {
+            val behandling = oppretteTestbehandling()
+            val rolle = testdataBM.tilRolle(behandling)
+            behandling.grunnlag =
+                mutableSetOf(
+                    // Aktivt grunnlag fra vedtaket som omgjøres: har bare AINNTEKT_BEREGNET_12MND
+                    opprettAinntektGrunnlag(behandling, rolle, Inntektsrapportering.AINNTEKT_BEREGNET_12MND, "2023-01", "2023-07"),
+                    // Ikke aktivert grunnlag innhentet i klagebehandlingen, med periode beregnet fra vedtakstidspunktet
+                    opprettAinntektGrunnlag(
+                        behandling,
+                        rolle,
+                        Inntektsrapportering.AINNTEKT_BEREGNET_12MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT,
+                        "2023-05",
+                        "2024-04",
+                        referanser = listOf("ainntekt_ny"),
+                        aktiv = null,
+                    ),
+                )
+            behandling.inntekter.add(opprettInntektFraOpprinneligVedtakstidspunkt(behandling, rolle))
+
+            val inntektGrunnlag =
+                behandling.tilGrunnlagInntekt(personobjekter).single {
+                    it.innholdTilObjekt<InntektsrapporteringPeriode>().inntektsrapportering ==
+                        Inntektsrapportering.AINNTEKT_BEREGNET_12MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT
+                }
+
+            inntektGrunnlag.grunnlagsreferanseListe shouldBe ainntektGrunnlagsreferanseListe
+        }
+
+        @Test
+        fun `skal feile hvis inntekt fra opprinnelig vedtakstidspunkt mangler grunnlagsreferanse også for opprinnelig A-inntekt`(): Unit = behandlingTilGrunnlagMapping.run {
+            val behandling = oppretteTestbehandling()
+            val rolle = testdataBM.tilRolle(behandling)
+            behandling.grunnlag =
+                mutableSetOf(
+                    opprettAinntektGrunnlag(behandling, rolle, Inntektsrapportering.AINNTEKT_BEREGNET_12MND, "2023-05", "2024-04"),
+                )
+            behandling.inntekter.add(opprettInntektFraOpprinneligVedtakstidspunkt(behandling, rolle))
+
+            val result =
+                assertThrows<HttpClientErrorException> {
+                    behandling.tilGrunnlagInntekt(personobjekter)
+                }
+            result.message shouldContain "Mangler grunnlagsreferanse for offentlig inntekt AINNTEKT_BEREGNET_12MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT"
+        }
+
+        private fun opprettAinntektGrunnlag(
+            behandling: Behandling,
+            rolle: Rolle,
+            type: Inntektsrapportering,
+            fom: String,
+            til: String,
+            referanser: List<String> = ainntektGrunnlagsreferanseListe,
+            aktiv: LocalDateTime? = LocalDateTime.now().minusMonths(1),
+        ) = Grunnlag(
+            behandling = behandling,
+            type = Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER,
+            rolle = rolle,
+            innhentet = aktiv ?: LocalDateTime.now(),
+            aktiv = aktiv,
+            erBearbeidet = true,
+            data =
+            commonObjectmapper.writeValueAsString(
+                SummerteInntekter(
+                    versjon = "VERSJON_INNTEKT",
+                    inntekter =
+                    listOf(
+                        SummertÅrsinntekt(
+                            type,
+                            periode = ÅrMånedsperiode(YearMonth.parse(fom), YearMonth.parse(til)),
+                            sumInntekt = BigDecimal.ONE,
+                            inntektPostListe = emptyList(),
+                            grunnlagsreferanseListe = referanser,
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        private fun opprettInntektFraOpprinneligVedtakstidspunkt(
+            behandling: Behandling,
+            rolle: Rolle,
+        ) = Inntekt(
+            Inntektsrapportering.AINNTEKT_BEREGNET_12MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT,
+            BigDecimal.valueOf(45000),
+            LocalDate.parse("2023-01-01"),
+            LocalDate.parse("2023-12-31"),
+            opprinneligFom = LocalDate.parse("2023-01-01"),
+            opprinneligTom = LocalDate.parse("2023-07-01"),
+            rolle = rolle,
+            kilde = Kilde.OFFENTLIG,
+            taMed = false,
+            behandling = behandling,
+        )
+
         private fun opprettInntekterBearbeidetGrunnlag(
             behandling: Behandling,
             gjelder: TestDataPerson,

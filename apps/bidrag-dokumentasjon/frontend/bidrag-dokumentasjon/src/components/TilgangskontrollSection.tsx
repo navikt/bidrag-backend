@@ -37,11 +37,14 @@ function getLocalFileUrl(path: string): string {
 }
 
 function parseYamlEntries(content: string): TilgangEntry[] {
-    const parsed = load(content) as Record<string, { adgruppe?: string }> | null;
-    return Object.entries(parsed ?? {}).map(([kode, val]) => ({
-        kode,
-        adgruppe: val?.adgruppe ?? "-",
-    }));
+    const parsed = load(content) as Record<string, { adgruppe?: string | string[] }> | null;
+    return Object.entries(parsed ?? {}).flatMap(([kode, val]) => {
+        const adgrupper = Array.isArray(val?.adgruppe) ? val.adgruppe : [val?.adgruppe ?? "-"];
+        return adgrupper.map((adgruppe) => ({
+            kode,
+            adgruppe,
+        }));
+    });
 }
 
 function generateTilgangMermaid(entries: TilgangEntry[]): string {

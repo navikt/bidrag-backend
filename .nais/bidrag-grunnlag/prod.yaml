@@ -5,7 +5,7 @@ ingresses:
 azure:
   tenant: nav.no
   sidecar:
-    enabled: false
+    enabled: true
   familiebasak_url: familie-ba-sak.intern.nav.no
   familiebasak_scope: prod-gcp.teamfamilie.familie-ba-sak
   familieefsak_url: familie-ef-sak.intern.nav.no

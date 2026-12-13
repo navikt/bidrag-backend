@@ -15,7 +15,7 @@
 
   <properties>
     <mockk.version>1.14.12</mockk.version>
-    <nav-token-support.version>7.1.0</nav-token-support.version>
+    <nav-token-support.version>7.1.1</nav-token-support.version>
     <kotlin-logging-jvm.version>8.0.7</kotlin-logging-jvm.version>
     <springdoc-openapi-ui.version>3.2.1</springdoc-openapi-ui.version>
     <logback-encoder.version>9.0</logback-encoder.version>

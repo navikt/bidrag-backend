@@ -12,6 +12,8 @@ import org.springframework.beans.factory.getBean
 import org.springframework.boot.WebApplicationType
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.builder.SpringApplicationBuilder
+import org.springframework.boot.logging.LogLevel
+import org.springframework.boot.logging.LoggingSystem
 import org.springframework.cache.CacheManager
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.cache.caffeine.CaffeineCacheManager
@@ -26,6 +28,7 @@ class CacheConfigTest {
     private companion object {
         const val REDIS_HELSESJEKK_BEAN = "redisHealthContributor"
         const val EGEN_CACHE = "egen"
+        const val GJENTILKOBLING_LOGGER = "io.lettuce.core.protocol.ConnectionWatchdog"
     }
 
     open class Tjeneste {
@@ -189,5 +192,12 @@ class CacheConfigTest {
             .use { kontekst ->
                 kontekst.getBean<CacheManager>().shouldBeInstanceOf<RedisCacheManager>()
             }
+    }
+
+    @Test
+    fun `skal ikke logge gjentilkoblinger til valkey`() {
+        start().use { kontekst ->
+            kontekst.getBean<LoggingSystem>().getLoggerConfiguration(GJENTILKOBLING_LOGGER)?.effectiveLevel shouldBe LogLevel.WARN
+        }
     }
 }
