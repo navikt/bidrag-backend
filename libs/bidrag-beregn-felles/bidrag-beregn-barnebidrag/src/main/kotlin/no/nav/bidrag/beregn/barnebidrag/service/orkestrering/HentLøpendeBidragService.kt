@@ -509,33 +509,21 @@ private fun List<LøpendeBidrag>.medBeregning(
  *
  * Kan ikke erstattes av [ÅrMånedsperiode.snitt], fordi den behandler `til` som inklusiv:
  * for tilstøtende perioder som `[2025-01, 2025-04)` og `[2025-04, 2025-08)` returnerer `snitt` en tom/feilaktig
-        periodeListe = løpendeBidrag.periodeListe.flatMap { løpendePeriode ->
+ * periode `2025-04..2025-04`, mens `snittHalvåpent` returnerer `null`.
  *
  * Brukes til å avkorte beregninger hentet fra et referert kildevedtak til den delen som faktisk overlapper med
  * vedtaksperioden i det gjeldende vedtaket. Eksempel på klagevedtak som overskriver vedtak 100 (`[2023-07, null)`, beløp 3000):
  * - `[2023-07, 2024-01)`: `RESULTAT_FRA_VEDTAK(vedtak 100)`
-            val periodeTil = løpendePeriode.periode.til
-            val delperiodeStarter = (
-                listOf(løpendePeriode.periode.fom) +
-                    beregningerForPerioden.flatMap { beregning ->
-                        beregning.periode?.let { listOfNotNull(it.fom, it.til) }.orEmpty()
-                    }.filter {
-                        it > løpendePeriode.periode.fom && (periodeTil == null || it < periodeTil)
-                    }
-                ).distinct().sorted()
-            delperiodeStarter.mapIndexed { index, fom ->
-                val delperiode = ÅrMånedsperiode(fom, delperiodeStarter.getOrNull(index + 1) ?: periodeTil)
-                val beregning = beregningerForPerioden.firstOrNull { beregning ->
-                    beregning.periode?.let { delperiode.omsluttesAv(it) } == true
-                } ?: beregningerForPerioden.firstOrNull()
-                LøpendeBidragPeriodeMedBeregning(
-                    periode = delperiode,
-                    løpendeBeløp = løpendePeriode.løpendeBeløp,
-                    valutakode = løpendePeriode.valutakode,
-                    beregning = beregning,
-                    periodeVedtaksid = løpendePeriode.vedtaksid,
-                )
-            }
+ * - `[2024-01, 2024-07)`: egen sluttberegning (beløp 4500)
+ * - `[2024-07, null)`: `RESULTAT_FRA_VEDTAK(indeksregulering)` (faller tilbake til vedtak 100)
+ *
+ * Uten avkorting på første periode vil `[2023-07, null)` ligge først i listen og feilaktig matche
+ * `omsluttesAv` for klageperioden `[2024-01, 2024-07)` i `medBeregning` (gir 3000 i stedet for 4500).
+ */
+private fun ÅrMånedsperiode.snittHalvåpent(annenPeriode: ÅrMånedsperiode): ÅrMånedsperiode? {
+    val overlapper = (til == null || annenPeriode.fom < til) && (annenPeriode.til == null || fom < annenPeriode.til)
+    if (!overlapper) return null
+    return ÅrMånedsperiode(maxOf(fom, annenPeriode.fom), listOfNotNull(til, annenPeriode.til).minOrNull())
 }
 
 // Søknadsbarn med full beregningsperiode beregnes i sin helhet i denne behandlingen,
