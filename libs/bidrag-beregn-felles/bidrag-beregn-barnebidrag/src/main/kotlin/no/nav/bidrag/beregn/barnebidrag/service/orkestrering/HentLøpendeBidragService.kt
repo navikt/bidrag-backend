@@ -71,7 +71,7 @@ val resultatkoderManuellVedtakUtenBeregning = listOf(
     Resultatkode.INNVILGET_VEDTAK,
     Resultatkode.PRIVAT_AVTALE,
     Resultatkode.SKJØNN_UTLANDET,
-    Resultatkode.UTENLANDSK_AVGJORELSE,
+    Resultatkode.UTENLANDSK_AVGJØRELSE,
 )
 
 @Service
