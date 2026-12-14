@@ -55,6 +55,7 @@ import no.nav.bidrag.behandling.transformers.tilStønadsid
 import no.nav.bidrag.behandling.transformers.tilType
 import no.nav.bidrag.behandling.transformers.tilTypeBoforhold
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregnTilDatoBehandling
+import no.nav.bidrag.behandling.transformers.vedtak.personIdentNav
 import no.nav.bidrag.behandling.vedtakmappingFeilet
 import no.nav.bidrag.beregn.boforhold.BoforholdApi
 import no.nav.bidrag.beregn.boforhold.dto.BoforholdVoksneRequest
@@ -158,21 +159,23 @@ val inntektsrapporteringSomKreverBarn =
 
 fun VedtakDto.tilBeregningResultatForskudd(): List<ResultatBeregningBarnDto> = stønadsendringListe.map { stønadsendring ->
     val barnIdent = stønadsendring.kravhaver
-    val barnGrunnlag = grunnlagListe.hentPerson(barnIdent.verdi) ?: manglerPersonGrunnlag(barnIdent.verdi)
-    val barn = barnGrunnlag.innholdTilObjekt<Person>()
+    val barnGrunnlag = grunnlagListe.hentPerson(barnIdent.verdi)
+    val barn = barnGrunnlag?.innholdTilObjekt<Person>()
 
+    val finnesBareOpphørsperioder = stønadsendring.periodeListe.isNotEmpty() && stønadsendring.periodeListe.all { Resultatkode.fraKode(it.resultatkode) == Resultatkode.OPPHØR }
     ResultatBeregningBarnDto(
         barn =
         ResultatRolle(
-            barn.ident,
-            barn.navn ?: hentPersonVisningsnavn(barn.ident?.verdi)!!,
-            barn.fødselsdato,
+            barnIdent,
+            barn?.navn ?: hentPersonVisningsnavn(barnIdent.verdi)!!,
+            barn?.fødselsdato ?: hentPersonFødselsdato(barnIdent.verdi)!!,
             stønadstype = stønadsendring.type,
-            referanse = barnGrunnlag.referanse,
-            erRevurderingsbarn = !barn.delAvOpprinneligBehandling,
+            referanse = barnGrunnlag?.referanse ?: "",
+            erRevurderingsbarn = false,
         ),
         perioder =
-        stønadsendring.periodeListe.filter { Resultatkode.fraKode(it.resultatkode) != Resultatkode.OPPHØR }.map {
+        // Ikke vis opphørsperiode for vanlig vedtak
+        stønadsendring.periodeListe.filter { finnesBareOpphørsperioder || Resultatkode.fraKode(it.resultatkode) != Resultatkode.OPPHØR }.map {
             ResultatBeregningBarnDto.ResultatPeriodeDto(
                 periode = it.periode,
                 resultatKode = Resultatkode.fraKode(it.resultatkode)!!,
@@ -635,28 +638,30 @@ internal fun List<GrunnlagDto>.mapRoller(
     .ifEmpty {
         val roller = mutableSetOf<Rolle>()
         val bpIdent = vedtak.stønadsendringListe.firstOrNull()?.skyldner ?: vedtak.engangsbeløpListe.first().skyldner
-        val bpGrunnlag =
-            GrunnlagDto(
-                type = Grunnlagstype.PERSON_BIDRAGSPLIKTIG,
-                referanse = "",
-                innhold =
-                POJONode(
-                    Person(
-                        ident = bpIdent,
-                        fødselsdato = hentPersonFødselsdato(bpIdent.verdi)!!,
+        if (!bpIdent.verdi.equals(personIdentNav.verdi, ignoreCase = true)) {
+            val bpGrunnlag =
+                GrunnlagDto(
+                    type = Grunnlagstype.PERSON_BIDRAGSPLIKTIG,
+                    referanse = "",
+                    innhold =
+                    POJONode(
+                        Person(
+                            ident = bpIdent,
+                            fødselsdato = hentPersonFødselsdato(bpIdent.verdi)!!,
+                        ),
                     ),
+                )
+            roller.add(
+                bpGrunnlag.tilRolle(
+                    behandling,
+                    if (lesemodus) 1 else null,
+                    this,
+                    null,
+                    opprinneligVirkningstidspunkt,
+                    lesemodus,
                 ),
             )
-        roller.add(
-            bpGrunnlag.tilRolle(
-                behandling,
-                if (lesemodus) 1 else null,
-                this,
-                null,
-                opprinneligVirkningstidspunkt,
-                lesemodus,
-            ),
-        )
+        }
 
         val bmIdent = vedtak.stønadsendringListe.firstOrNull()?.mottaker ?: vedtak.engangsbeløpListe.first().mottaker
         val stønadsendring = vedtak.stønadsendringListe.find { it.mottaker.verdi == bmIdent.verdi }
