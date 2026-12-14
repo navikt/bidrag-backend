@@ -2,10 +2,14 @@ package no.nav.bidrag.reisekostnad.tjeneste;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import no.nav.bidrag.reisekostnad.database.dao.BarnDao;
@@ -35,13 +39,14 @@ class DatabasetjenesteIdentTest {
   private static final String ANNEN_PERSON = "03038012345";
 
   private final ForespørselDao forespørselDao = mock(ForespørselDao.class);
+  private final BarnDao barnDao = mock(BarnDao.class);
   private final BidragPersonkonsument bidragPersonkonsument = mock(BidragPersonkonsument.class);
   private Databasetjeneste databasetjeneste;
   private Forespørsel forespørsel;
 
   @BeforeEach
   void setUp() {
-    databasetjeneste = new Databasetjeneste(mock(BarnDao.class), mock(ForelderDao.class), forespørselDao, mock(OppgavebestillingDao.class),
+    databasetjeneste = new Databasetjeneste(barnDao, mock(ForelderDao.class), forespørselDao, mock(OppgavebestillingDao.class),
         new SimpleMeterRegistry(), mock(Mapper.class), bidragPersonkonsument);
     forespørsel = Forespørsel.builder()
         .id(ID_FORESPØRSEL)
@@ -89,5 +94,34 @@ class DatabasetjenesteIdentTest {
     assertThatThrownBy(() -> databasetjeneste.deaktivereForespørsel(ID_FORESPØRSEL, ANNEN_PERSON)).isInstanceOf(Valideringsfeil.class);
 
     assertThat(forespørsel.getDeaktivert()).isNull();
+  }
+
+  @Test
+  void skalHenteIdenteneTilAlleBarnaIEttKallVedNyForespørsel() {
+    var barn1 = "05051512345";
+    var barn1Tidligere = "45051512345";
+    var barn2 = "06061612345";
+    when(bidragPersonkonsument.hentAlleIdenterBulk(Set.of(barn1, barn2)))
+        .thenReturn(Map.of(barn1, Set.of(barn1, barn1Tidligere), barn2, Set.of(barn2)));
+    when(barnDao.henteBarnTilknyttetAktivForespørsel(Set.of(barn1, barn1Tidligere))).thenReturn(Set.of());
+    when(barnDao.henteBarnTilknyttetAktivForespørsel(Set.of(barn2))).thenReturn(Set.of());
+
+    databasetjeneste.lagreNyForespørsel(HOVEDPART_NY, MOTPART_NY, Set.of(barn1, barn2), true);
+
+    verify(bidragPersonkonsument).hentAlleIdenterBulk(Set.of(barn1, barn2));
+    verify(bidragPersonkonsument, never()).hentAlleIdenter(anyString());
+    verify(barnDao).henteBarnTilknyttetAktivForespørsel(Set.of(barn1, barn1Tidligere));
+  }
+
+  @Test
+  void skalAvviseNyForespørselNårEtBarnErIAktivForespørselPåTidligereIdent() {
+    var barn = "05051512345";
+    var barnTidligere = "45051512345";
+    when(bidragPersonkonsument.hentAlleIdenterBulk(Set.of(barn))).thenReturn(Map.of(barn, Set.of(barn, barnTidligere)));
+    when(barnDao.henteBarnTilknyttetAktivForespørsel(Set.of(barn, barnTidligere)))
+        .thenReturn(Set.of(Barn.builder().personident(barnTidligere).build()));
+
+    assertThatThrownBy(() -> databasetjeneste.lagreNyForespørsel(HOVEDPART_NY, MOTPART_NY, Set.of(barn), true))
+        .isInstanceOf(Valideringsfeil.class);
   }
 }

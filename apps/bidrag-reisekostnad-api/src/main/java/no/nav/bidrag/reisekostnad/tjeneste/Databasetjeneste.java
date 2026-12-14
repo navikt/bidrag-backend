@@ -97,8 +97,10 @@ public class Databasetjeneste {
     @Transactional
     public Forespørsel lagreNyForespørsel(String hovedpart, String motpart, Set<String> identerBarn, boolean kreverSamtykke) {
 
+        // Identene til alle barna hentes i ett kall, ikke ett kall per barn inne i transaksjonen.
+        var identerPerBarn = bidragPersonkonsument.hentAlleIdenterBulk(identerBarn);
         for (String ident : identerBarn) {
-            var barn = barnDao.henteBarnTilknyttetAktivForespørsel(bidragPersonkonsument.hentAlleIdenter(ident));
+            var barn = barnDao.henteBarnTilknyttetAktivForespørsel(identerPerBarn.get(ident));
             if (!barn.isEmpty()) {
                 SIKKER_LOGG.warn("Validering feilet. Barn med ident {} er allerede tilknyttet en aktiv forespørsel", sanitizeForLog(ident));
                 throw new Valideringsfeil(Feilkode.VALIDERING_NY_FOREPØRSEL_BARN_I_AKTIV_FORESPØRSEL);
