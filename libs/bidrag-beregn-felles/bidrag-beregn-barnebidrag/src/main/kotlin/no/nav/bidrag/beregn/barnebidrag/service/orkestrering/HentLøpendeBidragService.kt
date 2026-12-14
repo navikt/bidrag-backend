@@ -6,6 +6,7 @@ import io.micrometer.core.annotation.Timed
 import no.nav.bidrag.beregn.barnebidrag.service.external.BeregningBBMConsumer
 import no.nav.bidrag.beregn.barnebidrag.service.external.BeregningPersonConsumer
 import no.nav.bidrag.beregn.barnebidrag.service.external.VedtakService
+import no.nav.bidrag.beregn.core.util.justerVedtakstidspunkt
 import no.nav.bidrag.beregn.core.util.justerVedtakstidspunktVedtak
 import no.nav.bidrag.beregn.vedtak.Vedtaksfiltrering
 import no.nav.bidrag.commons.util.secureLogger
@@ -63,6 +64,7 @@ import org.springframework.stereotype.Service
 import org.springframework.web.client.RestClientResponseException
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 
 private val log = KotlinLogging.logger {}
@@ -96,6 +98,26 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
         throw e
     }
 
+    @Timed
+    fun hentLøpendeBidragMedBeregning(
+        bpIdent: Personident,
+        løpendeBidrag: List<LøpendeBidrag>,
+        beregningsperiode: ÅrMånedsperiode,
+        gyldigTidspunkt: LocalDateTime? = null,
+    ): List<LøpendeBidragMedBeregning> {
+        val filtrerteLøpendeBidrag = LøpendeBidragPeriodeResponse(løpendeBidrag).filtrerForPeriode(beregningsperiode)
+        if (filtrerteLøpendeBidrag.isEmpty()) {
+            return emptyList()
+        }
+        val manuelleVedtakOppslag = hentManuelleVedtakForLøpendeBidrag(
+            bpIdent = bpIdent,
+            løpendeBidrag = filtrerteLøpendeBidrag,
+            gyldigTidspunkt = gyldigTidspunkt?.minusSeconds(1),
+        ).tilOppslag(bpIdent)
+        val beregningerPerVedtak = hentBeregningerForLøpendeBidrag(bpIdent, filtrerteLøpendeBidrag, manuelleVedtakOppslag)
+        return filtrerteLøpendeBidrag.medBeregning(bpIdent, manuelleVedtakOppslag, beregningerPerVedtak)
+    }
+
     // Henter løpende bidrag for BP i beregningsperioden og ekskluderer søknadsbarn med full beregningsperiode.
     // Sammenligner både ident og stønadstype for å skille f.eks. ordinært barnebidrag og 18-årsbidrag.
     private fun hentLøpendeBidragSomIkkeBeregnesIBehandlingen(
@@ -121,10 +143,12 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
     private fun hentManuelleVedtakForLøpendeBidrag(
         bpIdent: Personident,
         løpendeBidrag: List<LøpendeBidrag>,
+        gyldigTidspunkt: LocalDateTime? = null,
     ): List<VedtakForStønad> {
         val løpendeStønader = løpendeBidrag.mapTo(mutableSetOf()) { it.tilStønadsid(bpIdent) }
         return vedtakService.finnAlleManuelleVedtakForBp(HentManuelleVedtakRequest(skyldner = bpIdent))
             .filter { it.tilStønadsid(bpIdent) in løpendeStønader }
+            .filter { gyldigTidspunkt == null || !it.justerVedtakstidspunkt().vedtakstidspunkt.isAfter(gyldigTidspunkt) }
             .also {
                 secureLogger.info { "Hentede manuelle vedtak filtrert mot løpende bidrag: ${it.joinToString()} for BP: ${bpIdent.verdi}" }
             }
