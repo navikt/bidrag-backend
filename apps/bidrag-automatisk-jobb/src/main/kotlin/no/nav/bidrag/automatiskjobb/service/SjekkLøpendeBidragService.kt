@@ -45,6 +45,7 @@ class SjekkLøpendeBidragService(
     private val bidragBeløpshistorikkConsumer: BidragBeløpshistorikkConsumer,
     private val hentLøpendeBidragService: HentLøpendeBidragService,
     private val persistenceService: LøpendeBidragSjekkPersistenceService,
+    private val beregningService: SjekkLøpendeBidragBeregningService,
 ) {
     fun sjekkVedtak(
         vedtaksid: Int,
@@ -65,9 +66,17 @@ class SjekkLøpendeBidragService(
 
         return try {
             val avvik = sammenlignLøpendeBidrag(vedtak)
-            persistenceService.lagreResultat(vedtaksid, saksnummer, avvik)
+            persistenceService.lagreResultat(
+                vedtaksid = vedtaksid,
+                saksnummer = saksnummer,
+                avvikListe = avvik,
+            )
             if (avvik.isNotEmpty()) {
-                log.info { "Fant ${avvik.size} samværsklasse-avvik for vedtak $vedtaksid (sak $saksnummer)" }
+                log.info {
+                    "Fant ${avvik.size} samværsklasse-avvik for vedtak $vedtaksid (sak $saksnummer) " +
+                        "(evnesprekkEndring=${avvik.any { it.evnesprekkGammel != it.evnesprekkNy }}, " +
+                        "beløpEndring=${avvik.any { it.beregnetBeløpDiff != null && it.beregnetBeløpDiff.compareTo(BigDecimal.ZERO) != 0 }})"
+                }
             }
             avvik
         } catch (e: Exception) {
@@ -117,11 +126,17 @@ class SjekkLøpendeBidragService(
             gyldigTidspunkt = gyldigTidspunkt,
         )
 
-        return finnSamværsavvik(
+        val avvik = finnSamværsavvik(
             gamlePerioder = gamlePerioder,
             nyeLøpendeBidrag = nyeLøpendeBidrag,
             grunnlagListe = vedtak.grunnlagListe,
         )
+
+        return if (avvik.isNotEmpty()) {
+            beregningService.berikAvvikMedBeregning(vedtak, nyeLøpendeBidrag, avvik)
+        } else {
+            avvik
+        }
     }
 
     private fun hentHistoriskeLøpendeBidrag(
@@ -237,9 +252,9 @@ class SjekkLøpendeBidragService(
                         løpendeBidrag = nyLøpendePeriode.løpendeBeløp,
                         samværsklasseGammel = gammel.samværsklasse,
                         samværsklasseNy = nyLøpendePeriode.samværsklasse,
-                        totalUGammel = totalUGammelNok,
-                        totalUNy = totalUNyNok,
-                        totalUDiff = totalUDiffNok,
+                        beregnetTotalbidragGammel = totalUGammelNok,
+                        beregnetTotalbidragNy = totalUNyNok,
+                        beregnetTotalbidragDiff = totalUDiffNok,
                     ),
                 )
             }

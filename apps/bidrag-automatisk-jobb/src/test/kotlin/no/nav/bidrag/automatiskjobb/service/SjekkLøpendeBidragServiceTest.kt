@@ -55,6 +55,7 @@ class SjekkLøpendeBidragServiceTest {
     private val bidragVedtakConsumer: BidragVedtakConsumer = mockk()
     private val bidragBeløpshistorikkConsumer: BidragBeløpshistorikkConsumer = mockk()
     private val hentLøpendeBidragService: HentLøpendeBidragService = mockk()
+    private val beregningService: SjekkLøpendeBidragBeregningService = mockk()
     private val persistenceService: LøpendeBidragSjekkPersistenceService = mockk(relaxed = true)
     private lateinit var service: SjekkLøpendeBidragService
 
@@ -77,10 +78,12 @@ class SjekkLøpendeBidragServiceTest {
                 belopFradrag = BigDecimal("1200.00"),
             ),
         )
+        every { beregningService.berikAvvikMedBeregning(any(), any(), any()) } answers { thirdArg() }
         service = SjekkLøpendeBidragService(
             bidragVedtakConsumer = bidragVedtakConsumer,
             bidragBeløpshistorikkConsumer = bidragBeløpshistorikkConsumer,
             hentLøpendeBidragService = hentLøpendeBidragService,
+            beregningService = beregningService,
             persistenceService = persistenceService,
         )
     }
@@ -126,7 +129,7 @@ class SjekkLøpendeBidragServiceTest {
                     sak = Saksnummer("2300009"),
                     skyldner = bpIdent,
                     kravhaver = løpendeBarnIdent,
-                    gyldigTidspunkt = vedtakstidspunkt,
+                    gyldigTidspunkt = vedtakstidspunkt.minusSeconds(1),
                 ),
             )
         } returns historiskStønad
@@ -153,7 +156,7 @@ class SjekkLøpendeBidragServiceTest {
                 bpIdent = bpIdent,
                 løpendeBidrag = forventetHistoriskLøpendeBidrag,
                 beregningsperiode = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 6)),
-                gyldigTidspunkt = vedtakstidspunkt,
+                gyldigTidspunkt = vedtakstidspunkt.minusSeconds(1),
             )
         } returns listOf(
             LøpendeBidragMedBeregning(
@@ -197,9 +200,9 @@ class SjekkLøpendeBidragServiceTest {
         rad.løpendeBidrag shouldBe BigDecimal("3000.00")
         rad.samværsklasseGammel shouldBe Samværsklasse.SAMVÆRSKLASSE_2
         rad.samværsklasseNy shouldBe Samværsklasse.SAMVÆRSKLASSE_1
-        rad.totalUGammel shouldBe BigDecimal("4200.00")
-        rad.totalUNy shouldBe BigDecimal("3500.00")
-        rad.totalUDiff shouldBe BigDecimal("-700.00")
+        rad.beregnetTotalbidragGammel shouldBe BigDecimal("4200.00")
+        rad.beregnetTotalbidragNy shouldBe BigDecimal("3500.00")
+        rad.beregnetTotalbidragDiff shouldBe BigDecimal("-700.00")
     }
 
     @Test
@@ -233,7 +236,7 @@ class SjekkLøpendeBidragServiceTest {
         )
 
         every {
-            hentLøpendeBidragService.hentLøpendeBidragMedBeregning(eq(bpIdent), any(), any(), eq(vedtakstidspunkt))
+            hentLøpendeBidragService.hentLøpendeBidragMedBeregning(eq(bpIdent), any(), any(), eq(vedtakstidspunkt.minusSeconds(1)))
         } returns listOf(
             LøpendeBidragMedBeregning(
                 sak = Saksnummer("2300009"),
@@ -267,6 +270,7 @@ class SjekkLøpendeBidragServiceTest {
 
         // Then
         avvik.shouldBeEmpty()
+        verify(exactly = 0) { beregningService.berikAvvikMedBeregning(any(), any(), any()) }
     }
 
     @Test
@@ -290,7 +294,7 @@ class SjekkLøpendeBidragServiceTest {
 
         every {
             bidragBeløpshistorikkConsumer.hentHistoriskeStønader(
-                match { it.gyldigTidspunkt == opprettetTidspunkt },
+                match { it.gyldigTidspunkt == opprettetTidspunkt.minusSeconds(1) },
             )
         } returns opprettHistoriskStønad(
             sak = "2300009",
@@ -303,7 +307,7 @@ class SjekkLøpendeBidragServiceTest {
         )
 
         every {
-            hentLøpendeBidragService.hentLøpendeBidragMedBeregning(eq(bpIdent), any(), any(), eq(opprettetTidspunkt))
+            hentLøpendeBidragService.hentLøpendeBidragMedBeregning(eq(bpIdent), any(), any(), eq(opprettetTidspunkt.minusSeconds(1)))
         } returns listOf(
             LøpendeBidragMedBeregning(
                 sak = Saksnummer("2300009"),
@@ -331,9 +335,9 @@ class SjekkLøpendeBidragServiceTest {
         rad.vedtaksidLøpendeBidrag shouldBe 77
         rad.samværsklasseGammel shouldBe Samværsklasse.SAMVÆRSKLASSE_2
         rad.samværsklasseNy.shouldBeNull()
-        rad.totalUGammel shouldBe BigDecimal("4200.00")
-        rad.totalUNy shouldBe BigDecimal("3000.00")
-        rad.totalUDiff shouldBe BigDecimal("-1200.00")
+        rad.beregnetTotalbidragGammel shouldBe BigDecimal("4200.00")
+        rad.beregnetTotalbidragNy shouldBe BigDecimal("3000.00")
+        rad.beregnetTotalbidragDiff shouldBe BigDecimal("-1200.00")
     }
 
     @Test

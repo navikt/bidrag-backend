@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.tags.Tag
 import no.nav.bidrag.automatiskjobb.batch.lopendebidrag.SjekkLøpendeBidragBatch
 import no.nav.bidrag.automatiskjobb.persistence.entity.LøpendeBidragAvvikData
+import no.nav.bidrag.automatiskjobb.persistence.entity.LøpendeBidragSjekk
 import no.nav.bidrag.automatiskjobb.persistence.entity.enums.LøpendeBidragSjekkStatus
 import no.nav.bidrag.automatiskjobb.persistence.repository.LøpendeBidragSjekkRepository
 import no.nav.bidrag.automatiskjobb.service.SjekkLøpendeBidragService
@@ -80,7 +81,7 @@ class SjekkLøpendeBidragBatchController(
         val sjekk = sjekkRepository.findByVedtaksid(vedtaksid)
         val avvik = sjekk?.avvik
             ?.sortedBy { it.periode.fom }
-            ?.map { it.tilRapportDto(vedtaksid) }
+            ?.map { it.tilRapportDto(sjekk) }
             ?: emptyList()
 
         return ResponseEntity.ok(
@@ -141,6 +142,12 @@ class SjekkLøpendeBidragBatchController(
                         it.totalUGammel ?: "",
                         it.totalUNy ?: "",
                         it.totalUDiff ?: "",
+                        it.evnesprekkGammel ?: "",
+                        it.evnesprekkNy ?: "",
+                        it.beregnetBeløpGammel ?: "",
+                        it.beregnetBeløpNy ?: "",
+                        it.beregnetBeløpDiff ?: "",
+                        it.beregningFeilmelding ?: "",
                     ).joinToString(";"),
                 )
             }
@@ -156,11 +163,11 @@ class SjekkLøpendeBidragBatchController(
         .flatMap { sjekk ->
             sjekk.avvik
                 .sortedBy { it.periode.fom }
-                .map { it.tilRapportDto(sjekk.vedtaksid) }
+                .map { it.tilRapportDto(sjekk) }
         }
 
-    private fun LøpendeBidragAvvikData.tilRapportDto(vedtaksid: Int) = LøpendeBidragAvvikRapportDto(
-        vedtaksid = vedtaksid,
+    private fun LøpendeBidragAvvikData.tilRapportDto(sjekk: LøpendeBidragSjekk) = LøpendeBidragAvvikRapportDto(
+        vedtaksid = sjekk.vedtaksid,
         saksnummer = saksnummer,
         barnIdent = barnIdent,
         stønadstype = stønadstype,
@@ -169,15 +176,22 @@ class SjekkLøpendeBidragBatchController(
         løpendeBidrag = løpendeBidrag,
         samværsklasseGammel = samværsklasseGammel,
         samværsklasseNy = samværsklasseNy,
-        totalUGammel = totalUGammel,
-        totalUNy = totalUNy,
-        totalUDiff = totalUDiff,
+        totalUGammel = beregnetTotalbidragGammel,
+        totalUNy = beregnetTotalbidragNy,
+        totalUDiff = beregnetTotalbidragDiff,
+        evnesprekkGammel = evnesprekkGammel,
+        evnesprekkNy = evnesprekkNy,
+        beregnetBeløpGammel = beregnetBeløpGammel,
+        beregnetBeløpNy = beregnetBeløpNy,
+        beregnetBeløpDiff = beregnetBeløpDiff,
+        beregningFeilmelding = beregningFeilmelding,
     )
 
     companion object {
         private const val CSV_HEADER =
             "vedtaksid;saksnummer;barnIdent;stonadstype;vedtaksidLopendeBidrag;periode;lopendeBidrag;" +
-                "samvaersklasseGammel;samvaersklasseNy;totalUGammel;totalUNy;totalUDiff"
+                "samvaersklasseGammel;samvaersklasseNy;totalUGammel;totalUNy;totalUDiff;" +
+                "evnesprekkGammel;evnesprekkNy;beregnetBelopGammel;beregnetBelopNy;beregnetBelopDiff;beregningFeilmelding"
     }
 }
 
@@ -211,4 +225,10 @@ data class LøpendeBidragAvvikRapportDto(
     val totalUGammel: BigDecimal?,
     val totalUNy: BigDecimal?,
     val totalUDiff: BigDecimal?,
+    val evnesprekkGammel: Boolean? = null,
+    val evnesprekkNy: Boolean? = null,
+    val beregnetBeløpGammel: BigDecimal? = null,
+    val beregnetBeløpNy: BigDecimal? = null,
+    val beregnetBeløpDiff: BigDecimal? = null,
+    val beregningFeilmelding: String? = null,
 )

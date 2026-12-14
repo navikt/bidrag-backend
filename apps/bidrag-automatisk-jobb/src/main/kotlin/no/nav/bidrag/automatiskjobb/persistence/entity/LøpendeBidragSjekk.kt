@@ -28,9 +28,15 @@ data class LøpendeBidragAvvikData(
     val løpendeBidrag: BigDecimal? = null,
     val samværsklasseGammel: Samværsklasse? = null,
     val samværsklasseNy: Samværsklasse? = null,
-    val totalUGammel: BigDecimal? = null,
-    val totalUNy: BigDecimal? = null,
-    val totalUDiff: BigDecimal? = null,
+    val beregnetTotalbidragGammel: BigDecimal? = null,
+    val beregnetTotalbidragNy: BigDecimal? = null,
+    val beregnetTotalbidragDiff: BigDecimal? = null,
+    val evnesprekkGammel: Boolean? = null,
+    val evnesprekkNy: Boolean? = null,
+    val beregnetBeløpGammel: BigDecimal? = null,
+    val beregnetBeløpNy: BigDecimal? = null,
+    val beregnetBeløpDiff: BigDecimal? = null,
+    val beregningFeilmelding: String? = null,
 )
 
 @Entity(name = "lopende_bidrag_sjekk")
