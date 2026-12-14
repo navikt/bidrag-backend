@@ -8,6 +8,7 @@ import no.nav.bidrag.behandling.database.datamodell.hentSisteGrunnlagSomGjelderB
 import no.nav.bidrag.behandling.database.datamodell.hentSisteGrunnlagSomGjelderRolle
 import no.nav.bidrag.behandling.database.datamodell.konvertereData
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
+import no.nav.bidrag.behandling.transformers.erBegrensetAvForskotteringsloven
 import no.nav.bidrag.behandling.transformers.erTattOppEtterForskotteringsloven
 import no.nav.bidrag.behandling.transformers.grunnlag.tilGrunnlagsreferanse
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.byggGrunnlagBeløpshistorikkBidrag
@@ -47,9 +48,11 @@ class BarnebidragGrunnlagInnhenting(
             return emptySet()
         }
         // Klage eller omgjøring av et bidrag som er tatt opp etter forskotteringsloven § 3: hjemmelen vurderes mot forskuddet slik det er
-        // nå, og bidraget som løp før vedtaket som omgjøres er det løpende bidraget.
+        // nå, og bidraget som løp før vedtaket som omgjøres er det løpende bidraget. Det gjelder også bidraget til et revurderingsbarn
+        // som bare kan endres etter barnelova § 75 andre ledd.
         val erTattOppEtterForskotteringsloven = behandling.erTattOppEtterForskotteringsloven(søknadsbarn)
-        val erOmgjøringEtterForskotteringsloven = behandling.erKlageEllerOmgjøring && erTattOppEtterForskotteringsloven
+        val erOmgjøringEtterForskotteringsloven =
+            behandling.erKlageEllerOmgjøring && behandling.erBegrensetAvForskotteringsloven(søknadsbarn)
         if (erTattOppEtterForskotteringsloven) {
             val grunnlag =
                 behandling.byggGrunnlagBeløpshistorikkForskudd(

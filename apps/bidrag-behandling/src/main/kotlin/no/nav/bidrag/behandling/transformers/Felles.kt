@@ -237,6 +237,16 @@ fun Behandling.erTattOppEtterForskotteringsloven(søknadsbarn: Rolle): Boolean =
 
 fun Behandling.harBarnTattOppEtterForskotteringsloven(): Boolean = søknadsbarn.any { erTattOppEtterForskotteringsloven(it) }
 
+// Et revurderingsbarn er ikke selv tatt opp etter forskotteringsloven. Når alle de andre barna i behandlingen er det, kan bidraget til
+// revurderingsbarnet bare endres etter barnelova § 75 andre ledd, og løper ellers videre uendret.
+fun Behandling.erBegrensetAvForskotteringsloven(søknadsbarn: Rolle): Boolean = erTattOppEtterForskotteringsloven(søknadsbarn) ||
+    (
+        søknadsbarn.erRevurderingsbarn &&
+            this.søknadsbarn.filter { !it.erRevurderingsbarn }.let { andreBarn ->
+                andreBarn.isNotEmpty() && andreBarn.all { erTattOppEtterForskotteringsloven(it) }
+            }
+        )
+
 // Hjemlene partene til barnet kan være varslet om. Et revurderingsbarn er ikke selv tatt opp etter forskotteringsloven, men alle parter i en
 // forholdsmessig fordeling skal varsles. Partene til revurderingsbarnet kan derfor være varslet om barnelova § 75 andre ledd når et annet
 // barn i behandlingen er tatt opp etter forskotteringsloven.

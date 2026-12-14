@@ -13,6 +13,10 @@ import io.mockk.slot
 import no.nav.bidrag.behandling.consumer.BidragBeløpshistorikkConsumer
 import no.nav.bidrag.behandling.database.datamodell.Behandling
 import no.nav.bidrag.behandling.database.datamodell.Grunnlag
+import no.nav.bidrag.behandling.database.datamodell.Rolle
+import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordeling
+import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordelingRolle
+import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordelingSøknadBarn
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
 import no.nav.bidrag.behandling.service.BarnebidragGrunnlagInnhenting
 import no.nav.bidrag.behandling.transformers.grunnlag.tilGrunnlagsreferanse
@@ -21,9 +25,11 @@ import no.nav.bidrag.behandling.utils.testdata.SAKSNUMMER
 import no.nav.bidrag.behandling.utils.testdata.opprettGyldigBehandlingForBeregningOgVedtak
 import no.nav.bidrag.behandling.utils.testdata.opprettStønadDto
 import no.nav.bidrag.behandling.utils.testdata.opprettStønadPeriodeDto
+import no.nav.bidrag.behandling.utils.testdata.testdataBarn2
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
+import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
@@ -290,6 +296,56 @@ class BarnebidragGrunnlagInnhentingTest {
             .first()
             .beløp shouldBe BigDecimal(1900)
     }
+
+    @Test
+    fun `skal bruke bidraget fra før vedtaket som omgjøres for revurderingsbarn i klage på begrenset revurdering`() {
+        val behandling = opprettBehandlingMedBeløpshistorikkFørOgEtterVedtaketSomOmgjøres(Behandlingstype.KLAGE_BEGRENSET_SATS)
+        val revurderingsbarn = behandling.søknadsbarn.first()
+        val barnTattOppEtterForskotteringsloven =
+            Rolle(
+                ident = testdataBarn2.ident,
+                rolletype = Rolletype.BARN,
+                behandling = behandling,
+                fødselsdato = testdataBarn2.fødselsdato,
+                id = 55,
+            )
+        behandling.roller.add(barnTattOppEtterForskotteringsloven)
+        behandling.forholdsmessigFordeling = ForholdsmessigFordeling(erHovedbehandling = true)
+        barnTattOppEtterForskotteringsloven.forholdsmessigFordeling =
+            behandling.rolleIForholdsmessigFordeling(100, Behandlingstype.KLAGE_BEGRENSET_SATS, erRevurdering = false)
+        revurderingsbarn.forholdsmessigFordeling =
+            behandling.rolleIForholdsmessigFordeling(101, Behandlingstype.FORHOLDSMESSIG_FORDELING_KLAGE, erRevurdering = true)
+
+        val grunnlagsliste = barnebidragGrunnlagInnhenting.byggGrunnlagBeløpshistorikk(behandling, revurderingsbarn)
+
+        // Revurderingsbarnet er ikke tatt opp etter forskotteringsloven, og har derfor ikke forskudd som grunnlag
+        grunnlagsliste.map { it.type } shouldBe listOf(Grunnlagstype.BELØPSHISTORIKK_BIDRAG)
+        grunnlagsliste
+            .first()
+            .innholdTilObjekt<BeløpshistorikkGrunnlag>()
+            .beløpshistorikk
+            .first()
+            .beløp shouldBe BigDecimal(1000)
+    }
+
+    private fun Behandling.rolleIForholdsmessigFordeling(søknadsid: Long, behandlingstype: Behandlingstype, erRevurdering: Boolean) = ForholdsmessigFordelingRolle(
+        tilhørerSak = saksnummer,
+        behandlerenhet = behandlerEnhet,
+        delAvOpprinneligBehandling = !erRevurdering,
+        erRevurdering = erRevurdering,
+        bidragsmottaker = bidragsmottaker?.ident,
+        søknader = mutableSetOf(
+            ForholdsmessigFordelingSøknadBarn(
+                mottattDato = mottattdato,
+                søknadFomDato = søktFomDato,
+                søktAvType = soknadFra,
+                søknadsid = søknadsid,
+                behandlingstype = behandlingstype,
+                behandlingstema = null,
+                saksnummer = saksnummer,
+            ),
+        ),
+    )
 
     @Test
     fun `skal bruke 18-årsbidraget fra før vedtaket som omgjøres i klage på begrenset revurdering`() {
