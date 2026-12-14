@@ -23,6 +23,7 @@ import no.nav.bidrag.behandling.transformers.grunnlag.tilGrunnlagsreferanse
 import no.nav.bidrag.behandling.transformers.vedtak.personIdentNav
 import no.nav.bidrag.behandling.utils.testdata.SAKSNUMMER
 import no.nav.bidrag.behandling.utils.testdata.opprettGyldigBehandlingForBeregningOgVedtak
+import no.nav.bidrag.behandling.utils.testdata.opprettRolleIForholdsmessigFordeling
 import no.nav.bidrag.behandling.utils.testdata.opprettStønadDto
 import no.nav.bidrag.behandling.utils.testdata.opprettStønadPeriodeDto
 import no.nav.bidrag.behandling.utils.testdata.testdataBarn2
@@ -312,9 +313,9 @@ class BarnebidragGrunnlagInnhentingTest {
         behandling.roller.add(barnTattOppEtterForskotteringsloven)
         behandling.forholdsmessigFordeling = ForholdsmessigFordeling(erHovedbehandling = true)
         barnTattOppEtterForskotteringsloven.forholdsmessigFordeling =
-            behandling.rolleIForholdsmessigFordeling(100, Behandlingstype.KLAGE_BEGRENSET_SATS, erRevurdering = false)
+            behandling.opprettRolleIForholdsmessigFordeling(100, Behandlingstype.KLAGE_BEGRENSET_SATS)
         revurderingsbarn.forholdsmessigFordeling =
-            behandling.rolleIForholdsmessigFordeling(101, Behandlingstype.FORHOLDSMESSIG_FORDELING_KLAGE, erRevurdering = true)
+            behandling.opprettRolleIForholdsmessigFordeling(101, Behandlingstype.FORHOLDSMESSIG_FORDELING_KLAGE, erRevurdering = true)
 
         val grunnlagsliste = barnebidragGrunnlagInnhenting.byggGrunnlagBeløpshistorikk(behandling, revurderingsbarn)
 
@@ -327,25 +328,6 @@ class BarnebidragGrunnlagInnhentingTest {
             .first()
             .beløp shouldBe BigDecimal(1000)
     }
-
-    private fun Behandling.rolleIForholdsmessigFordeling(søknadsid: Long, behandlingstype: Behandlingstype, erRevurdering: Boolean) = ForholdsmessigFordelingRolle(
-        tilhørerSak = saksnummer,
-        behandlerenhet = behandlerEnhet,
-        delAvOpprinneligBehandling = !erRevurdering,
-        erRevurdering = erRevurdering,
-        bidragsmottaker = bidragsmottaker?.ident,
-        søknader = mutableSetOf(
-            ForholdsmessigFordelingSøknadBarn(
-                mottattDato = mottattdato,
-                søknadFomDato = søktFomDato,
-                søktAvType = soknadFra,
-                søknadsid = søknadsid,
-                behandlingstype = behandlingstype,
-                behandlingstema = null,
-                saksnummer = saksnummer,
-            ),
-        ),
-    )
 
     @Test
     fun `skal bruke 18-årsbidraget fra før vedtaket som omgjøres i klage på begrenset revurdering`() {

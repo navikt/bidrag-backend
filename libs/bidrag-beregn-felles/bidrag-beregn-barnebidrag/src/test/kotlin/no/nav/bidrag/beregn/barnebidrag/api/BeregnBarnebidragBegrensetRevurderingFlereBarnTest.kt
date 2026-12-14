@@ -2,6 +2,7 @@ package no.nav.bidrag.beregn.barnebidrag.api
 
 import com.fasterxml.jackson.databind.node.ObjectNode
 import io.kotest.assertions.assertSoftly
+import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.comparables.shouldBeLessThan
@@ -105,18 +106,23 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
     }
 
     @Test
-    fun `løpende bidrag over forskuddet som løper videre uendret skal telle når evnen vurderes, og evnen fordeles etter beregnet bidrag`() {
-        // Barn A beholder løpende bidrag på 4000, som er høyere enn forskuddet. Evnen på 8297 dekker ikke det løpende bidraget til barn A og
-        // bidraget til barn B. Evnen fordeles da etter det beregnede bidraget for begge barna, og barn B får sin andel.
-        val resultat = beregn(
-            barnA to Barn(løpendeForskudd = 2000, løpendeBidrag = BigDecimal(4000)),
-            barnB to Barn(løpendeForskudd = 7000),
-        )
+    fun `evnen skal fordeles etter beregnet bidrag for begge barna når et løpende bidrag løper videre uendret`() {
+        // Barn A beholder løpende bidrag på 4000, enten fordi det er høyere enn forskuddet eller fordi barn A ikke har forskudd. Evnen på
+        // 8297 dekker ikke det løpende bidraget til barn A og bidraget til barn B. Evnen fordeles da etter det beregnede bidraget for
+        // begge barna, og barn B får sin andel.
+        listOf(2000, null).forEach { løpendeForskuddBarnA ->
+            val resultat = beregn(
+                barnA to Barn(løpendeForskudd = løpendeForskuddBarnA, løpendeBidrag = BigDecimal(4000)),
+                barnB to Barn(løpendeForskudd = 7000),
+            )
 
-        assertSoftly {
-            resultat.sluttberegning(barnA, 2024, 12).uendretBidrag shouldBe true
-            resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(4000)
-            resultat.beløp(barnB, 2024, 12) shouldBe forholdsmessigFordelt
+            withClue("Løpende forskudd for barn A: $løpendeForskuddBarnA") {
+                assertSoftly {
+                    resultat.sluttberegning(barnA, 2024, 12).uendretBidrag shouldBe true
+                    resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(4000)
+                    resultat.beløp(barnB, 2024, 12) shouldBe forholdsmessigFordelt
+                }
+            }
         }
     }
 
@@ -132,22 +138,6 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
             resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(4000)
             // Barn B er eneste barn med beregnet bidrag, og får hele bidraget
             resultat.beløp(barnB, 2024, 12) shouldBe BigDecimal(5610)
-        }
-    }
-
-    @Test
-    fun `løpende bidrag for barn uten forskudd skal telle når evnen vurderes, og evnen fordeles etter beregnet bidrag`() {
-        // Barn A har ikke forskudd og beholder løpende bidrag på 4000. Evnen på 8297 dekker ikke det løpende bidraget til barn A og
-        // bidraget til barn B. Evnen fordeles da etter det beregnede bidraget for begge barna, som når barn A har forskudd under løpende bidrag.
-        val resultat = beregn(
-            barnA to Barn(løpendeForskudd = null, løpendeBidrag = BigDecimal(4000)),
-            barnB to Barn(løpendeForskudd = 7000),
-        )
-
-        assertSoftly {
-            resultat.sluttberegning(barnA, 2024, 12).uendretBidrag shouldBe true
-            resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(4000)
-            resultat.beløp(barnB, 2024, 12) shouldBe forholdsmessigFordelt
         }
     }
 
@@ -349,7 +339,7 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
     }
 
     @Test
-    fun `løpende bidrag for revurderingsbarn uten varsel skal telle når evnen vurderes, og evnen fordeles etter beregnet bidrag`() {
+    fun `evnen skal fordeles etter beregnet bidrag når løpende bidrag for et revurderingsbarn uten varsel løper videre uendret`() {
         // Barn B er revurderingsbarn og beholder løpende bidrag på 4000. Evnen fordeles etter det beregnede bidraget for begge barna.
         val resultat = beregn(
             barnA to Barn(løpendeForskudd = 7000),

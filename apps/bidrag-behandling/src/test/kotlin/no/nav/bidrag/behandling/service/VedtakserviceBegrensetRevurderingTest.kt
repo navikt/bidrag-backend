@@ -34,6 +34,7 @@ import no.nav.bidrag.behandling.utils.testdata.leggTilSamvær
 import no.nav.bidrag.behandling.utils.testdata.opprettAlleAktiveGrunnlagFraFil
 import no.nav.bidrag.behandling.utils.testdata.opprettGyldigBehandlingForBeregningOgVedtak
 import no.nav.bidrag.behandling.utils.testdata.opprettInntekt
+import no.nav.bidrag.behandling.utils.testdata.opprettRolleIForholdsmessigFordeling
 import no.nav.bidrag.behandling.utils.testdata.opprettSakForBehandling
 import no.nav.bidrag.behandling.utils.testdata.opprettStønadDto
 import no.nav.bidrag.behandling.utils.testdata.opprettStønadPeriodeDto
@@ -215,8 +216,8 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
         val (barnBegrensetRevurdering, barnOrdinærSøknad) = behandling.søknadsbarn
         behandling.søknadstype = Behandlingstype.SØKNAD
         behandling.forholdsmessigFordeling = ForholdsmessigFordeling(erHovedbehandling = true)
-        barnBegrensetRevurdering.forholdsmessigFordeling = behandling.søknadIForholdsmessigFordeling(100, Behandlingstype.BEGRENSET_REVURDERING)
-        barnOrdinærSøknad.forholdsmessigFordeling = behandling.søknadIForholdsmessigFordeling(200, Behandlingstype.SØKNAD)
+        barnBegrensetRevurdering.forholdsmessigFordeling = behandling.opprettRolleIForholdsmessigFordeling(100, Behandlingstype.BEGRENSET_REVURDERING)
+        barnOrdinærSøknad.forholdsmessigFordeling = behandling.opprettRolleIForholdsmessigFordeling(200, Behandlingstype.SØKNAD)
         listOf(barnBegrensetRevurdering, barnOrdinærSøknad).forEach {
             behandling.leggTilGrunnlagBeløpshistorikk(
                 Grunnlagsdatatype.BELØPSHISTORIKK_BIDRAG,
@@ -241,8 +242,8 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
         val (barnBegrensetRevurdering, barnOrdinærSøknad) = behandling.søknadsbarn
         behandling.søknadstype = Behandlingstype.SØKNAD
         behandling.forholdsmessigFordeling = ForholdsmessigFordeling(erHovedbehandling = true)
-        barnBegrensetRevurdering.forholdsmessigFordeling = behandling.søknadIForholdsmessigFordeling(100, Behandlingstype.BEGRENSET_REVURDERING)
-        barnOrdinærSøknad.forholdsmessigFordeling = behandling.søknadIForholdsmessigFordeling(200, Behandlingstype.SØKNAD)
+        barnBegrensetRevurdering.forholdsmessigFordeling = behandling.opprettRolleIForholdsmessigFordeling(100, Behandlingstype.BEGRENSET_REVURDERING)
+        barnOrdinærSøknad.forholdsmessigFordeling = behandling.opprettRolleIForholdsmessigFordeling(200, Behandlingstype.SØKNAD)
         // Den ordinære søknaden gjelder fra to år før den begrensede revurderingen
         val søktFra = YearMonth.from(behandling.søktFomDato)
         barnOrdinærSøknad.forholdsmessigFordeling!!.søknader.first().søknadFomDato = behandling.søktFomDato.minusYears(2)
@@ -471,26 +472,6 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
         every { sakConsumer.hentSak(any()) } returns opprettSakForBehandling(behandling)
         return behandling
     }
-
-    private fun Behandling.søknadIForholdsmessigFordeling(søknadsid: Long, behandlingstype: Behandlingstype) = ForholdsmessigFordelingRolle(
-        tilhørerSak = saksnummer,
-        behandlerenhet = behandlerEnhet,
-        delAvOpprinneligBehandling = true,
-        erRevurdering = false,
-        bidragsmottaker = bidragsmottaker?.ident,
-        søknader =
-        mutableSetOf(
-            ForholdsmessigFordelingSøknadBarn(
-                mottattDato = mottattdato,
-                søknadFomDato = søktFomDato,
-                søktAvType = soknadFra,
-                søknadsid = søknadsid,
-                behandlingstype = behandlingstype,
-                behandlingstema = null,
-                saksnummer = saksnummer,
-            ),
-        ),
-    )
 
     private fun Behandling.leggTilForskudd(vararg perioder: ÅrMånedsperiode) = leggTilForskudd(søknadsbarn.first(), *perioder)
 

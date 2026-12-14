@@ -35,6 +35,7 @@ import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.byggGrunnl
 import no.nav.bidrag.behandling.utils.testdata.opprettGyldigBehandlingForBeregningOgVedtak
 import no.nav.bidrag.behandling.utils.testdata.opprettInntekt
 import no.nav.bidrag.behandling.utils.testdata.opprettInntektsposter
+import no.nav.bidrag.behandling.utils.testdata.opprettRolleIForholdsmessigFordeling
 import no.nav.bidrag.behandling.utils.testdata.testdataBarn1
 import no.nav.bidrag.behandling.utils.testdata.testdataBarn2
 import no.nav.bidrag.behandling.utils.testdata.testdataHusstandsmedlem1
@@ -755,35 +756,15 @@ class VirkningstidspunktServiceTest : CommonMockServiceTest() {
             revurderingsbarn: Rolle,
             sakRevurderingsbarn: String = saksnummer,
         ) {
-            fun søknader(søknadsid: Long, behandlingstype: Behandlingstype) = mutableSetOf(
-                ForholdsmessigFordelingSøknadBarn(
-                    mottattDato = mottattdato,
-                    søknadFomDato = søktFomDato,
-                    søktAvType = soknadFra,
-                    søknadsid = søknadsid,
-                    behandlingstype = behandlingstype,
-                    behandlingstema = null,
-                    saksnummer = saksnummer,
-                ),
-            )
             forholdsmessigFordeling = ForholdsmessigFordeling(erHovedbehandling = true)
             barnTattOppEtterForskotteringsloven.forholdsmessigFordeling =
-                ForholdsmessigFordelingRolle(
-                    tilhørerSak = saksnummer,
-                    behandlerenhet = behandlerEnhet,
-                    delAvOpprinneligBehandling = true,
-                    erRevurdering = false,
-                    bidragsmottaker = bidragsmottaker?.ident,
-                    søknader = søknader(100, Behandlingstype.BEGRENSET_REVURDERING),
-                )
+                opprettRolleIForholdsmessigFordeling(100, Behandlingstype.BEGRENSET_REVURDERING)
             revurderingsbarn.forholdsmessigFordeling =
-                ForholdsmessigFordelingRolle(
-                    tilhørerSak = sakRevurderingsbarn,
-                    behandlerenhet = behandlerEnhet,
-                    delAvOpprinneligBehandling = false,
+                opprettRolleIForholdsmessigFordeling(
+                    200,
+                    Behandlingstype.FORHOLDSMESSIG_FORDELING,
                     erRevurdering = true,
-                    bidragsmottaker = bidragsmottaker?.ident,
-                    søknader = søknader(200, Behandlingstype.FORHOLDSMESSIG_FORDELING),
+                    tilhørerSak = sakRevurderingsbarn,
                 )
         }
 
