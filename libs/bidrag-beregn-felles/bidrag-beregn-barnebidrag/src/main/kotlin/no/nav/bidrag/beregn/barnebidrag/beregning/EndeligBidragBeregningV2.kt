@@ -73,46 +73,48 @@ internal object EndeligBidragBeregningV2 {
         val uMinusNettoBarnetilleggBM = underholdskostnad - nettoBarnetilleggBM
         val bpAndelAvUMinusSamværsfradrag = bpAndelBeløp - samværsfradrag
         val bidragTilFordelingFørForskudd = minOf(uMinusNettoBarnetilleggBM, bpAndelAvUMinusSamværsfradrag) + samværsfradrag
-        // Begrenset revurdering: når forskotteringsloven § 3 er eneste hjemmel kan bidraget ikke settes høyere enn forskuddet. Da er det
-        // forskuddet (pluss samværsfradraget, som trekkes fra til slutt) som skal dekkes av evnen til BP.
-        val forskuddMedSamværsfradrag = grunnlag.forskuddBeregningGrunnlag?.let { it.løpendeForskudd + samværsfradrag }
-        // Et løpende bidrag løper videre uendret når det er høyere enn forskuddet, eller når perioden ikke har hjemmel til å endre bidraget.
-        // Da er det det løpende bidraget BP betaler, og det er det beløpet evnen skal dekke før resten av evnen fordeles mellom de andre barna.
-        val videreførtLøpendeBidrag = grunnlag.løpendeBidragUtenHjemmelBeregningGrunnlag?.løpendeBidrag
-            ?: grunnlag.forskuddBeregningGrunnlag?.let { forskudd -> forskudd.løpendeBidrag?.takeIf { it > forskudd.løpendeForskudd } }
-        val erBegrensetTilForskudd =
-            videreførtLøpendeBidrag == null && forskuddMedSamværsfradrag != null && bidragTilFordelingFørForskudd > forskuddMedSamværsfradrag
-        val bidragTilFordeling = when {
-            videreførtLøpendeBidrag != null -> videreførtLøpendeBidrag + samværsfradrag
-            erBegrensetTilForskudd -> forskuddMedSamværsfradrag!!
-            else -> bidragTilFordelingFørForskudd
-        }
-        val nettoBidragEtterBarnetilleggBM = maxOf(bidragTilFordeling - samværsfradrag, BigDecimal.ZERO)
-        // Uten sjekken på barnetillegg blir flagget satt når U er 0 (f.eks. ved forpleining), selv om BM ikke har barnetillegg
-        val erBidragJustertForNettoBarnetilleggBM =
-            nettoBarnetilleggBM > BigDecimal.ZERO && uMinusNettoBarnetilleggBM == bidragTilFordeling - samværsfradrag
-
         // Sjekker om perioden vil gi avslag. Dette vil resultere i at det ikke mappes ut noe grunnlagsobjekt for denne perioden.
         val barnetErSelvforsørget = grunnlag.bpAndelUnderholdskostnadBeregningGrunnlag.barnetErSelvforsørget
         val søknadsbarnetBorHosBP = grunnlag.søknadsbarnetBorHosBpGrunnlag.søknadsbarnetBorHosBp
         val bidragIkkeBeregnetDeltBosted =
             erBpsAndelUnder50ProsentVedDeltBosted(grunnlag.bidragspliktigesAndelDeltBostedBeregningGrunnlag, grunnlag.bpAndelUnderholdskostnadBeregningGrunnlag)
         val forpleiningDekkerUnderholdskostnaden = grunnlag.underholdskostnadBeregningGrunnlag.erDekketAvForpleining()
+        val girAvslag = barnetErSelvforsørget || søknadsbarnetBorHosBP || bidragIkkeBeregnetDeltBosted || forpleiningDekkerUnderholdskostnaden
+
+        // Begrenset revurdering: når det vurderes om BP har evne til å dekke bidragene, teller et bidrag med det beløpet BP kan komme til
+        // å betale. Når forskotteringsloven § 3 er eneste hjemmel kan bidraget ikke settes høyere enn forskuddet, og da teller forskuddet
+        // (pluss samværsfradraget, som trekkes fra til slutt).
+        val forskuddMedSamværsfradrag = grunnlag.forskuddBeregningGrunnlag?.let { it.løpendeForskudd + samværsfradrag }
+        // Et løpende bidrag løper videre uendret når det er høyere enn forskuddet, eller når perioden ikke har hjemmel til å endre bidraget.
+        // Da er det det løpende bidraget BP betaler, og det er det beløpet som teller når evnen vurderes.
+        val videreførtLøpendeBidrag = grunnlag.løpendeBidragUtenHjemmelBeregningGrunnlag?.løpendeBidrag
+            ?: grunnlag.forskuddBeregningGrunnlag?.let { forskudd -> forskudd.løpendeBidrag?.takeIf { it > forskudd.løpendeForskudd } }
+        val erBegrensetTilForskudd =
+            videreførtLøpendeBidrag == null && forskuddMedSamværsfradrag != null && bidragTilFordelingFørForskudd > forskuddMedSamværsfradrag
+        val bidragTilEvnevurdering = when {
+            videreførtLøpendeBidrag != null -> videreførtLøpendeBidrag + samværsfradrag
+            erBegrensetTilForskudd -> forskuddMedSamværsfradrag
+            else -> null
+        }
+        // Har BP ikke evne, fordeles evnen etter det beregnede bidraget for alle barna, også for barn der bidraget ikke kan endres til det
+        // beregnede beløpet. Et barn der perioden ellers ville gitt avslag har ikke noe beregnet bidrag.
+        val bidragTilFordeling = if (videreførtLøpendeBidrag != null && girAvslag) BigDecimal.ZERO else bidragTilFordelingFørForskudd
+        val nettoBidragEtterBarnetilleggBM = maxOf(bidragTilFordeling - samværsfradrag, BigDecimal.ZERO)
+        // Uten sjekken på barnetillegg blir flagget satt når U er 0 (f.eks. ved forpleining), selv om BM ikke har barnetillegg
+        val erBidragJustertForNettoBarnetilleggBM =
+            nettoBarnetilleggBM > BigDecimal.ZERO && uMinusNettoBarnetilleggBM == bidragTilFordeling - samværsfradrag
 
         return BidragTilFordelingBeregningResultat(
             uMinusNettoBarnetilleggBM = uMinusNettoBarnetilleggBM.avrundetMedToDesimaler,
             bpAndelAvUMinusSamværsfradrag = bpAndelAvUMinusSamværsfradrag.avrundetMedToDesimaler,
             bidragTilFordeling = bidragTilFordeling.avrundetMedToDesimaler,
+            bidragTilEvnevurdering = bidragTilEvnevurdering?.avrundetMedToDesimaler,
             nettoBidragEtterBarnetilleggBM = nettoBidragEtterBarnetilleggBM.avrundetMedToDesimaler,
             bruttoBidragEtterBarnetilleggBM = bidragTilFordeling.avrundetMedToDesimaler,
             erBidragJustertForNettoBarnetilleggBM = erBidragJustertForNettoBarnetilleggBM,
-            // Et løpende bidrag som løper videre uendret skal dekkes av evnen, også når perioden ellers ville gitt avslag. Uten hjemmel til
-            // å endre bidraget og uten løpende bidrag betaler BP ikke noe for barnet, og barnet deltar ikke i fordelingen.
-            erAvslag = videreførtLøpendeBidrag == null &&
-                (
-                    grunnlag.løpendeBidragUtenHjemmelBeregningGrunnlag != null ||
-                        barnetErSelvforsørget || søknadsbarnetBorHosBP || bidragIkkeBeregnetDeltBosted || forpleiningDekkerUnderholdskostnaden
-                    ),
+            // Et løpende bidrag som løper videre uendret teller når evnen vurderes, også når perioden ellers ville gitt avslag. Uten hjemmel
+            // til å endre bidraget og uten løpende bidrag betaler BP ikke noe for barnet, og barnet deltar ikke i fordelingen.
+            erAvslag = videreførtLøpendeBidrag == null && (grunnlag.løpendeBidragUtenHjemmelBeregningGrunnlag != null || girAvslag),
             erBegrensetTilForskudd = erBegrensetTilForskudd,
             erLøpendeBidragVidereført = videreførtLøpendeBidrag != null,
             grunnlagsreferanseListe = listOfNotNull(
@@ -133,11 +135,19 @@ internal object EndeligBidragBeregningV2 {
                 grunnlag.bidragTilFordelingLøpendeBidragBeregningGrunnlagListe.sumOf { it.bidragTilFordeling } +
                 grunnlag.bidragTilFordelingPrivatAvtaleBeregningGrunnlagListe.sumOf { it.bidragTilFordeling }
             ).avrundetMedToDesimaler,
+        // Bare satt når minst ett av barna teller med et annet beløp når evnen vurderes enn når evnen fordeles
+        sumBidragTilEvnevurdering = if (grunnlag.bidragTilFordelingBeregningGrunnlagListe.any { it.bidragTilEvnevurdering != null }) {
+            (
+                grunnlag.bidragTilFordelingBeregningGrunnlagListe.sumOf { it.bidragTilEvnevurdering ?: it.bidragTilFordeling } +
+                    grunnlag.bidragTilFordelingLøpendeBidragBeregningGrunnlagListe.sumOf { it.bidragTilFordeling } +
+                    grunnlag.bidragTilFordelingPrivatAvtaleBeregningGrunnlagListe.sumOf { it.bidragTilFordeling }
+                ).avrundetMedToDesimaler
+        } else {
+            null
+        },
         sumPrioriterteBidragTilFordeling = (
-            // Bidrag som løper videre uendret i en begrenset revurdering kan ikke reduseres, og dekkes derfor av evnen først
-            grunnlag.bidragTilFordelingBeregningGrunnlagListe.filter { it.erLøpendeBidragVidereført }.sumOf { it.bidragTilFordeling } +
-                grunnlag.bidragTilFordelingLøpendeBidragBeregningGrunnlagListe.filter { !it.erNorskBidrag || it.erOppfostringsbidrag }
-                    .sumOf { it.bidragTilFordeling } +
+            grunnlag.bidragTilFordelingLøpendeBidragBeregningGrunnlagListe.filter { !it.erNorskBidrag || it.erOppfostringsbidrag }
+                .sumOf { it.bidragTilFordeling } +
                 grunnlag.bidragTilFordelingPrivatAvtaleBeregningGrunnlagListe.filterNot { it.erNorskBidrag }.sumOf { it.bidragTilFordeling }
             ).avrundetMedToDesimaler,
         erKompletteGrunnlagForAlleLøpendeBidrag = grunnlag.bidragTilFordelingLøpendeBidragBeregningGrunnlagListe.isEmpty(),
@@ -172,13 +182,18 @@ internal object EndeligBidragBeregningV2 {
         val bidragsevne = grunnlag.evne25ProsentAvInntektBeregningGrunnlag.evneJustertFor25ProsentAvInntekt
         val evneJustertForPrioriterteBidrag = maxOf(bidragsevne - sumPrioriterteBidragTilFordeling, BigDecimal.ZERO)
         val andelAvEvneBeløp = evneJustertForPrioriterteBidrag * andelAvSumBidragTilFordeling
-        val bidragEtterFordeling = minOf(bidragTilFordeling, andelAvEvneBeløp)
         // Mangler bidrag til fordeling, gir perioden avslag for barnet (se beregnBidragTilFordeling). Barnet deltar da ikke i
         // fordelingen, og skal ikke utløse forholdsmessig fordeling for de andre barna.
         val erAvslag = grunnlag.bidragTilFordelingBeregningGrunnlag == null
-        // BP har full evne når evnen dekker summen av bidrag til fordeling for alle barna. Et barn med 0 i bidrag til fordeling
+        // BP har full evne når evnen dekker summen av bidragene for alle barna. Et barn med 0 i bidrag til fordeling
         // (f.eks. delt bosted med BPs andel av U på nøyaktig 50 %) sier ingenting om evnen, og vurderes derfor mot summen.
-        val harBPFullEvne = erAvslag || evneJustertForPrioriterteBidrag >= sumBidragTilFordelingJustertForPrioriterteBidrag
+        // I en begrenset revurdering vurderes evnen mot beløpene BP kan komme til å betale, mens fordelingen bruker de beregnede bidragene.
+        val sumBidragTilEvnevurderingJustertForPrioriterteBidrag =
+            grunnlag.sumBidragTilFordelingBeregningGrunnlag.sumBidragTilEvnevurdering?.let { it - sumPrioriterteBidragTilFordeling }
+                ?: sumBidragTilFordelingJustertForPrioriterteBidrag
+        val dekkerEvnenAlleBidragene = evneJustertForPrioriterteBidrag >= sumBidragTilEvnevurderingJustertForPrioriterteBidrag
+        val harBPFullEvne = erAvslag || dekkerEvnenAlleBidragene
+        val bidragEtterFordeling = if (dekkerEvnenAlleBidragene) bidragTilFordeling else minOf(bidragTilFordeling, andelAvEvneBeløp)
 
         val bruttoBidragJustertForEvneOg25Prosent = minOf(bidragTilFordeling, evneJustertForPrioriterteBidrag)
 
@@ -405,11 +420,7 @@ internal object EndeligBidragBeregningV2 {
         // Sammenligningen gjøres etter avrunding til nærmeste tier.
         val løpendeForskudd = begrensetRevurdering?.løpendeForskudd?.avrundetMedNullDesimaler
         if (begrensetRevurdering != null && løpendeForskudd != null && begrensetRevurdering.erBegrensetTilForskudd &&
-            (
-                beregnetBeløp.avrundetTilNærmesteTier > løpendeForskudd ||
-                    // Bidraget er allerede redusert til forskuddet før fordelingen mellom barna
-                    (begrensetRevurdering.erBidragTilFordelingBegrensetTilForskudd && beregnetBeløp.avrundetTilNærmesteTier.compareTo(løpendeForskudd) == 0)
-                )
+            beregnetBeløp.avrundetTilNærmesteTier > løpendeForskudd
         ) {
             return SluttberegningBarnebidragV2BeregningResultat(
                 bidragJustertTilForskuddssats = true,

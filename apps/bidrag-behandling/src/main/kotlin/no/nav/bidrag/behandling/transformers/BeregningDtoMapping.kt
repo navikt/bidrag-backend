@@ -1858,6 +1858,7 @@ private fun List<GrunnlagDto>.byggForholdsmessigFordelingBeregningSumFordeling(
         sumBidragTilFordeling = fraGrunnlag.innhold.sumBidragTilFordeling,
         bidragTilFordelingAlle = bidragTilFordelingAlle,
         sumPrioriterteBidragTilFordeling = fraGrunnlag.innhold.sumPrioriterteBidragTilFordeling,
+        sumBidragTilEvnevurdering = fraGrunnlag.innhold.sumBidragTilEvnevurdering,
         finnesBarnMedLøpendeBidragSomIkkeErSøknadsbarn = bidragTilFordelingAlle.any { !it.erSøknadsbarn && !it.erBidragSomIkkeKanFordeles },
         sumBidragTilFordelingSøknadsbarn =
         bidragTilFordelingAlle

@@ -105,8 +105,8 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         }
 
         // Uten begrenset revurdering er det ingen begrensning til forskuddet, og delberegningene gjøres én gang. Med begrenset revurdering
-        // avgjør den første beregningen hvilke hjemler som gjelder. Deretter fordeles evnen på nytt, der bidrag med forskuddet som eneste
-        // hjemmel er redusert til forskuddet.
+        // avgjør den første beregningen hvilke hjemler som gjelder. Deretter vurderes evnen på nytt, der bidrag med forskuddet som eneste
+        // hjemmel teller med forskuddet. Har BP ikke evne, fordeles evnen etter de beregnede bidragene.
         val grunnlagUtenBegrensningListe = delberegningerFørSluttberegning(
             beregningsperiode = beregningsperiode,
             grunnlagSøknadsbarnListe = grunnlagMedDeltBostedListe,
@@ -144,7 +144,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
     }
 
     // Delberegningene fra bidrag til fordeling til og med bidrag justert for BP barnetillegg. forholdsmessigFordelingHjemmel er bare satt når
-    // bidrag med forskuddet som eneste hjemmel skal reduseres til forskuddet før evnen fordeles.
+    // bidrag med forskuddet som eneste hjemmel skal telle med forskuddet når evnen vurderes.
     private fun delberegningerFørSluttberegning(
         beregningsperiode: ÅrMånedsperiode,
         grunnlagSøknadsbarnListe: List<BeregnGrunnlagJustert>,
@@ -1455,6 +1455,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                             erBidragJustertForNettoBarnetilleggBM = it.resultat.erBidragJustertForNettoBarnetilleggBM,
                             erBegrensetTilForskudd = it.resultat.erBegrensetTilForskudd,
                             erLøpendeBidragVidereført = it.resultat.erLøpendeBidragVidereført,
+                            bidragTilEvnevurdering = it.resultat.bidragTilEvnevurdering,
                         ),
                     ),
                     grunnlagsreferanseListe = it.resultat.grunnlagsreferanseListe.sorted(),
@@ -1499,7 +1500,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                 BidragTilFordelingDelberegningBeregningGrunnlag(
                     referanse = it.referanse,
                     bidragTilFordeling = it.bidragTilFordelingPeriode.bidragTilFordeling,
-                    erLøpendeBidragVidereført = it.bidragTilFordelingPeriode.erLøpendeBidragVidereført,
+                    bidragTilEvnevurdering = it.bidragTilFordelingPeriode.bidragTilEvnevurdering,
                 )
             }
 
@@ -1581,6 +1582,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                         sumBidragTilFordeling = it.resultat.sumBidragTilFordeling,
                         sumPrioriterteBidragTilFordeling = it.resultat.sumPrioriterteBidragTilFordeling,
                         erKompletteGrunnlagForAlleLøpendeBidrag = it.resultat.erKompletteGrunnlagForAlleLøpendeBidrag,
+                        sumBidragTilEvnevurdering = it.resultat.sumBidragTilEvnevurdering,
                     ),
                 ),
                 grunnlagsreferanseListe = it.resultat.grunnlagsreferanseListe.sorted(),
@@ -1692,6 +1694,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                     referanse = it.referanse,
                     sumBidragTilFordeling = it.sumBidragTilFordelingPeriode.sumBidragTilFordeling,
                     sumPrioriterteBidragTilFordeling = it.sumBidragTilFordelingPeriode.sumPrioriterteBidragTilFordeling,
+                    sumBidragTilEvnevurdering = it.sumBidragTilFordelingPeriode.sumBidragTilEvnevurdering,
                 )
             }
             ?: throw IllegalArgumentException("Sum bidrag til fordeling grunnlag mangler for periode $bruddPeriode")
@@ -2116,7 +2119,6 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             løpendeBidrag = løpendeBidrag,
             harHjemmelBarnetillegg = harHjemmelBarnetillegg,
             harHjemmelForholdsmessigFordeling = harHjemmelForholdsmessigFordeling,
-            erBidragTilFordelingBegrensetTilForskudd = bidragTilFordelingBegrensetTilForskuddPeriodeListe.any { it.inneholder(bruddPeriode) },
             referanseListe = listOfNotNull(
                 beløpshistorikkForskuddPeriodeGrunnlag?.referanse.takeIf { løpendeForskudd != null },
                 beløpshistorikkBidragPeriodeGrunnlag?.referanse.takeIf { løpendeBidrag != null },

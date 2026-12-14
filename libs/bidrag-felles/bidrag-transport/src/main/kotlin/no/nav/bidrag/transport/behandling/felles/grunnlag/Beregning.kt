@@ -470,6 +470,8 @@ data class DelberegningBidragTilFordeling(
     val erBidragJustertForNettoBarnetilleggBM: Boolean = false,
     val erBegrensetTilForskudd: Boolean = false,
     val erLøpendeBidragVidereført: Boolean = false,
+    /** Beløpet barnet teller med når det vurderes om BP har evne til å dekke bidragene. Null når det er lik bidragTilFordeling. */
+    val bidragTilEvnevurdering: BigDecimal? = null,
 ) : Delberegning
 
 data class DelberegningSumBidragTilFordeling(
@@ -477,6 +479,8 @@ data class DelberegningSumBidragTilFordeling(
     val sumBidragTilFordeling: BigDecimal,
     val sumPrioriterteBidragTilFordeling: BigDecimal = BigDecimal.ZERO,
     val erKompletteGrunnlagForAlleLøpendeBidrag: Boolean = true,
+    /** Summen evnen til BP vurderes mot. Null når den er lik sumBidragTilFordeling. */
+    val sumBidragTilEvnevurdering: BigDecimal? = null,
 ) : Delberegning
 
 data class DelberegningEvne25ProsentAvInntekt(

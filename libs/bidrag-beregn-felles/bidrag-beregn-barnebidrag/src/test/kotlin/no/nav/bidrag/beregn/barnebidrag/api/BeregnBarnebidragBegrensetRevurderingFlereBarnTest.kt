@@ -37,7 +37,8 @@ import java.time.YearMonth
 /**
  * Begrenset revurdering for to søknadsbarn med samme BP. Fra juli 2024 er bidraget til fordeling 6051 for hvert barn, samværsfradraget
  * er under 500, og BP har en evne på 8297. Evnen dekker dermed ikke begge bidragene, og forholdsmessig fordeling gir 3710 til hvert barn.
- * Et bidrag med forskuddet som eneste hjemmel teller ikke med mer enn forskuddet når evnen fordeles.
+ * Et bidrag med forskuddet som eneste hjemmel teller ikke med mer enn forskuddet når det vurderes om BP har evne til å dekke bidragene.
+ * Har BP ikke evne, fordeles evnen etter de beregnede bidragene for alle barna.
  * Vedtaket fattes i desember 2024, og løpende bidrag er 1000 for begge barna.
  */
 internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest() {
@@ -72,16 +73,18 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
     }
 
     @Test
-    fun `skal fordele evnen på bidrag redusert til forskuddet når partene ikke er varslet om forholdsmessig fordeling`() {
+    fun `skal fordele evnen etter beregnet bidrag for begge barna når evnen ikke dekker bidragene etter reduksjon til forskuddet`() {
         val resultat = beregn(
             barnA to Barn(løpendeForskudd = 2000),
             barnB to Barn(løpendeForskudd = 7000, varsletForholdsmessigFordelingFra = varsletFraStart),
         )
 
-        // Evnen dekker ikke forskuddet til barn A og hele bidraget til barn B, så begge får en andel av evnen
+        // Evnen dekker ikke forskuddet til barn A og hele bidraget til barn B. Evnen fordeles da etter det beregnede bidraget for begge
+        // barna, og andelen til barn A reduseres til forskuddet fordi partene ikke er varslet for barn A.
         assertSoftly {
-            resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(1940)
-            resultat.beløp(barnB, 2024, 12) shouldBe BigDecimal(5470)
+            resultat.sluttberegning(barnA, 2024, 12).bidragJustertTilForskuddssats shouldBe true
+            resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(2000)
+            resultat.beløp(barnB, 2024, 12) shouldBe forholdsmessigFordelt
         }
     }
 
@@ -102,9 +105,9 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
     }
 
     @Test
-    fun `løpende bidrag over forskuddet skal dekkes av evnen før resten fordeles når bidraget løper videre uendret`() {
-        // Barn A beholder løpende bidrag på 4000, som er høyere enn forskuddet. Evnen på 8297 dekker da bidraget og samværsfradraget
-        // til barn A først, og barn B får det som er igjen av evnen etter eget samværsfradrag. Uten dette ville barn B fått 5470.
+    fun `løpende bidrag over forskuddet som løper videre uendret skal telle når evnen vurderes, og evnen fordeles etter beregnet bidrag`() {
+        // Barn A beholder løpende bidrag på 4000, som er høyere enn forskuddet. Evnen på 8297 dekker ikke det løpende bidraget til barn A og
+        // bidraget til barn B. Evnen fordeles da etter det beregnede bidraget for begge barna, og barn B får sin andel.
         val resultat = beregn(
             barnA to Barn(løpendeForskudd = 2000, løpendeBidrag = BigDecimal(4000)),
             barnB to Barn(løpendeForskudd = 7000),
@@ -113,12 +116,12 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
         assertSoftly {
             resultat.sluttberegning(barnA, 2024, 12).uendretBidrag shouldBe true
             resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(4000)
-            resultat.beløp(barnB, 2024, 12) shouldBe BigDecimal(3410)
+            resultat.beløp(barnB, 2024, 12) shouldBe forholdsmessigFordelt
         }
     }
 
     @Test
-    fun `løpende bidrag som løper videre uendret skal dekkes av evnen også når barnet bor hos BP`() {
+    fun `barn som bor hos BP har ikke noe beregnet bidrag og tar ikke del i fordelingen, selv om løpende bidrag løper videre uendret`() {
         val resultat = beregn(
             barnA to Barn(løpendeForskudd = 2000, løpendeBidrag = BigDecimal(4000), borHosBP = true),
             barnB to Barn(løpendeForskudd = 7000),
@@ -127,15 +130,15 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
         assertSoftly {
             resultat.sluttberegning(barnA, 2024, 12).uendretBidrag shouldBe true
             resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(4000)
-            // Barn B får det som er igjen av evnen etter det løpende bidraget til barn A, som når barn A ikke bor hos BP
-            resultat.beløp(barnB, 2024, 12) shouldBe BigDecimal(3410)
+            // Barn B er eneste barn med beregnet bidrag, og får hele bidraget
+            resultat.beløp(barnB, 2024, 12) shouldBe BigDecimal(5610)
         }
     }
 
     @Test
-    fun `løpende bidrag for barn uten forskudd skal dekkes av evnen før resten fordeles når bidraget løper videre uendret`() {
-        // Barn A har ikke forskudd og beholder løpende bidrag på 4000. Evnen på 8297 dekker da bidraget og samværsfradraget til barn A
-        // først, og barn B får det som er igjen av evnen etter eget samværsfradrag, som når barn A har forskudd under løpende bidrag.
+    fun `løpende bidrag for barn uten forskudd skal telle når evnen vurderes, og evnen fordeles etter beregnet bidrag`() {
+        // Barn A har ikke forskudd og beholder løpende bidrag på 4000. Evnen på 8297 dekker ikke det løpende bidraget til barn A og
+        // bidraget til barn B. Evnen fordeles da etter det beregnede bidraget for begge barna, som når barn A har forskudd under løpende bidrag.
         val resultat = beregn(
             barnA to Barn(løpendeForskudd = null, løpendeBidrag = BigDecimal(4000)),
             barnB to Barn(løpendeForskudd = 7000),
@@ -144,7 +147,7 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
         assertSoftly {
             resultat.sluttberegning(barnA, 2024, 12).uendretBidrag shouldBe true
             resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(4000)
-            resultat.beløp(barnB, 2024, 12) shouldBe BigDecimal(3410)
+            resultat.beløp(barnB, 2024, 12) shouldBe forholdsmessigFordelt
         }
     }
 
@@ -168,7 +171,7 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
     @Test
     fun `forholdsmessig fordeling skal ikke gi hjemmel når beregningsperioden slutter før måneden vedtaket fattes`() {
         // Bidragene har opphørt før vedtaket fattes. Da er det ingen evnesprekk på vedtakstidspunktet, og bidraget til barn A kan ikke
-        // settes høyere enn forskuddet i de tidligere periodene.
+        // settes høyere enn forskuddet i de tidligere periodene. Evnen i perioden dekker ikke bidragene, og fordeles etter beregnet bidrag.
         val resultat = beregn(
             barnA to Barn(løpendeForskudd = 2000, varsletForholdsmessigFordelingFra = varsletFraStart),
             barnB to Barn(løpendeForskudd = 7000, varsletForholdsmessigFordelingFra = varsletFraStart),
@@ -177,8 +180,8 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
 
         assertSoftly {
             resultat.sluttberegningReferanser(barnA, 2024, 12) shouldNotContain varsletReferanse(barnA)
-            resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(1940)
-            resultat.beløp(barnB, 2024, 12) shouldBe BigDecimal(5470)
+            resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(2000)
+            resultat.beløp(barnB, 2024, 12) shouldBe forholdsmessigFordelt
         }
     }
 
@@ -346,8 +349,8 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
     }
 
     @Test
-    fun `løpende bidrag for revurderingsbarn uten varsel skal dekkes av evnen før resten fordeles`() {
-        // Barn B er revurderingsbarn og beholder løpende bidrag på 4000. Barn A får det som er igjen av evnen.
+    fun `løpende bidrag for revurderingsbarn uten varsel skal telle når evnen vurderes, og evnen fordeles etter beregnet bidrag`() {
+        // Barn B er revurderingsbarn og beholder løpende bidrag på 4000. Evnen fordeles etter det beregnede bidraget for begge barna.
         val resultat = beregn(
             barnA to Barn(løpendeForskudd = 7000),
             barnB to Barn(løpendeForskudd = null, løpendeBidrag = BigDecimal(4000), begrensetRevurdering = false, revurderingsbarn = true),
@@ -356,7 +359,7 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
         assertSoftly {
             resultat.sluttberegning(barnB, 2024, 12).uendretBidrag shouldBe true
             resultat.beløp(barnB, 2024, 12) shouldBe BigDecimal(4000)
-            resultat.beløp(barnA, 2024, 12) shouldBe BigDecimal(3410)
+            resultat.beløp(barnA, 2024, 12) shouldBe forholdsmessigFordelt
         }
     }
 
@@ -383,7 +386,7 @@ internal class BeregnBarnebidragBegrensetRevurderingFlereBarnTest : FellesTest()
         )
 
         assertSoftly {
-            resultat.beløp(barnA, 2024, 9) shouldBe BigDecimal(1940)
+            resultat.beløp(barnA, 2024, 9) shouldBe BigDecimal(2000)
             resultat.beløp(barnA, 2024, 10) shouldBe forholdsmessigFordelt
             resultat.beløp(barnA, 2024, 12) shouldBe forholdsmessigFordelt
         }
