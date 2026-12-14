@@ -718,6 +718,8 @@ export interface DokumentmalForholdsmessigFordelingBidragTilFordeling {
   sumBidragTilFordelingPrivatAvtale: number;
   sumBidragSomIkkeKanFordeles: number;
   sumPrioriterteBidragTilFordeling: number;
+  /** Summen evnen til BP vurderes mot i en begrenset revurdering. Null når den er lik sumBidragTilFordeling. */
+  sumBidragTilEvnevurdering?: number;
   finnesBarnMedLøpendeBidragSomIkkeErSøknadsbarn: boolean;
   bidragTilFordelingAlle: DokumentmalForholdsmessigFordelingBidragTilFordelingBarn[];
 }

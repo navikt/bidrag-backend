@@ -964,6 +964,7 @@ private fun no.nav.bidrag.behandling.dto.v1.beregning.ResultatBarnebidragsberegn
                             it
                                 .finnesBarnMedLøpendeBidragSomIkkeErSøknadsbarn,
                             sumPrioriterteBidragTilFordeling = it.sumPrioriterteBidragTilFordeling,
+                            sumBidragTilEvnevurdering = it.sumBidragTilEvnevurdering,
                         )
                     },
                     beregningFordelingAvBidrag =
@@ -978,6 +979,7 @@ private fun no.nav.bidrag.behandling.dto.v1.beregning.ResultatBarnebidragsberegn
                             it
                                 .finnesBarnMedLøpendeBidragSomIkkeErSøknadsbarn,
                             sumPrioriterteBidragTilFordeling = it.sumPrioriterteBidragTilFordeling,
+                            sumBidragTilEvnevurdering = it.sumBidragTilEvnevurdering,
                             bidragTilFordelingAlle =
                             it.bidragTilFordelingAlle.map {
                                 DokumentmalForholdsmessigFordelingBidragTilFordelingBarn(
