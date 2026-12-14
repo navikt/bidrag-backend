@@ -1291,14 +1291,28 @@ fun List<GrunnlagDto>.finnDelberegningBPsBeregnedeTotalbidrag(
         finnGrunnlagSomErReferertAv(Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_BEREGNEDE_TOTALBIDRAG, sluttberegning)
             .firstOrNull() ?: return null
     val delberegningObjekt = delberegning.innholdTilObjekt<DelberegningBidragspliktigesBeregnedeTotalbidrag>()
-
+    val valutakursGrunnlag =
+        finnGrunnlagSomErReferertAv(Grunnlagstype.VALUTAKURS_GRUNNLAG, delberegning)
+            .associateBy { it.referanse }
     return DelberegningBidragspliktigesBeregnedeTotalbidragDto(
         bidragspliktigesBeregnedeTotalbidrag = delberegningObjekt.bidragspliktigesBeregnedeTotalbidrag,
         periode = delberegningObjekt.periode,
         beregnetBidragPerBarnListe =
         delberegningObjekt.beregnetBidragPerBarnListe.map {
+            val valutakurs =
+                if (it.valutakode == Valutakode.NOK) {
+                    null
+                } else {
+                    it.valutakursGrunnlagsreferanse
+                        ?.let { referanse -> valutakursGrunnlag[referanse] }
+                        ?.innholdTilObjekt<ValutakursGrunnlag>()
+                        ?.valutakursListe
+                        ?.find { v -> v.valutakode1 == it.valutakode && v.valutakode2 == Valutakode.NOK }
+                        ?.valutakurs
+                }
             DelberegningBidragspliktigesBeregnedeTotalbidragDto.BeregnetBidragPerBarnDto(
                 beregnetBidragPerBarn = it,
+                valutakurs = valutakurs,
                 personidentBarn = hentPersonMedReferanse(it.gjelderBarn)?.personIdent!!,
             )
         },
@@ -1848,7 +1862,7 @@ private fun List<GrunnlagDto>.byggForholdsmessigFordelingBeregningSumFordeling(
         sumBidragTilFordelingIkkeSøknadsbarn =
         bidragTilFordelingAlle
             .filter {
-                !it.erSøknadsbarn && it.beregnetBidrag != null && !it.privatAvtale
+                !it.erSøknadsbarn && it.beregnetBidrag != null && !it.privatAvtale && !it.erBidragSomIkkeKanFordeles
             }.sumOf { it.beregnetBidrag!!.beregnetBidrag },
         sumBidragTilFordelingPrivatAvtale =
         bidragTilFordelingAlle
@@ -2206,7 +2220,7 @@ fun List<GrunnlagDto>.mapTilBeregnetBidragDto(
                     ident = barn.ident,
                     fødselsdato = barn.fødselsdato,
                     navn = barn.navn,
-                    erRevurderingsbarn = !barn.delAvOpprinneligBehandling,
+                    erRevurderingsbarn = false,
                     stønadstype = barn.stønadstype,
                 )
             } else {
@@ -2226,7 +2240,7 @@ fun List<GrunnlagDto>.mapTilBeregnetBidragDto(
                 bruttoBidragEtterBarnetilleggBM = løpendeBidrag.bruttoBidragEtterBarnetilleggBM,
                 bruttoBidragEtterBarnetilleggBP = løpendeBidrag.bruttoBidragEtterBarnetilleggBP,
                 erVedtakKildeBBM = løpendeBidrag.erVedtakKildeBBM,
-                beregnetBeløp = løpendeBidrag.beregnetBeløp,
+                beregnetBeløp = løpendeBidrag.beregnetBeløp.multiply(valutakursNOKTilValuta ?: BigDecimal.ONE),
                 valutakode = løpendeBidrag.valutakode,
                 valutakurs = valutakursNOKTilValuta ?: BigDecimal.ONE,
                 reduksjonUnderholdskostnad = it.innhold.reduksjonUnderholdskostnad,

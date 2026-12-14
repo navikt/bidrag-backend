@@ -4,10 +4,10 @@ import com.github.tomakehurst.wiremock.client.WireMock
 import io.kotest.matchers.shouldBe
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.grunnlag.BidragGrunnlag
-import no.nav.bidrag.grunnlag.bo.ValutakursgrunnlagBo
 import no.nav.bidrag.grunnlag.hendelse.schedule.valuta.HentValutaScheduler
 import no.nav.bidrag.grunnlag.service.HentHistoriskeValutakurserService
 import no.nav.bidrag.grunnlag.service.ValutakursgrunnlagService
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
 import no.nav.security.mock.oauth2.MockOAuth2Server
 import no.nav.security.token.support.spring.test.EnableMockOAuth2Server
 import org.junit.jupiter.api.BeforeEach
@@ -77,7 +77,7 @@ class AdministrasjonstilgangIntegrationTest {
     fun `skal håndheve annotasjonen fra produksjonskonfigurasjonen for alle skriveendepunktene`() {
         AopUtils.isAopProxy(controller) shouldBe true
         svarFraTilgangskontroll(200, administrasjon = true)
-        val grunnlag = ValutakursgrunnlagBo(kurs = BigDecimal("11"), multiplikator = 0, basisvaluta = Valutakode.USD)
+        val grunnlag = ValutakursgrunnlagDto(kurs = BigDecimal("11"), multiplikator = 0, basisvaluta = Valutakode.USD)
         Mockito.`when`(service.innhent(any(), any())).thenReturn(grunnlag)
         Mockito.`when`(service.overstyr(any(), any())).thenReturn(grunnlag)
         Mockito.`when`(historikk.hentHistoriskeValutakurser(any(), any())).thenReturn(emptyList())
