@@ -2,7 +2,6 @@ package no.nav.bidrag.automatiskjobb.batch.lopendebidrag
 
 import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.bidrag.automatiskjobb.persistence.entity.enums.LøpendeBidragSjekkStatus
-import no.nav.bidrag.automatiskjobb.persistence.repository.LøpendeBidragSjekkAvvikRepository
 import no.nav.bidrag.automatiskjobb.persistence.repository.LøpendeBidragSjekkRepository
 import no.nav.bidrag.commons.service.slack.SlackService
 import org.springframework.batch.core.job.JobExecution
@@ -14,14 +13,13 @@ private val log = KotlinLogging.logger {}
 @Component
 class SjekkLøpendeBidragBatchListener(
     private val sjekkRepository: LøpendeBidragSjekkRepository,
-    private val avvikRepository: LøpendeBidragSjekkAvvikRepository,
     private val slackService: SlackService,
 ) : JobExecutionListener {
     override fun afterJob(jobExecution: JobExecution) {
         val antallOk = sjekkRepository.countByStatus(LøpendeBidragSjekkStatus.OK)
         val antallMedAvvik = sjekkRepository.countByStatus(LøpendeBidragSjekkStatus.AVVIK)
         val antallFeilet = sjekkRepository.countByStatus(LøpendeBidragSjekkStatus.FEILET)
-        val antallAvvikPerioder = avvikRepository.count()
+        val antallAvvikPerioder = sjekkRepository.finnTotaltAntallAvvik()
         val høyesteVedtaksid = sjekkRepository.finnHøyesteVedtaksid()
         val totaltSjekket = antallOk + antallMedAvvik + antallFeilet
 

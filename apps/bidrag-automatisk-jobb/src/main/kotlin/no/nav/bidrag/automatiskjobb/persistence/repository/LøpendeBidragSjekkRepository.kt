@@ -12,6 +12,11 @@ interface LøpendeBidragSjekkRepository : JpaRepository<LøpendeBidragSjekk, Int
 
     fun countByStatus(status: LøpendeBidragSjekkStatus): Long
 
+    fun findAllByStatusOrderByVedtaksidAsc(status: LøpendeBidragSjekkStatus): List<LøpendeBidragSjekk>
+
     @Query("select coalesce(max(s.vedtaksid), 0) from lopende_bidrag_sjekk s")
     fun finnHøyesteVedtaksid(): Int
+
+    @Query("select coalesce(sum(s.antallAvvik), 0) from lopende_bidrag_sjekk s")
+    fun finnTotaltAntallAvvik(): Long
 }

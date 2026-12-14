@@ -1,39 +1,48 @@
 package no.nav.bidrag.automatiskjobb.service
 
 import io.github.oshai.kotlinlogging.KotlinLogging
+import no.nav.bidrag.automatiskjobb.consumer.BidragBeløpshistorikkConsumer
 import no.nav.bidrag.automatiskjobb.consumer.BidragVedtakConsumer
+import no.nav.bidrag.automatiskjobb.persistence.entity.LøpendeBidragAvvikData
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.HentLøpendeBidragService
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.LøpendeBidragMedBeregning
-import no.nav.bidrag.commons.service.sjablon.Samværsfradrag
 import no.nav.bidrag.commons.service.sjablon.SjablonProvider
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.ident.Personident
+import no.nav.bidrag.domene.sak.Saksnummer
+import no.nav.bidrag.domene.sak.Stønadsid
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
-import no.nav.bidrag.transport.behandling.beregning.barnebidrag.BeregningGrunnlagV2
-import no.nav.bidrag.transport.behandling.beregning.barnebidrag.BidragsberegningOrkestratorRequestV2
+import no.nav.bidrag.transport.behandling.belopshistorikk.request.HentStønadHistoriskRequest
+import no.nav.bidrag.transport.behandling.belopshistorikk.response.BidragPeriode
+import no.nav.bidrag.transport.behandling.belopshistorikk.response.LøpendeBidrag
+import no.nav.bidrag.transport.behandling.belopshistorikk.response.StønadDto
+import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBidragTilFordelingLøpendeBidrag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBidragspliktigesBeregnedeTotalbidrag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragPeriode
-import no.nav.bidrag.transport.behandling.felles.grunnlag.Person
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutakursGrunnlag
-import no.nav.bidrag.transport.behandling.felles.grunnlag.bidragspliktig
+import no.nav.bidrag.transport.behandling.felles.grunnlag.VirkningstidspunktGrunnlag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.hentPersonMedReferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
-import no.nav.bidrag.transport.behandling.felles.grunnlag.personIdent
+import no.nav.bidrag.transport.behandling.felles.grunnlag.personObjekt
 import no.nav.bidrag.transport.behandling.vedtak.response.VedtakDto
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
-import java.time.Period
+import java.time.LocalDateTime
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 
 private val log = KotlinLogging.logger {}
 
 @Service
 class SjekkLøpendeBidragService(
     private val bidragVedtakConsumer: BidragVedtakConsumer,
+    private val bidragBeløpshistorikkConsumer: BidragBeløpshistorikkConsumer,
     private val hentLøpendeBidragService: HentLøpendeBidragService,
     private val persistenceService: LøpendeBidragSjekkPersistenceService,
 ) {
@@ -55,7 +64,7 @@ class SjekkLøpendeBidragService(
         val saksnummer = vedtak.stønadsendringListe.firstOrNull()?.sak?.verdi ?: UKJENT_SAKSNUMMER
 
         return try {
-            val avvik = sammenlignLøpendeBidrag(vedtak, saksnummer)
+            val avvik = sammenlignLøpendeBidrag(vedtak)
             persistenceService.lagreResultat(vedtaksid, saksnummer, avvik)
             if (avvik.isNotEmpty()) {
                 log.info { "Fant ${avvik.size} samværsklasse-avvik for vedtak $vedtaksid (sak $saksnummer)" }
@@ -68,77 +77,87 @@ class SjekkLøpendeBidragService(
         }
     }
 
-    internal fun sammenlignLøpendeBidrag(
-        vedtak: VedtakDto,
-        saksnummer: String,
-        sjablonSamværsfradrag: List<Samværsfradrag> = SjablonProvider.hentSjablonSamværsfradrag(),
-    ): List<LøpendeBidragAvvikData> {
+    internal fun sammenlignLøpendeBidrag(vedtak: VedtakDto): List<LøpendeBidragAvvikData> {
         val gamleLøpendeGrunnlag = vedtak.grunnlagListe
             .filter { it.type == Grunnlagstype.LØPENDE_BIDRAG_PERIODE }
         if (gamleLøpendeGrunnlag.isEmpty()) {
             return emptyList()
         }
 
-        val bpIdent = vedtak.grunnlagListe.bidragspliktig?.personIdent?.let { Personident(it) }
-            ?: vedtak.stønadsendringListe.firstOrNull()?.skyldner
-            ?: throw IllegalStateException("Mangler bidragspliktig på vedtak ${vedtak.vedtaksid}")
-
-        val personPerReferanse = vedtak.grunnlagListe
-            .filter { it.type.name.startsWith("PERSON_") }
-            .mapNotNull { grunnlag ->
-                runCatching { grunnlag.referanse to grunnlag.innholdTilObjekt<Person>() }.getOrNull()
-            }.toMap()
+        val bpIdent = vedtak.stønadsendringListe.first().skyldner
 
         val gamlePerioder = gamleLøpendeGrunnlag.map { grunnlag ->
             val innhold = grunnlag.innholdTilObjekt<LøpendeBidragPeriode>()
-            val barn = grunnlag.gjelderBarnReferanse?.let { personPerReferanse[it] }
+            val barn = vedtak.grunnlagListe.hentPersonMedReferanse(grunnlag.gjelderBarnReferanse)!!.personObjekt
             GammelLøpendePeriode(
+                grunnlagReferanse = grunnlag.referanse,
+                barnReferanse = grunnlag.gjelderBarnReferanse,
                 periode = innhold.periode,
                 saksnummer = innhold.saksnummer.verdi,
                 stønadstype = innhold.stønadstype,
-                barnIdent = barn?.ident?.verdi,
-                barnFødselsdato = barn?.fødselsdato,
+                barnIdent = barn.ident?.verdi,
+                barnFødselsdato = barn.fødselsdato,
                 samværsklasse = innhold.samværsklasse,
-                løpendeBeløp = innhold.løpendeBeløp,
-                valutakode = innhold.valutakode,
                 vedtaksid = innhold.vedtaksid,
             )
         }
 
-        val beregningBarn = byggBeregningBarn(vedtak)
-        val beregningsperiode = finnBeregningsperiode(gamlePerioder, beregningBarn)
-        val request = BidragsberegningOrkestratorRequestV2(
-            beregningsperiode = beregningsperiode,
-            beregningBarn = beregningBarn,
-            grunnlagsliste = vedtak.grunnlagListe,
-            skalHensyntaLøpendeBidrag = true,
-        )
-
-        val nyeLøpendeBidrag = hentLøpendeBidragService.hentLøpendeBidragForBehandling(
+        val gyldigTidspunkt = vedtak.vedtakstidspunkt ?: vedtak.opprettetTidspunkt
+        val beregningsperiode = finnBeregningsperiode(vedtak.grunnlagListe, gamlePerioder)
+        val historiskeLøpendeBidrag = hentHistoriskeLøpendeBidrag(
             bpIdent = bpIdent,
-            beregningsperiode = beregningsperiode,
-            request = request,
+            gamlePerioder = gamlePerioder,
+            gyldigTidspunkt = gyldigTidspunkt,
         )
 
-        val valutakursTilNok = hentValutakurserTilNok(vedtak.grunnlagListe)
+        val nyeLøpendeBidrag = hentLøpendeBidragService.hentLøpendeBidragMedBeregning(
+            bpIdent = bpIdent,
+            løpendeBidrag = historiskeLøpendeBidrag,
+            beregningsperiode = beregningsperiode,
+            gyldigTidspunkt = gyldigTidspunkt,
+        )
 
-        return finnSamværsklasseAvvik(
-            vedtaksid = vedtak.vedtaksid,
-            saksnummer = saksnummer,
+        return finnSamværsavvik(
             gamlePerioder = gamlePerioder,
             nyeLøpendeBidrag = nyeLøpendeBidrag,
-            valutakursTilNok = valutakursTilNok,
-            sjablonSamværsfradrag = sjablonSamværsfradrag,
+            grunnlagListe = vedtak.grunnlagListe,
         )
     }
 
-    internal fun finnSamværsklasseAvvik(
-        vedtaksid: Int,
-        saksnummer: String,
+    private fun hentHistoriskeLøpendeBidrag(
+        bpIdent: Personident,
+        gamlePerioder: List<GammelLøpendePeriode>,
+        gyldigTidspunkt: LocalDateTime,
+    ): List<LøpendeBidrag> {
+        val unikeStønader = gamlePerioder
+            .mapNotNull { gammel ->
+                val barnIdent = gammel.barnIdent ?: return@mapNotNull null
+                Stønadsid(
+                    type = gammel.stønadstype,
+                    kravhaver = Personident(barnIdent),
+                    skyldner = bpIdent,
+                    sak = Saksnummer(gammel.saksnummer),
+                )
+            }
+            .distinct()
+
+        return unikeStønader.mapNotNull { stønadsid ->
+            bidragBeløpshistorikkConsumer.hentHistoriskeStønader(
+                HentStønadHistoriskRequest(
+                    type = stønadsid.type,
+                    sak = stønadsid.sak,
+                    skyldner = stønadsid.skyldner,
+                    kravhaver = stønadsid.kravhaver,
+                    gyldigTidspunkt = gyldigTidspunkt.minusSeconds(1),
+                ),
+            )?.tilLøpendeBidrag()
+        }
+    }
+
+    internal fun finnSamværsavvik(
         gamlePerioder: List<GammelLøpendePeriode>,
         nyeLøpendeBidrag: List<LøpendeBidragMedBeregning>,
-        valutakursTilNok: Map<Valutakode, BigDecimal>,
-        sjablonSamværsfradrag: List<Samværsfradrag>,
+        grunnlagListe: List<GrunnlagDto> = emptyList(),
     ): List<LøpendeBidragAvvikData> {
         val nyePerioder = nyeLøpendeBidrag.flatMap { bidrag ->
             bidrag.periodeListe.map { periode ->
@@ -149,11 +168,33 @@ class SjekkLøpendeBidragService(
                     barnIdent = bidrag.kravhaver.verdi,
                     samværsklasse = periode.beregning?.samværsklasse,
                     løpendeBeløp = periode.løpendeBeløp,
-                    valutakode = runCatching { Valutakode.valueOf(periode.valutakode) }.getOrNull(),
+                    valutakode = runCatching { Valutakode.valueOf(periode.valutakode) }.getOrDefault(Valutakode.NOK),
                     vedtaksid = periode.beregning?.vedtaksid ?: periode.periodeVedtaksid,
                 )
             }
         }
+
+        val delberegningerFordeling = grunnlagListe
+            .filter { it.type == Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG }
+            .mapNotNull { grunnlag ->
+                runCatching {
+                    DelberegningFordelingOppslag(
+                        grunnlagsreferanseListe = grunnlag.grunnlagsreferanseListe,
+                        gjelderBarnReferanse = grunnlag.gjelderBarnReferanse,
+                        innhold = grunnlag.innholdTilObjekt<DelberegningBidragTilFordelingLøpendeBidrag>(),
+                    )
+                }.getOrNull()
+            }
+
+        val delberegningerTotalbidrag = grunnlagListe
+            .filter { it.type == Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_BEREGNEDE_TOTALBIDRAG }
+            .mapNotNull { grunnlag ->
+                runCatching { grunnlag.innholdTilObjekt<DelberegningBidragspliktigesBeregnedeTotalbidrag>() }.getOrNull()
+            }
+
+        val valutakursGrunnlag = grunnlagListe
+            .filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }
+            .mapNotNull { runCatching { it.innholdTilObjekt<ValutakursGrunnlag>() }.getOrNull() }
 
         val avvik = mutableListOf<LøpendeBidragAvvikData>()
 
@@ -164,52 +205,41 @@ class SjekkLøpendeBidragService(
                     (gammel.barnIdent == null || ny.barnIdent == gammel.barnIdent)
             }
 
-            matchendeNye.forEach { ny ->
-                val overlapp = snittHalvåpent(gammel.periode, ny.periode) ?: return@forEach
-                if (gammel.samværsklasse == ny.samværsklasse) return@forEach
+            matchendeNye.forEach { nyLøpendePeriode ->
+                val periode = snittHalvåpent(gammel.periode, nyLøpendePeriode.periode) ?: return@forEach
+                if (gammel.samværsklasse == nyLøpendePeriode.samværsklasse) return@forEach
 
-                val samværsfradragGammel = beregnSamværsfradragNok(
-                    samværsklasse = gammel.samværsklasse,
-                    fødselsdato = gammel.barnFødselsdato,
-                    måned = overlapp.fom,
-                    sjablonListe = sjablonSamværsfradrag,
+                val totalUGammelNok = finnGammelTotalUNok(
+                    gammel = gammel,
+                    periode = periode,
+                    delberegningerFordeling = delberegningerFordeling,
+                    delberegningerTotalbidrag = delberegningerTotalbidrag,
                 )
-                val samværsfradragNy = beregnSamværsfradragNok(
-                    samværsklasse = ny.samværsklasse,
-                    fødselsdato = gammel.barnFødselsdato,
-                    måned = overlapp.fom,
-                    sjablonListe = sjablonSamværsfradrag,
+                val totalUNyNok = beregnNyTotalUNok(
+                    nyLøpendePeriode = nyLøpendePeriode,
+                    barnFødselsdato = gammel.barnFødselsdato,
+                    periode = periode,
+                    valutakursGrunnlag = valutakursGrunnlag,
                 )
-
-                val kursGammel = finnKursTilNok(gammel.valutakode, valutakursTilNok)
-                val kursNy = finnKursTilNok(ny.valutakode ?: gammel.valutakode, valutakursTilNok)
-
-                val totalUGammel = beregnTotalUNok(gammel.løpendeBeløp, kursGammel, samværsfradragGammel)
-                val totalUNy = beregnTotalUNok(ny.løpendeBeløp, kursNy, samværsfradragNy)
-                val totalUDiff = if (totalUGammel != null && totalUNy != null) {
-                    (totalUNy - totalUGammel).setScale(2, RoundingMode.HALF_UP)
+                val totalUDiffNok = if (totalUGammelNok != null && totalUNyNok != null) {
+                    (totalUNyNok - totalUGammelNok).setScale(2, RoundingMode.HALF_UP)
                 } else {
                     null
                 }
 
                 avvik.add(
                     LøpendeBidragAvvikData(
-                        vedtaksid = vedtaksid,
-                        saksnummer = saksnummer,
-                        løpendeSaksnummer = gammel.saksnummer,
-                        løpendeVedtaksid = ny.vedtaksid ?: gammel.vedtaksid,
-                        periodeFom = overlapp.fom.toString(),
-                        periodeTom = overlapp.til?.toString(),
-                        samværsklasseGammel = gammel.samværsklasse?.name,
-                        samværsklasseNy = ny.samværsklasse?.name,
-                        valutakode = gammel.valutakode.name,
-                        løpendeBeløpGammel = gammel.løpendeBeløp.setScale(2, RoundingMode.HALF_UP),
-                        løpendeBeløpNy = ny.løpendeBeløp.setScale(2, RoundingMode.HALF_UP),
-                        samværsfradragGammelNok = samværsfradragGammel,
-                        samværsfradragNyNok = samværsfradragNy,
-                        totalUGammelNok = totalUGammel,
-                        totalUNyNok = totalUNy,
-                        totalUDiffNok = totalUDiff,
+                        periode = periode,
+                        saksnummer = gammel.saksnummer,
+                        barnIdent = nyLøpendePeriode.barnIdent,
+                        stønadstype = gammel.stønadstype,
+                        vedtaksidLøpendeBidrag = nyLøpendePeriode.vedtaksid ?: gammel.vedtaksid,
+                        løpendeBidrag = nyLøpendePeriode.løpendeBeløp,
+                        samværsklasseGammel = gammel.samværsklasse,
+                        samværsklasseNy = nyLøpendePeriode.samværsklasse,
+                        totalUGammel = totalUGammelNok,
+                        totalUNy = totalUNyNok,
+                        totalUDiff = totalUDiffNok,
                     ),
                 )
             }
@@ -218,105 +248,143 @@ class SjekkLøpendeBidragService(
         return avvik
     }
 
-    private fun byggBeregningBarn(vedtak: VedtakDto): List<BeregningGrunnlagV2> {
-        val søknadsbarnGrunnlag = vedtak.grunnlagListe.filter { it.type == Grunnlagstype.PERSON_SØKNADSBARN }
-        return vedtak.stønadsendringListe.mapNotNull { stønadsendring ->
-            val barnRef = søknadsbarnGrunnlag
-                .firstOrNull { it.personIdent == stønadsendring.kravhaver.verdi }
-                ?.referanse
-                ?: return@mapNotNull null
-            if (stønadsendring.periodeListe.isEmpty()) return@mapNotNull null
-            val fom = stønadsendring.periodeListe.minOf { it.periode.fom }
-            val til = if (stønadsendring.periodeListe.any { it.periode.til == null }) {
-                null
-            } else {
-                stønadsendring.periodeListe.maxOf { it.periode.til!! }
+    private fun finnGammelTotalUNok(
+        gammel: GammelLøpendePeriode,
+        periode: ÅrMånedsperiode,
+        delberegningerFordeling: List<DelberegningFordelingOppslag>,
+        delberegningerTotalbidrag: List<DelberegningBidragspliktigesBeregnedeTotalbidrag>,
+    ): BigDecimal? {
+        val direkteTreff = delberegningerFordeling
+            .firstOrNull { delberegning ->
+                gammel.grunnlagReferanse in delberegning.grunnlagsreferanseListe &&
+                    snittHalvåpent(periode, delberegning.innhold.periode) != null
             }
-            val periode = ÅrMånedsperiode(fom = fom, til = til)
-            BeregningGrunnlagV2(
-                søknadsbarnreferanse = barnRef,
-                periode = periode,
-                beregningsperiode = periode,
-                virkningstidspunkt = fom,
-                stønadstype = stønadsendring.type,
-            )
+            ?: delberegningerFordeling.firstOrNull { delberegning ->
+                gammel.barnReferanse != null &&
+                    delberegning.gjelderBarnReferanse == gammel.barnReferanse &&
+                    snittHalvåpent(periode, delberegning.innhold.periode) != null
+            }
+
+        if (direkteTreff != null) {
+            return direkteTreff.innhold.bidragTilFordelingNOK.setScale(2, RoundingMode.HALF_UP)
         }
+
+        val totalbidragTreff = delberegningerTotalbidrag
+            .filter { snittHalvåpent(periode, it.periode) != null }
+            .flatMap { it.beregnetBidragPerBarnListe }
+            .firstOrNull { barn ->
+                barn.saksnummer.verdi == gammel.saksnummer &&
+                    (gammel.barnReferanse == null || barn.gjelderBarn == gammel.barnReferanse)
+            }
+
+        return totalbidragTreff?.let { (it.beregnetBidragNOK ?: it.beregnetBidrag).setScale(2, RoundingMode.HALF_UP) }
     }
 
-    private fun finnBeregningsperiode(
+    private fun beregnNyTotalUNok(
+        nyLøpendePeriode: NyLøpendePeriode,
+        barnFødselsdato: LocalDate?,
+        periode: ÅrMånedsperiode,
+        valutakursGrunnlag: List<ValutakursGrunnlag>,
+    ): BigDecimal? {
+        val samværsfradragNyNok = beregnSamværsfradragNok(nyLøpendePeriode.samværsklasse, barnFødselsdato, periode.fom)
+        val kursNy = finnValutakursTilNok(nyLøpendePeriode.valutakode, periode.fom, valutakursGrunnlag)
+        if (kursNy == null || (nyLøpendePeriode.samværsklasse != null && samværsfradragNyNok == null)) {
+            return null
+        }
+        return nyLøpendePeriode.løpendeBeløp.multiply(kursNy)
+            .add(samværsfradragNyNok ?: BigDecimal.ZERO)
+            .setScale(2, RoundingMode.HALF_UP)
+    }
+
+    private fun finnValutakursTilNok(
+        valutakode: Valutakode,
+        måned: YearMonth,
+        valutakursGrunnlag: List<ValutakursGrunnlag>,
+    ): BigDecimal? {
+        if (valutakode == Valutakode.NOK) return BigDecimal.ONE
+        val relevante = valutakursGrunnlag.filter { grunnlag ->
+            val periode = grunnlag.periode ?: return@filter true
+            !måned.isBefore(periode.fom) && (periode.til == null || måned.isBefore(periode.til))
+        }.ifEmpty { valutakursGrunnlag }
+
+        val parListe = relevante.flatMap { it.valutakursListe }
+        val direkte = parListe.firstOrNull {
+            it.valutakode1 == valutakode && it.valutakode2 == Valutakode.NOK
+        }?.valutakurs
+        if (direkte != null) return direkte
+
+        val omvendt = parListe.firstOrNull {
+            it.valutakode1 == Valutakode.NOK && it.valutakode2 == valutakode && it.valutakurs.compareTo(BigDecimal.ZERO) > 0
+        }?.valutakurs
+        return omvendt?.let { BigDecimal.ONE.divide(it, 10, RoundingMode.HALF_UP) }
+    }
+
+    private fun beregnSamværsfradragNok(
+        samværsklasse: Samværsklasse?,
+        barnFødselsdato: LocalDate?,
+        måned: YearMonth,
+    ): BigDecimal? {
+        if (samværsklasse == null) return BigDecimal.ZERO
+        if (barnFødselsdato == null) return null
+
+        val dato = måned.atDay(1)
+        val alder = ChronoUnit.YEARS.between(barnFødselsdato, dato).toInt().coerceAtLeast(0)
+        val sjabloner = runCatching { SjablonProvider.hentSjablonSamværsfradrag() }.getOrElse { return null }
+
+        val match = sjabloner.firstOrNull { sjablon ->
+            sjablon.samvaersklasse == samværsklasse.bisysKode &&
+                (sjablon.datoFom == null || !dato.isBefore(sjablon.datoFom)) &&
+                (sjablon.datoTom == null || !dato.isAfter(sjablon.datoTom)) &&
+                (sjablon.alderTom == null || alder <= sjablon.alderTom!!)
+        } ?: sjabloner
+            .filter {
+                it.samvaersklasse == samværsklasse.bisysKode &&
+                    (it.datoFom == null || !dato.isBefore(it.datoFom)) &&
+                    (it.datoTom == null || !dato.isAfter(it.datoTom))
+            }
+            .sortedBy { it.alderTom ?: Int.MAX_VALUE }
+            .firstOrNull { alder <= (it.alderTom ?: Int.MAX_VALUE) }
+
+        return match?.belopFradrag
+    }
+
+    internal fun finnBeregningsperiode(
+        grunnlagListe: List<GrunnlagDto>,
         gamlePerioder: List<GammelLøpendePeriode>,
-        beregningBarn: List<BeregningGrunnlagV2>,
     ): ÅrMånedsperiode {
-        val allePerioder = gamlePerioder.map { it.periode } + beregningBarn.map { it.beregningsperiode }
-        val fom = allePerioder.minOf { it.fom }
-        val til = if (allePerioder.any { it.til == null }) {
+        val virkningstidspunkter = grunnlagListe
+            .filter { it.type == Grunnlagstype.VIRKNINGSTIDSPUNKT }
+            .mapNotNull { runCatching { it.innholdTilObjekt<VirkningstidspunktGrunnlag>() }.getOrNull() }
+
+        if (virkningstidspunkter.isNotEmpty()) {
+            val fom = virkningstidspunkter.minOf { YearMonth.from(it.virkningstidspunkt) }
+            val til = virkningstidspunkter.mapNotNull { it.beregnTilDato }.maxOrNull()
+            return ÅrMånedsperiode(fom = fom, til = til)
+        }
+
+        val fom = gamlePerioder.minOf { it.periode.fom }
+        val til = if (gamlePerioder.any { it.periode.til == null }) {
             null
         } else {
-            allePerioder.maxOf { it.til!! }
+            gamlePerioder.maxOf { it.periode.til!! }
         }
         return ÅrMånedsperiode(fom = fom, til = til)
     }
 
-    private fun hentValutakurserTilNok(grunnlagListe: List<GrunnlagDto>): Map<Valutakode, BigDecimal> = grunnlagListe
-        .filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }
-        .mapNotNull { runCatching { it.innholdTilObjekt<ValutakursGrunnlag>() }.getOrNull() }
-        .flatMap { it.valutakursListe }
-        .filter { it.valutakode2 == Valutakode.NOK }
-        .associate { it.valutakode1 to it.valutakurs }
-
-    private fun finnKursTilNok(
-        valutakode: Valutakode,
-        valutakursTilNok: Map<Valutakode, BigDecimal>,
-    ): BigDecimal? = if (valutakode == Valutakode.NOK) BigDecimal.ONE else valutakursTilNok[valutakode]
-
-    internal fun beregnSamværsfradragNok(
-        samværsklasse: Samværsklasse?,
-        fødselsdato: LocalDate?,
-        måned: YearMonth,
-        sjablonListe: List<Samværsfradrag>,
-    ): BigDecimal? {
-        if (samværsklasse == null || samværsklasse == Samværsklasse.DELT_BOSTED) {
-            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
-        }
-        if (fødselsdato == null) return null
-
-        val dato = måned.atDay(1)
-        val gyldigeSjabloner = sjablonListe.filter { sjablon ->
-            val fom = sjablon.datoFom ?: return@filter false
-            val tom = sjablon.datoTom
-            !dato.isBefore(fom) && (tom == null || !dato.isAfter(tom))
-        }
-        if (gyldigeSjabloner.isEmpty()) return null
-
-        val faktiskAlder = Period.between(
-            fødselsdato.withMonth(7).withDayOfMonth(1),
-            dato,
-        ).years
-
-        val alderTomListe = gyldigeSjabloner.mapNotNull { it.alderTom }.distinct().sorted()
-        if (alderTomListe.isEmpty()) return null
-        val alderTom = alderTomListe.firstOrNull { faktiskAlder <= it } ?: alderTomListe.last()
-
-        val matchendeSjablon = gyldigeSjabloner
-            .filter {
-                it.alderTom != null &&
-                    it.alderTom!! >= alderTom &&
-                    Samværsklasse.fromBisysKode(it.samvaersklasse ?: "") == samværsklasse
-            }
-            .minByOrNull { it.alderTom!! }
-            ?: return null
-
-        return matchendeSjablon.belopFradrag?.setScale(2, RoundingMode.HALF_UP)
-    }
-
-    private fun beregnTotalUNok(
-        løpendeBeløpValuta: BigDecimal,
-        valutakursTilNok: BigDecimal?,
-        samværsfradragNok: BigDecimal?,
-    ): BigDecimal? {
-        if (valutakursTilNok == null || samværsfradragNok == null) return null
-        return (løpendeBeløpValuta.multiply(valutakursTilNok) + samværsfradragNok).setScale(2, RoundingMode.HALF_UP)
-    }
+    private fun StønadDto.tilLøpendeBidrag(): LøpendeBidrag = LøpendeBidrag(
+        sak = sak,
+        type = type,
+        kravhaver = kravhaver,
+        mottaker = mottaker,
+        periodeListe = periodeListe.map { periode ->
+            BidragPeriode(
+                periode = periode.periode,
+                vedtaksid = periode.vedtaksid,
+                løpendeBeløp = periode.beløp ?: BigDecimal.ZERO,
+                valutakode = periode.valutakode ?: "NOK",
+            )
+        },
+    )
 
     private fun snittHalvåpent(
         a: ÅrMånedsperiode,
@@ -336,15 +404,21 @@ class SjekkLøpendeBidragService(
     }
 }
 
+private data class DelberegningFordelingOppslag(
+    val grunnlagsreferanseListe: List<String>,
+    val gjelderBarnReferanse: String?,
+    val innhold: DelberegningBidragTilFordelingLøpendeBidrag,
+)
+
 data class GammelLøpendePeriode(
+    val grunnlagReferanse: String,
+    val barnReferanse: String?,
     val periode: ÅrMånedsperiode,
     val saksnummer: String,
     val stønadstype: Stønadstype,
     val barnIdent: String?,
     val barnFødselsdato: LocalDate?,
     val samværsklasse: Samværsklasse?,
-    val løpendeBeløp: BigDecimal,
-    val valutakode: Valutakode,
     val vedtaksid: Int?,
 )
 
@@ -355,6 +429,6 @@ private data class NyLøpendePeriode(
     val barnIdent: String,
     val samværsklasse: Samværsklasse?,
     val løpendeBeløp: BigDecimal,
-    val valutakode: Valutakode?,
+    val valutakode: Valutakode,
     val vedtaksid: Int?,
 )

@@ -5,14 +5,19 @@ import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.tags.Tag
 import no.nav.bidrag.automatiskjobb.batch.lopendebidrag.SjekkLøpendeBidragBatch
+import no.nav.bidrag.automatiskjobb.persistence.entity.LøpendeBidragAvvikData
 import no.nav.bidrag.automatiskjobb.persistence.entity.enums.LøpendeBidragSjekkStatus
-import no.nav.bidrag.automatiskjobb.persistence.repository.LøpendeBidragSjekkAvvikRepository
 import no.nav.bidrag.automatiskjobb.persistence.repository.LøpendeBidragSjekkRepository
+import no.nav.bidrag.automatiskjobb.service.SjekkLøpendeBidragService
+import no.nav.bidrag.domene.enums.beregning.Samværsklasse
+import no.nav.bidrag.domene.enums.vedtak.Stønadstype
+import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.security.token.support.core.api.Protected
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
@@ -23,8 +28,8 @@ import java.math.BigDecimal
 @Tag(name = "Løpende bidrag sjekk batch")
 class SjekkLøpendeBidragBatchController(
     private val sjekkLøpendeBidragBatch: SjekkLøpendeBidragBatch,
+    private val sjekkLøpendeBidragService: SjekkLøpendeBidragService,
     private val sjekkRepository: LøpendeBidragSjekkRepository,
-    private val avvikRepository: LøpendeBidragSjekkAvvikRepository,
 ) {
     @PostMapping("/batch/sjekk-lopende-bidrag")
     @Operation(
@@ -58,6 +63,37 @@ class SjekkLøpendeBidragBatchController(
         return ResponseEntity.ok().build()
     }
 
+    @PostMapping("/admin/sjekk-lopende-bidrag/{vedtaksid}")
+    @Operation(
+        summary = "Sjekk ett enkelt vedtak direkte utenom batch og lagre resultatet i databasen",
+        security = [SecurityRequirement(name = "bearer-key")],
+    )
+    fun sjekkEnkeltVedtak(
+        @PathVariable
+        @Parameter(description = "Vedtaksid som skal sjekkes")
+        vedtaksid: Int,
+        @RequestParam(required = false, defaultValue = "true")
+        @Parameter(description = "Sjekk vedtaket på nytt selv om det allerede er lagret")
+        sjekkPåNytt: Boolean = true,
+    ): ResponseEntity<LøpendeBidragSjekkVedtakResponsDto> {
+        sjekkLøpendeBidragService.sjekkVedtak(vedtaksid, sjekkPåNytt = sjekkPåNytt)
+        val sjekk = sjekkRepository.findByVedtaksid(vedtaksid)
+        val avvik = sjekk?.avvik
+            ?.sortedBy { it.periode.fom }
+            ?.map { it.tilRapportDto(vedtaksid) }
+            ?: emptyList()
+
+        return ResponseEntity.ok(
+            LøpendeBidragSjekkVedtakResponsDto(
+                vedtaksid = vedtaksid,
+                saksnummer = sjekk?.saksnummer,
+                status = sjekk?.status,
+                feilmelding = sjekk?.feilmelding,
+                avvik = avvik,
+            ),
+        )
+    }
+
     @GetMapping("/batch/sjekk-lopende-bidrag/rapport")
     @Operation(
         summary = "Hent rapport over vedtak med avvik i samværsklasse for løpende bidrag",
@@ -67,26 +103,7 @@ class SjekkLøpendeBidragBatchController(
         val antallOk = sjekkRepository.countByStatus(LøpendeBidragSjekkStatus.OK)
         val antallMedAvvik = sjekkRepository.countByStatus(LøpendeBidragSjekkStatus.AVVIK)
         val antallFeilet = sjekkRepository.countByStatus(LøpendeBidragSjekkStatus.FEILET)
-        val avvik = avvikRepository.findAllByOrderByVedtaksidAscPeriodeFomAsc().map {
-            LøpendeBidragAvvikRapportDto(
-                vedtaksid = it.vedtaksid,
-                saksnummer = it.saksnummer,
-                løpendeSaksnummer = it.løpendeSaksnummer,
-                løpendeVedtaksid = it.løpendeVedtaksid,
-                periodeFom = it.periodeFom,
-                periodeTom = it.periodeTom,
-                samværsklasseGammel = it.samværsklasseGammel,
-                samværsklasseNy = it.samværsklasseNy,
-                valutakode = it.valutakode,
-                løpendeBeløpGammel = it.løpendeBeløpGammel,
-                løpendeBeløpNy = it.løpendeBeløpNy,
-                samværsfradragGammelNok = it.samværsfradragGammelNok,
-                samværsfradragNyNok = it.samværsfradragNyNok,
-                totalUGammelNok = it.totalUGammelNok,
-                totalUNyNok = it.totalUNyNok,
-                totalUDiffNok = it.totalUDiffNok,
-            )
-        }
+        val avvik = hentAlleAvvik()
 
         return ResponseEntity.ok(
             LøpendeBidragSjekkRapportDto(
@@ -106,7 +123,7 @@ class SjekkLøpendeBidragBatchController(
         security = [SecurityRequirement(name = "bearer-key")],
     )
     fun hentRapportCsv(): ResponseEntity<String> {
-        val avvik = avvikRepository.findAllByOrderByVedtaksidAscPeriodeFomAsc()
+        val avvik = hentAlleAvvik()
         val csv = buildString {
             appendLine(CSV_HEADER)
             avvik.forEach {
@@ -114,20 +131,16 @@ class SjekkLøpendeBidragBatchController(
                     listOf(
                         it.vedtaksid,
                         it.saksnummer,
-                        it.løpendeSaksnummer,
-                        it.løpendeVedtaksid ?: "",
-                        it.periodeFom,
-                        it.periodeTom ?: "",
+                        it.barnIdent ?: "",
+                        it.stønadstype ?: "",
+                        it.vedtaksidLøpendeBidrag ?: "",
+                        "${it.periode.fom} - ${it.periode.til ?: ""}".trimEnd(),
+                        it.løpendeBidrag ?: "",
                         it.samværsklasseGammel ?: "",
                         it.samværsklasseNy ?: "",
-                        it.valutakode ?: "",
-                        it.løpendeBeløpGammel ?: "",
-                        it.løpendeBeløpNy ?: "",
-                        it.samværsfradragGammelNok ?: "",
-                        it.samværsfradragNyNok ?: "",
-                        it.totalUGammelNok ?: "",
-                        it.totalUNyNok ?: "",
-                        it.totalUDiffNok ?: "",
+                        it.totalUGammel ?: "",
+                        it.totalUNy ?: "",
+                        it.totalUDiff ?: "",
                     ).joinToString(";"),
                 )
             }
@@ -138,13 +151,43 @@ class SjekkLøpendeBidragBatchController(
             .body(csv)
     }
 
+    private fun hentAlleAvvik(): List<LøpendeBidragAvvikRapportDto> = sjekkRepository
+        .findAllByStatusOrderByVedtaksidAsc(LøpendeBidragSjekkStatus.AVVIK)
+        .flatMap { sjekk ->
+            sjekk.avvik
+                .sortedBy { it.periode.fom }
+                .map { it.tilRapportDto(sjekk.vedtaksid) }
+        }
+
+    private fun LøpendeBidragAvvikData.tilRapportDto(vedtaksid: Int) = LøpendeBidragAvvikRapportDto(
+        vedtaksid = vedtaksid,
+        saksnummer = saksnummer,
+        barnIdent = barnIdent,
+        stønadstype = stønadstype,
+        vedtaksidLøpendeBidrag = vedtaksidLøpendeBidrag,
+        periode = periode,
+        løpendeBidrag = løpendeBidrag,
+        samværsklasseGammel = samværsklasseGammel,
+        samværsklasseNy = samværsklasseNy,
+        totalUGammel = totalUGammel,
+        totalUNy = totalUNy,
+        totalUDiff = totalUDiff,
+    )
+
     companion object {
         private const val CSV_HEADER =
-            "vedtaksid;saksnummer;lopendeSaksnummer;lopendeVedtaksid;periodeFom;periodeTom;" +
-                "samvaersklasseGammel;samvaersklasseNy;valutakode;lopendeBelopGammel;lopendeBelopNy;" +
-                "samvaersfradragGammelNok;samvaersfradragNyNok;totalUGammelNok;totalUNyNok;totalUDiffNok"
+            "vedtaksid;saksnummer;barnIdent;stonadstype;vedtaksidLopendeBidrag;periode;lopendeBidrag;" +
+                "samvaersklasseGammel;samvaersklasseNy;totalUGammel;totalUNy;totalUDiff"
     }
 }
+
+data class LøpendeBidragSjekkVedtakResponsDto(
+    val vedtaksid: Int,
+    val saksnummer: String?,
+    val status: LøpendeBidragSjekkStatus?,
+    val feilmelding: String?,
+    val avvik: List<LøpendeBidragAvvikRapportDto>,
+)
 
 data class LøpendeBidragSjekkRapportDto(
     val antallSjekket: Long,
@@ -158,18 +201,14 @@ data class LøpendeBidragSjekkRapportDto(
 data class LøpendeBidragAvvikRapportDto(
     val vedtaksid: Int,
     val saksnummer: String,
-    val løpendeSaksnummer: String,
-    val løpendeVedtaksid: Int?,
-    val periodeFom: String,
-    val periodeTom: String?,
-    val samværsklasseGammel: String?,
-    val samværsklasseNy: String?,
-    val valutakode: String?,
-    val løpendeBeløpGammel: BigDecimal?,
-    val løpendeBeløpNy: BigDecimal?,
-    val samværsfradragGammelNok: BigDecimal?,
-    val samværsfradragNyNok: BigDecimal?,
-    val totalUGammelNok: BigDecimal?,
-    val totalUNyNok: BigDecimal?,
-    val totalUDiffNok: BigDecimal?,
+    val barnIdent: String?,
+    val stønadstype: Stønadstype?,
+    val vedtaksidLøpendeBidrag: Int?,
+    val periode: ÅrMånedsperiode,
+    val løpendeBidrag: BigDecimal?,
+    val samværsklasseGammel: Samværsklasse?,
+    val samværsklasseNy: Samværsklasse?,
+    val totalUGammel: BigDecimal?,
+    val totalUNy: BigDecimal?,
+    val totalUDiff: BigDecimal?,
 )

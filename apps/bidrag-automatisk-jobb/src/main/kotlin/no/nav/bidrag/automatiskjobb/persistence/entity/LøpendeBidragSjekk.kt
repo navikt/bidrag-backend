@@ -1,5 +1,6 @@
 package no.nav.bidrag.automatiskjobb.persistence.entity
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -8,8 +9,29 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import no.nav.bidrag.automatiskjobb.persistence.entity.enums.LøpendeBidragSjekkStatus
+import no.nav.bidrag.domene.enums.beregning.Samværsklasse
+import no.nav.bidrag.domene.enums.vedtak.Stønadstype
+import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.proxy.HibernateProxy
+import org.hibernate.type.SqlTypes
+import java.math.BigDecimal
 import java.sql.Timestamp
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class LøpendeBidragAvvikData(
+    val periode: ÅrMånedsperiode,
+    val saksnummer: String,
+    val barnIdent: String? = null,
+    val stønadstype: Stønadstype? = null,
+    val vedtaksidLøpendeBidrag: Int? = null,
+    val løpendeBidrag: BigDecimal? = null,
+    val samværsklasseGammel: Samværsklasse? = null,
+    val samværsklasseNy: Samværsklasse? = null,
+    val totalUGammel: BigDecimal? = null,
+    val totalUNy: BigDecimal? = null,
+    val totalUDiff: BigDecimal? = null,
+)
 
 @Entity(name = "lopende_bidrag_sjekk")
 data class LøpendeBidragSjekk(
@@ -25,6 +47,9 @@ data class LøpendeBidragSjekk(
     var status: LøpendeBidragSjekkStatus,
     @Column(name = "antall_avvik", nullable = false)
     var antallAvvik: Int = 0,
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "avvik", columnDefinition = "jsonb", nullable = false)
+    var avvik: List<LøpendeBidragAvvikData> = emptyList(),
     @Column(name = "feilmelding")
     var feilmelding: String? = null,
     @Column(name = "opprettet_tidspunkt", nullable = false, updatable = false)
