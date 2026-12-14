@@ -102,7 +102,7 @@ class SjekkLøpendeBidragService(
             )
         }
 
-        val gyldigTidspunkt = vedtak.vedtakstidspunkt ?: vedtak.opprettetTidspunkt
+        val gyldigTidspunkt = (vedtak.vedtakstidspunkt ?: vedtak.opprettetTidspunkt).minusSeconds(1)
         val beregningsperiode = finnBeregningsperiode(vedtak.grunnlagListe, gamlePerioder)
         val historiskeLøpendeBidrag = hentHistoriskeLøpendeBidrag(
             bpIdent = bpIdent,
@@ -148,7 +148,7 @@ class SjekkLøpendeBidragService(
                     sak = stønadsid.sak,
                     skyldner = stønadsid.skyldner,
                     kravhaver = stønadsid.kravhaver,
-                    gyldigTidspunkt = gyldigTidspunkt.minusSeconds(1),
+                    gyldigTidspunkt = gyldigTidspunkt,
                 ),
             )?.tilLøpendeBidrag()
         }
