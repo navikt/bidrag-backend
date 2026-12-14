@@ -101,6 +101,7 @@ import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
 import no.nav.bidrag.domene.enums.inntekt.Inntektstype.Companion.erSkattefrittBarnetillegg
 import no.nav.bidrag.domene.enums.person.Sivilstandskode
 import no.nav.bidrag.domene.enums.rolle.Rolletype
+import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.særbidrag.Særbidragskategori
 import no.nav.bidrag.domene.enums.vedtak.BeregnTil
@@ -465,7 +466,10 @@ fun BehandlingSimple.kanFatteVedtakBegrunnelse(kanBehandleSjekk: Boolean = true)
             it.valutakode != Valutakode.NOK
         } == true
 
-    if (harLøpendeBidragUtenlandskValuta && !UnleashFeatures.FATTE_VEDTAK_BARNEBIDRAG_UTENLANDSK_VALUTA.isEnabled) {
+    val saker = hentAlleSaker(bidragspliktig!!.ident).filter { !it.avsluttet }
+    val harUtenlandssak = saker.any { it.kategori == Sakskategori.UTLAND }
+
+    if ((harLøpendeBidragUtenlandskValuta || harUtenlandssak) && !UnleashFeatures.FATTE_VEDTAK_BARNEBIDRAG_UTENLANDSK_VALUTA.isEnabled) {
         return "Kan ikke fatte vedtak hvor BP har løpende bidrag med utenlandsk valuta"
     }
 
