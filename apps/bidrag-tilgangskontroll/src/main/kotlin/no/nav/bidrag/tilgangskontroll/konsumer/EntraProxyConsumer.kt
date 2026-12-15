@@ -33,7 +33,7 @@ private val NAV_IDENT = Regex("[A-Za-z0-9]+")
 @Component
 class EntraProxyConsumer(
     @param:Value($$"${ENTRA_PROXY_URL}") private val entraProxyUrl: URI,
-    @param:Qualifier("entraProxyRestClient") private val restClient: RestClient,
+    @param:Qualifier("azureRestClient") private val restClient: RestClient,
 ) {
     private val baseUri get() = UriComponentsBuilder.fromUri(entraProxyUrl).pathSegment("api", "v1")
 

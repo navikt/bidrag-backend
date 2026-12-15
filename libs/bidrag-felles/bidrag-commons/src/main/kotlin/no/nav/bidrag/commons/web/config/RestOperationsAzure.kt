@@ -1,14 +1,21 @@
 package no.nav.bidrag.commons.web.config
 
+import io.micrometer.observation.ObservationRegistry
 import no.nav.bidrag.commons.util.CustomJacksonHttpMessageConverter
 import no.nav.bidrag.commons.web.interceptor.BearerTokenClientInterceptor
+import no.nav.bidrag.commons.web.interceptor.ConsumerIdClientInterceptor
+import no.nav.bidrag.commons.web.interceptor.MdcValuesPropagatingClientInterceptor
 import no.nav.bidrag.commons.web.interceptor.ServiceUserAuthTokenInterceptor
 import no.nav.bidrag.transport.felles.commonObjectmapper
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder
+import org.springframework.boot.http.client.HttpClientSettings
 import org.springframework.boot.restclient.RestTemplateBuilder
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Scope
+import org.springframework.http.client.observation.ClientRequestObservationConvention
 import org.springframework.http.converter.ByteArrayHttpMessageConverter
 import org.springframework.http.converter.FormHttpMessageConverter
 import org.springframework.http.converter.HttpMessageConverter
@@ -17,12 +24,40 @@ import org.springframework.http.converter.StringHttpMessageConverter
 import org.springframework.http.converter.support.AllEncompassingFormHttpMessageConverter
 import org.springframework.http.converter.xml.Jaxb2RootElementHttpMessageConverter
 import org.springframework.http.converter.xml.MarshallingHttpMessageConverter
+import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestTemplate
+import java.time.Duration
 
 @Suppress("SpringFacetCodeInspection")
 @Configuration
 @Import(RestTemplateBuilderBean::class, BearerTokenClientInterceptor::class, ServiceUserAuthTokenInterceptor::class)
 class RestOperationsAzure {
+    @Bean("azureRestClient")
+    @Scope("prototype")
+    fun azureRestClient(
+        consumerIdClientInterceptor: ConsumerIdClientInterceptor,
+        mdcValuesPropagatingClientInterceptor: MdcValuesPropagatingClientInterceptor,
+        bearerTokenClientInterceptor: BearerTokenClientInterceptor,
+        observationRegistry: ObservationRegistry,
+        observationConvention: ClientRequestObservationConvention?,
+        @Value($$"${bidrag.rest.connect.timeout.seconds:15}") connectTimeoutSeconds: Long,
+        @Value($$"${bidrag.rest.read.timeout.seconds:15}") readTimeoutSeconds: Long,
+    ): RestClient = RestClient.builder()
+        .requestFactory(
+            ClientHttpRequestFactoryBuilder.detect().build(
+                HttpClientSettings.defaults()
+                    .withConnectTimeout(Duration.ofSeconds(connectTimeoutSeconds))
+                    .withReadTimeout(Duration.ofSeconds(readTimeoutSeconds)),
+            ),
+        ).requestInterceptor(consumerIdClientInterceptor)
+        .requestInterceptor(mdcValuesPropagatingClientInterceptor)
+        .requestInterceptor(bearerTokenClientInterceptor)
+        .configureMessageConverters { it.withJsonConverter(CustomJacksonHttpMessageConverter(commonObjectmapper)) }
+        .observationRegistry(observationRegistry)
+        .also { builder -> observationConvention?.let(builder::observationConvention) }
+        .build()
+
+    @Deprecated("Bruk RestClient med @Qualifier(\"azureRestClient\") i stedet.")
     @Bean("azure")
     @Scope("prototype")
     fun restOperationsJwtBearer(
