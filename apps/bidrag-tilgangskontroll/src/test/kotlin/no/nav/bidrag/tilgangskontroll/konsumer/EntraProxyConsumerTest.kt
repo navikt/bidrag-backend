@@ -16,6 +16,7 @@ import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
 import org.springframework.test.web.client.response.MockRestResponseCreators.withStatus
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
+import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.HttpServerErrorException
 import org.springframework.web.client.RestClient
 import java.net.URI
@@ -77,6 +78,16 @@ class EntraProxyConsumerTest {
         every { TokenUtils.erApplikasjonsbruker() } returns true
 
         consumer.hentGrupperForBruker(null) shouldBe null
+    }
+
+    @Test
+    fun `ugyldig Nav-ident skal gi 400 uten oppslag mot Entra-proxy`() {
+        every { TokenUtils.erApplikasjonsbruker() } returns true
+
+        listOf("123", "1234567", "ZABCDEF", "Z12345", "Z1234567").forEach { ident ->
+            shouldThrow<HttpClientErrorException> { consumer.hentBrukerinformasjon(ident) }.statusCode shouldBe HttpStatus.BAD_REQUEST
+            shouldThrow<HttpClientErrorException> { consumer.hentGrupperForBruker(ident) }.statusCode shouldBe HttpStatus.BAD_REQUEST
+        }
     }
 
     @Test

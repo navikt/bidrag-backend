@@ -28,7 +28,7 @@ import java.util.concurrent.TimeUnit
 private val LOGGER = KotlinLogging.logger { }
 private const val TEMA_BID = "0000-GA-TEMA_BID"
 private const val ENHETSPREFIKS = "0000-GA-ENHET_"
-private val NAV_IDENT = Regex("[A-Za-z0-9]+")
+private val NAV_IDENT = Regex("[A-Za-z][0-9]{6}")
 
 @Component
 class EntraProxyConsumer(
