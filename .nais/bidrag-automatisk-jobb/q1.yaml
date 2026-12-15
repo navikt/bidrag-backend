@@ -43,6 +43,8 @@ env:
   BIDRAG_SJABLON_URL: https://bidrag-sjablon.dev-fss-pub.nais.io/bidrag-sjablon
   BIDRAG_ORGANISASJON_SCOPE: dev-fss.bidrag.bidrag-organisasjon-feature
   BIDRAG_ORGANISASJON_URL: https://bidrag-organisasjon-feature.dev-fss-pub.nais.io/bidrag-organisasjon
+  BIDRAG_BBM_URL: https://bidrag-bbm-feature.dev-fss-pub.nais.io
+  BIDRAG_BBM_SCOPE: dev-fss.bidrag.bidrag-bbm-feature
   KAFKA_VEDTAK_TOPIC: bidrag.vedtak-q1
   KAFKA_PERSON_HENDELSE_TOPIC: bidrag.personhendelse.v1
   VEDTAK_KAFKA_GROUP_ID_SISTE: bidrag-automatisk-jobb-q1-siste
@@ -88,6 +90,7 @@ outbound-access-apps:
 outbound-access-hosts:
   - bidrag-person-q1.dev-fss-pub.nais.io
   - bidrag-sak-q1.dev-fss-pub.nais.io
+  - bidrag-bbm-feature.dev-fss-pub.nais.io
   - bidrag-sjablon.dev-fss-pub.nais.io
   - oppgave-q1.dev-fss-pub.nais.io
   - bidrag-unleash-api.nav.cloud.nais.io

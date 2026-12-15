@@ -3,6 +3,7 @@ package no.nav.bidrag.vedtak.service
 import io.micrometer.core.annotation.Timed
 import no.nav.bidrag.commons.util.sanitizeForLog
 import no.nav.bidrag.commons.util.secureLogger
+import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.vedtak.Beslutningstype
 import no.nav.bidrag.domene.enums.vedtak.Innkrevingstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakskilde
@@ -51,6 +52,17 @@ class PersistenceService(
 
     @Timed
     fun hentAlleVedtaksforslagIder(limit: Int): List<Int> = vedtakRepository.hentAlleVedtaksforslagIder(Pageable.ofSize(limit))
+
+    @Timed
+    fun hentVedtaksiderMedGrunnlagstype(
+        grunnlagstype: Grunnlagstype,
+        fraVedtaksid: Int,
+        limit: Int,
+    ): List<Int> = grunnlagRepository.hentVedtaksiderMedGrunnlagstype(
+        grunnlagstype = grunnlagstype.name,
+        fraVedtaksid = fraVedtaksid,
+        pageable = Pageable.ofSize(limit),
+    )
 
     @Timed
     fun opprettVedtak(vedtak: Vedtak): Vedtak = vedtakRepository.save(vedtak)

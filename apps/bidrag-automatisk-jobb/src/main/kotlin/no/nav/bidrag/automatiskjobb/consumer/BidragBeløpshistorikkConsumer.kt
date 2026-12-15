@@ -77,11 +77,23 @@ class BidragBeløpshistorikkConsumer(
         null
     }
 
-    override fun hentLøpendeBidrag(løpendeBidragssakerRequest: LøpendeBidragssakerRequest): LøpendeBidragssakerResponse {
-        TODO("Not yet implemented")
-    }
+    @Retryable(
+        value = [Exception::class],
+        maxAttempts = 3,
+        backoff = Backoff(delay = 200, maxDelay = 1000, multiplier = 2.0),
+    )
+    override fun hentLøpendeBidrag(løpendeBidragssakerRequest: LøpendeBidragssakerRequest): LøpendeBidragssakerResponse = postForNonNullEntity(
+        bidragBeløpshistorikkUri.pathSegment("hent-lopende-bidragssaker-for-skyldner").build().toUri(),
+        løpendeBidragssakerRequest,
+    )
 
-    override fun hentAlleLøpendeStønaderIPeriode(løpendeBidragPeriodeRequest: LøpendeBidragPeriodeRequest): LøpendeBidragPeriodeResponse {
-        TODO("Not yet implemented")
-    }
+    @Retryable(
+        value = [Exception::class],
+        maxAttempts = 3,
+        backoff = Backoff(delay = 200, maxDelay = 1000, multiplier = 2.0),
+    )
+    override fun hentAlleLøpendeStønaderIPeriode(løpendeBidragPeriodeRequest: LøpendeBidragPeriodeRequest): LøpendeBidragPeriodeResponse = postForNonNullEntity(
+        bidragBeløpshistorikkUri.pathSegment("hent-stonader-i-periode/").build().toUri(),
+        løpendeBidragPeriodeRequest,
+    )
 }

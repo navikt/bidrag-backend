@@ -29,6 +29,9 @@ azure_access_inbound:
   - application: bidrag-sak
     namespace: bidrag
     cluster: prod-fss
+  - application: bidrag-automatisk-jobb
+    namespace: bidrag
+    cluster: prod-gcp
 database:
   secret_name: bidrag-bbm-db
 outbound-access-apps:
