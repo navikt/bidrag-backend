@@ -44,6 +44,15 @@ class BBMService(
      * Identitetene til alle barna i forespørselen, hentet i ett kall til bidrag-person. Identitetene brukes til å finne beregninger
      * som er lagret på en tidligere ident for samme barn.
      */
+    private fun HentBeregningForSøknaderRequest.identiteterBarn(): Map<Personident, KanoniskPersonidentitet> = KanoniskPersonidentitet
+        .builder(identConsumer)
+        .identer(søknadListe.map { it.personidentBarn })
+        .buildBulk()
+
+    /**
+     * Identitetene til alle barna i forespørselen, hentet i ett kall til bidrag-person. Identitetene brukes til å finne beregninger
+     * som er lagret på en tidligere ident for samme barn.
+     */
     private fun BidragBeregningRequestDto.identiteterBarn(): Map<Personident, KanoniskPersonidentitet> = KanoniskPersonidentitet
         .builder(identConsumer)
         .identer(hentBeregningerFor.map { it.personidentBarn })
@@ -167,12 +176,15 @@ class BBMService(
         )
     }
 
-    fun hentAlleBeregningerOgSamværForVedtak(request: BidragBeregningRequestDto): BidragBeregningResponsDto = BidragBeregningResponsDto(
-        request.hentBeregningerFor.flatMap {
-            hentBeregningerForSøknad(it.saksnummer, it.personidentBarn, it.finnDatoSøknad(), it.stønadstype)
-        },
-    )
-    val identiteter = request.identiteterBarn()
+    fun hentAlleBeregningerOgSamværForVedtak(request: BidragBeregningRequestDto): BidragBeregningResponsDto {
+        val identer = request.identiteterBarn()
+
+        return BidragBeregningResponsDto(
+            request.hentBeregningerFor.flatMap {
+                hentBeregningerForSøknad(it.saksnummer, it.personidentBarn, identer, it.finnDatoSøknad(), it.stønadstype)
+            },
+        )
+    }
 
     fun hentBeregningForSøknader(request: HentBeregningForSøknaderRequest): HentBeregningForSøknaderRespons {
         val søknadsider = request.søknadListe.map { it.søknadsid }.toSet()
@@ -183,6 +195,7 @@ class BBMService(
                 .groupBy { it.søknadsid }
                 .mapValues { (_, hendelser) -> hendelser.maxWithOrNull(compareBy({ it.opprettetDato }, { it.hendelsesid })) }
 
+        val identer = request.identiteterBarn()
         return HentBeregningForSøknaderRespons(
             request.søknadListe.map {
                 val søknad = søknader[it.søknadsid]
@@ -201,7 +214,7 @@ class BBMService(
                     hendelseFunnet = søknadMottattDato != null && hendelse != null,
                     beregningListe =
                     søknadMottattDato
-                        ?.let { dato -> hentBeregningerForSøknad(it.saksnummer, it.personidentBarn, dato, it.stønadstype) }
+                        ?.let { dato -> hentBeregningerForSøknad(it.saksnummer, it.personidentBarn, identer, dato, it.stønadstype) }
                         .orEmpty(),
                 )
             },
@@ -211,6 +224,7 @@ class BBMService(
     private fun hentBeregningerForSøknad(
         saksnummer: String,
         personidentBarn: Personident,
+        identiteter: Map<Personident, KanoniskPersonidentitet>,
         datoSøknad: LocalDate,
         stønadstype: Stønadstype,
     ): List<BidragBeregningResponsDto.BidragBeregning> {
