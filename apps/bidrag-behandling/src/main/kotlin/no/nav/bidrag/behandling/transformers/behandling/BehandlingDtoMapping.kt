@@ -467,9 +467,10 @@ fun BehandlingSimple.kanFatteVedtakBegrunnelse(kanBehandleSjekk: Boolean = true)
         } == true
 
     val saker = hentAlleSaker(bidragspliktig!!.ident).filter { !it.avsluttet }
-    val harUtenlandssak = saker.any { it.kategori == Sakskategori.UTLAND }
 
-    if ((harLøpendeBidragUtenlandskValuta || harUtenlandssak) && !UnleashFeatures.FATTE_VEDTAK_BARNEBIDRAG_UTENLANDSK_VALUTA.isEnabled) {
+    val harLøpendeBidrag = løpendeBidrag == null || løpendeBidrag.bidragssakerListe.isNotEmpty()
+    val harUtenlandsksakMedLøpendeBidrag = saker.any { it.kategori == Sakskategori.UTLAND } && harLøpendeBidrag
+    if ((harLøpendeBidragUtenlandskValuta || harUtenlandsksakMedLøpendeBidrag) && !UnleashFeatures.FATTE_VEDTAK_BARNEBIDRAG_UTENLANDSK_VALUTA.isEnabled) {
         return "Kan ikke fatte vedtak hvor BP har løpende bidrag med utenlandsk valuta"
     }
 

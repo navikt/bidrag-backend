@@ -17,6 +17,7 @@ import no.nav.bidrag.transport.person.ForelderBarnRelasjonDto
 import no.nav.bidrag.transport.person.Fødselsdatoer
 import no.nav.bidrag.transport.person.GeografiskTilknytningDto
 import no.nav.bidrag.transport.person.Graderingsinfo
+import no.nav.bidrag.transport.person.HentePersonidenterBulkRequest
 import no.nav.bidrag.transport.person.HentePersonidenterRequest
 import no.nav.bidrag.transport.person.HusstandsmedlemmerDto
 import no.nav.bidrag.transport.person.MotpartBarnRelasjonDto
@@ -347,11 +348,28 @@ class PersonController(private val personService: PersonService) {
         return personService.hentePersonidenter(request.ident, request.inkludereHistoriske, request.grupper)
     }
 
+    @PostMapping(ENDPOINT_PERSONIDENTER_BULK)
+    @Operation(
+        description = "Henter alle identer som er registrert for flere personer. Identer som PDL ikke kjenner, er ikke med i svaret.",
+        security = [SecurityRequirement(name = "bearer-key")],
+    )
+    fun hentePersonidenterBulk(
+        @Valid @RequestBody
+        request: HentePersonidenterBulkRequest,
+    ): Map<String, List<PersonidentDto>> {
+        secureLogger.debug {
+            "Henter personidenter i bulk for ${request.identer.size} identer med identgrupper ${request.grupper}. " +
+                "Flagg for inkludering av historiske identer er satt til ${request.inkludereHistoriske}."
+        }
+        return personService.hentePersonidenterBulk(request.identer, request.inkludereHistoriske, request.grupper)
+    }
+
     companion object {
         const val ENDPOINT_PERSON_INFO = "/informasjon"
         const val ENDPOINT_MOTPART_BARN_INFO = "/motpartbarnrelasjon"
         const val ENDPOINT_PERSON_ADRESSE = "/adresse"
         const val ENDPOINT_PERSON_SPRAAK = "/spraak"
         const val ENDPOINT_PERSONIDENTER = "/personidenter"
+        const val ENDPOINT_PERSONIDENTER_BULK = "/personidenter/bulk"
     }
 }
