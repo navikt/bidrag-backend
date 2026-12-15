@@ -66,7 +66,7 @@ class ValiderBeregningRepositoryTest {
     private lateinit var entityManager: EntityManager
 
     @Test
-    fun `skal lagre og lese avvik som jsonb med resultatGammel og resultatNy`() {
+    fun `skal lagre og lese avvik som jsonb med resultatVedtak og resultatNyBeregning`() {
         // Given
         val avvik = listOf(
             ValiderBeregningAvvikData(
@@ -140,7 +140,7 @@ class ValiderBeregningRepositoryTest {
                 102,
                 '2400003',
                 'AVVIK',
-                '[{"periode":{"fom":"2025-01","til":"2025-06"},"saksnummer":"2300011","resultatGammel":{"samværsklasse":"SAMVÆRSKLASSE_2"}}]'::jsonb
+                '[{"periode":{"fom":"2025-01","til":"2025-06"},"saksnummer":"2300011","resultatVedtak":{"samværsklasse":"SAMVÆRSKLASSE_2"}}]'::jsonb
             )
             """.trimIndent(),
         ).executeUpdate()

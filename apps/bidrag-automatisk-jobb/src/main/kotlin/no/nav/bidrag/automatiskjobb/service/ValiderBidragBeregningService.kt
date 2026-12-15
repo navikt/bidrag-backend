@@ -1,7 +1,6 @@
 package no.nav.bidrag.automatiskjobb.service
 
 import io.github.oshai.kotlinlogging.KotlinLogging
-import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningAvvikData
 import no.nav.bidrag.beregn.barnebidrag.BeregnBarnebidragApi
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.LøpendeBidragMedBeregning
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.finnPrivatAvtaleGrunnlag
@@ -43,88 +42,152 @@ private val log = KotlinLogging.logger {}
 class ValiderBidragBeregningService(
     private val beregnBarnebidragApi: BeregnBarnebidragApi,
 ) {
-    fun berikAvvikMedBeregning(
+    fun beregnPåNytt(
         vedtak: VedtakDto,
-        nyeLøpendeBidrag: List<LøpendeBidragMedBeregning>,
-        avvikListe: List<ValiderBeregningAvvikData>,
-    ): List<ValiderBeregningAvvikData> {
-        if (avvikListe.isEmpty()) return avvikListe
+        løpendeBidragNyBeregning: List<LøpendeBidragMedBeregning>,
+    ): NyBeregningResultat = try {
+        val vedtakstidspunkt = vedtak.vedtakstidspunkt ?: vedtak.opprettetTidspunkt
 
-        return try {
-            val vedtakstidspunkt = vedtak.vedtakstidspunkt ?: vedtak.opprettetTidspunkt
+        val grunnlagsliste = vedtak.grunnlagListe.filterNot { it.erGrunnlagFraBeregning() }
+        val bpGrunnlag = grunnlagsliste.firstOrNull { it.type == Grunnlagstype.PERSON_BIDRAGSPLIKTIG }
+            ?: return NyBeregningResultat(feilmelding = "Finner ikke bidragspliktig i vedtakets grunnlagsliste")
 
-            val grunnlagsliste = vedtak.grunnlagListe.filterNot { it.erGrunnlagFraBeregning() }
-            val bpGrunnlag = grunnlagsliste.firstOrNull { it.type == Grunnlagstype.PERSON_BIDRAGSPLIKTIG }
-                ?: return avvikListe.medFeilmelding("Finner ikke bidragspliktig i vedtakets grunnlagsliste")
-
-            val grunnlagSøknadsbarnListe = byggSøknadsbarnGrunnlag(
-                vedtak = vedtak,
-                grunnlagsliste = grunnlagsliste,
-                bpReferanse = bpGrunnlag.referanse,
-                vedtakstidspunkt = vedtakstidspunkt,
-            )
-            if (grunnlagSøknadsbarnListe.isEmpty()) {
-                return avvikListe.medFeilmelding("Finner ingen søknadsbarn i vedtakets grunnlagsliste")
-            }
-
-            val beregningsperiode = ÅrMånedsperiode(
-                fom = grunnlagSøknadsbarnListe.minOf { it.periode.fom },
-                til = grunnlagSøknadsbarnListe.maxOf { it.periode.til!! },
-            )
-
-            val grunnlagLøpendeNy = byggLøpendeBidragBeregnGrunnlag(
-                nyeLøpendeBidrag = nyeLøpendeBidrag,
-                vedtakGrunnlagListe = vedtak.grunnlagListe,
-                bpReferanse = bpGrunnlag.referanse,
-                søknadsbarnListe = grunnlagSøknadsbarnListe,
-                beregningsperiode = beregningsperiode,
-            )
-
-            val grunnlagPrivatAvtaleListe = finnPrivatAvtaleGrunnlag(
-                grunnlagSøknadsbarnListe = grunnlagSøknadsbarnListe,
-                grunnlagsliste = grunnlagsliste,
-                totalBeregningsperiode = beregningsperiode,
-            )
-            val grunnlagValutakursListe = grunnlagsliste.filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }
-
-            val resultatNy = utførBeregning(
-                beregningsperiode = beregningsperiode,
-                grunnlagSøknadsbarnListe = grunnlagSøknadsbarnListe,
-                grunnlagLøpendeBidragListe = grunnlagLøpendeNy,
-                grunnlagPrivatAvtaleListe = grunnlagPrivatAvtaleListe,
-                grunnlagValutakursListe = grunnlagValutakursListe,
-            )
-
-            val søknadsbarnReferanser = grunnlagSøknadsbarnListe.map { it.søknadsbarnReferanse }
-            val sluttberegningPerBarnFør = hentSluttberegningPerBarn(vedtak, søknadsbarnReferanser)
-            val sluttberegningPerBarnNy = resultatNy.associate { res ->
-                res.søknadsbarnreferanse to res.beregnetBarnebidragResultat.beregnetBarnebidragPeriodeListe.map {
-                    PeriodeBeløp(it.periode, it.resultat.beløp)
-                }
-            }
-
-            val evnesprekkPerioderFør = finnEvnesprekkPerioderFraGrunnlag(vedtak.grunnlagListe, beregningsperiode)
-            val evnesprekkPerioderNy = finnEvnesprekkPerioderFraGrunnlag(
-                resultatNy.flatMap { it.beregnetBarnebidragResultat.grunnlagListe },
-                beregningsperiode,
-            )
-
-            berikAvvik(
-                avvikListe = avvikListe,
-                beregningsperiode = beregningsperiode,
-                søknadsbarnReferanser = søknadsbarnReferanser,
-                sluttberegningPerBarnFør = sluttberegningPerBarnFør,
-                sluttberegningPerBarnNy = sluttberegningPerBarnNy,
-                evnesprekkPerioderFør = evnesprekkPerioderFør,
-                evnesprekkPerioderNy = evnesprekkPerioderNy,
-            )
-        } catch (e: Exception) {
-            log.warn(e) { "Kunne ikke reberegne vedtak ${vedtak.vedtaksid}: ${e.message}" }
-            avvikListe.medFeilmelding((e.message ?: e::class.simpleName ?: "Ukjent beregningsfeil").take(1000))
+        val grunnlagSøknadsbarnListe = byggSøknadsbarnGrunnlag(
+            vedtak = vedtak,
+            grunnlagsliste = grunnlagsliste,
+            bpReferanse = bpGrunnlag.referanse,
+            vedtakstidspunkt = vedtakstidspunkt,
+        )
+        if (grunnlagSøknadsbarnListe.isEmpty()) {
+            return NyBeregningResultat(feilmelding = "Finner ingen søknadsbarn i vedtakets grunnlagsliste")
         }
+
+        val beregningsperiode = ÅrMånedsperiode(
+            fom = grunnlagSøknadsbarnListe.minOf { it.periode.fom },
+            til = grunnlagSøknadsbarnListe.maxOf { it.periode.til!! },
+        )
+
+        val grunnlagLøpendeNyBeregning = byggLøpendeBidragBeregnGrunnlag(
+            løpendeBidragNyBeregning = løpendeBidragNyBeregning,
+            vedtakGrunnlagListe = vedtak.grunnlagListe,
+            bpReferanse = bpGrunnlag.referanse,
+            søknadsbarnListe = grunnlagSøknadsbarnListe,
+            beregningsperiode = beregningsperiode,
+        )
+
+        val grunnlagPrivatAvtaleListe = finnPrivatAvtaleGrunnlag(
+            grunnlagSøknadsbarnListe = grunnlagSøknadsbarnListe,
+            grunnlagsliste = grunnlagsliste,
+            totalBeregningsperiode = beregningsperiode,
+        )
+        val grunnlagValutakursListe = grunnlagsliste.filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }
+
+        val resultatNyBeregning = utførBeregning(
+            beregningsperiode = beregningsperiode,
+            grunnlagSøknadsbarnListe = grunnlagSøknadsbarnListe,
+            grunnlagLøpendeBidragListe = grunnlagLøpendeNyBeregning,
+            grunnlagPrivatAvtaleListe = grunnlagPrivatAvtaleListe,
+            grunnlagValutakursListe = grunnlagValutakursListe,
+        )
+
+        val søknadsbarnReferanser = grunnlagSøknadsbarnListe.map { it.søknadsbarnReferanse }
+        val sluttberegningPerBarnVedtak = hentSluttberegningPerBarn(vedtak, søknadsbarnReferanser)
+        val sluttberegningPerBarnNyBeregning = resultatNyBeregning.associate { res ->
+            res.søknadsbarnreferanse to res.beregnetBarnebidragResultat.beregnetBarnebidragPeriodeListe.map {
+                PeriodeBeløp(it.periode, it.resultat.beløp)
+            }
+        }
+
+        val evnesprekkPerioderVedtak = finnEvnesprekkPerioderFraGrunnlag(vedtak.grunnlagListe, beregningsperiode)
+        val evnesprekkPerioderNyBeregning = finnEvnesprekkPerioderFraGrunnlag(
+            resultatNyBeregning.flatMap { it.beregnetBarnebidragResultat.grunnlagListe },
+            beregningsperiode,
+        )
+
+        NyBeregningResultat(
+            beregningsperiode = beregningsperiode,
+            søknadsbarnReferanser = søknadsbarnReferanser,
+            sluttberegningPerBarnVedtak = sluttberegningPerBarnVedtak,
+            sluttberegningPerBarnNyBeregning = sluttberegningPerBarnNyBeregning,
+            evnesprekkPerioderVedtak = evnesprekkPerioderVedtak,
+            evnesprekkPerioderNyBeregning = evnesprekkPerioderNyBeregning,
+        )
+    } catch (e: Exception) {
+        log.warn(e) { "Kunne ikke reberegne vedtak ${vedtak.vedtaksid}: ${e.message}" }
+        NyBeregningResultat(feilmelding = (e.message ?: e::class.simpleName ?: "Ukjent beregningsfeil").take(1000))
     }
 
-    private fun List<ValiderBeregningAvvikData>.medFeilmelding(feilmelding: String): List<ValiderBeregningAvvikData> = map { it.copy(beregningFeilmelding = feilmelding) }
+    fun sammenlignPeriode(
+        periodeSamværsavvik: ÅrMånedsperiode,
+        beregningResultat: NyBeregningResultat,
+    ): PeriodeBeregningSammenligning {
+        if (beregningResultat.feilmelding != null || beregningResultat.beregningsperiode == null) {
+            return PeriodeBeregningSammenligning(feilmelding = beregningResultat.feilmelding)
+        }
+
+        val snittPeriode = snittHalvåpent(periodeSamværsavvik, beregningResultat.beregningsperiode)
+            ?: return PeriodeBeregningSammenligning()
+
+        val evnesprekkVedtak = beregningResultat.evnesprekkPerioderVedtak.any { snittHalvåpent(it, snittPeriode) != null }
+        val evnesprekkNyBeregning = beregningResultat.evnesprekkPerioderNyBeregning.any { snittHalvåpent(it, snittPeriode) != null }
+
+        val bruddPerioder = sortedSetOf<ÅrMånedsperiode>()
+        bruddPerioder.add(snittPeriode)
+
+        val allePerioder = (
+            beregningResultat.sluttberegningPerBarnVedtak.values +
+                beregningResultat.sluttberegningPerBarnNyBeregning.values
+            ).flatten().map { it.periode }
+
+        allePerioder.mapNotNull { snittHalvåpent(it, snittPeriode) }.forEach { p ->
+            bruddPerioder.add(p)
+        }
+
+        val delperioder = bruddPerioder.toList().map { delperiode ->
+            var harEndring = false
+            val beløpVedtakListe = mutableListOf<BigDecimal>()
+            val beløpNyBeregningListe = mutableListOf<BigDecimal>()
+
+            beregningResultat.søknadsbarnReferanser.forEach { barnRef ->
+                val beløpVedtak = finnSluttberegningForPeriode(
+                    beregningResultat.sluttberegningPerBarnVedtak[barnRef].orEmpty(),
+                    delperiode,
+                )?.beløp
+                val beløpNyBeregning = finnSluttberegningForPeriode(
+                    beregningResultat.sluttberegningPerBarnNyBeregning[barnRef].orEmpty(),
+                    delperiode,
+                )?.beløp
+                if (erBeløpUlik(beløpVedtak, beløpNyBeregning)) {
+                    harEndring = true
+                }
+                beløpVedtak?.let { beløpVedtakListe.add(it) }
+                beløpNyBeregning?.let { beløpNyBeregningListe.add(it) }
+            }
+
+            DelperiodeBeløpSammenligning(
+                harEndring = harEndring,
+                sumVedtak = beløpVedtakListe.takeIf { it.isNotEmpty() }?.fold(BigDecimal.ZERO, BigDecimal::add),
+                sumNyBeregning = beløpNyBeregningListe.takeIf { it.isNotEmpty() }?.fold(BigDecimal.ZERO, BigDecimal::add),
+            )
+        }
+
+        val relevantDelperiode = delperioder.firstOrNull { it.harEndring } ?: delperioder.firstOrNull()
+        val beløpVedtak = relevantDelperiode?.sumVedtak?.setScale(2, RoundingMode.HALF_UP)
+        val beløpNyBeregning = relevantDelperiode?.sumNyBeregning?.setScale(2, RoundingMode.HALF_UP)
+        val beløpDiff = if (beløpVedtak != null && beløpNyBeregning != null) {
+            (beløpNyBeregning - beløpVedtak).setScale(2, RoundingMode.HALF_UP)
+        } else {
+            null
+        }
+
+        return PeriodeBeregningSammenligning(
+            evnesprekkVedtak = evnesprekkVedtak,
+            evnesprekkNyBeregning = evnesprekkNyBeregning,
+            beløpVedtak = beløpVedtak,
+            beløpNyBeregning = beløpNyBeregning,
+            beløpDiff = beløpDiff,
+        )
+    }
 
     private fun utførBeregning(
         beregningsperiode: ÅrMånedsperiode,
@@ -191,13 +254,13 @@ class ValiderBidragBeregningService(
     }
 
     private fun byggLøpendeBidragBeregnGrunnlag(
-        nyeLøpendeBidrag: List<LøpendeBidragMedBeregning>,
+        løpendeBidragNyBeregning: List<LøpendeBidragMedBeregning>,
         vedtakGrunnlagListe: List<GrunnlagDto>,
         bpReferanse: String,
         søknadsbarnListe: List<BeregnGrunnlag>,
         beregningsperiode: ÅrMånedsperiode,
     ): List<BeregnGrunnlag> {
-        val filtrerteLøpendeBidrag = nyeLøpendeBidrag.mapNotNull { bidrag ->
+        val filtrerteLøpendeBidrag = løpendeBidragNyBeregning.mapNotNull { bidrag ->
             val perioder = bidrag.periodeListe.mapNotNull { periode ->
                 val justert = snittHalvåpent(periode.periode, beregningsperiode) ?: return@mapNotNull null
                 periode.copy(periode = justert)
@@ -277,76 +340,6 @@ class ValiderBidragBeregningService(
         }
     }
 
-    internal fun berikAvvik(
-        avvikListe: List<ValiderBeregningAvvikData>,
-        beregningsperiode: ÅrMånedsperiode,
-        søknadsbarnReferanser: List<String>,
-        sluttberegningPerBarnFør: Map<String, List<PeriodeBeløp>>,
-        sluttberegningPerBarnNy: Map<String, List<PeriodeBeløp>>,
-        evnesprekkPerioderFør: List<ÅrMånedsperiode>,
-        evnesprekkPerioderNy: List<ÅrMånedsperiode>,
-    ): List<ValiderBeregningAvvikData> = avvikListe.map { avvik ->
-        val snitt = snittHalvåpent(avvik.periode, beregningsperiode) ?: return@map avvik
-
-        val evnesprekkGammel = evnesprekkPerioderFør.any { snittHalvåpent(it, snitt) != null }
-        val evnesprekkNy = evnesprekkPerioderNy.any { snittHalvåpent(it, snitt) != null }
-
-        val grenser = sortedSetOf<YearMonth>()
-        grenser.add(snitt.fom)
-        snitt.til?.let { grenser.add(it) }
-
-        val allePerioder = (sluttberegningPerBarnFør.values + sluttberegningPerBarnNy.values).flatten().map { it.periode }
-        allePerioder.mapNotNull { snittHalvåpent(it, snitt) }.forEach { p ->
-            grenser.add(p.fom)
-            p.til?.let { grenser.add(it) }
-        }
-
-        val punkter = grenser.toList()
-        val delperioder = (0 until punkter.size - 1).map { i ->
-            val måned = punkter[i]
-            var harEndring = false
-            val gamleBeregningsbeløp = mutableListOf<BigDecimal>()
-            val nyeBeregningsbeløp = mutableListOf<BigDecimal>()
-
-            søknadsbarnReferanser.forEach { barnRef ->
-                val gammel = finnBeløpForMåned(sluttberegningPerBarnFør[barnRef].orEmpty(), måned)
-                val ny = finnBeløpForMåned(sluttberegningPerBarnNy[barnRef].orEmpty(), måned)
-                if (erBeløpUlik(gammel, ny)) {
-                    harEndring = true
-                }
-                gammel?.let { gamleBeregningsbeløp.add(it) }
-                ny?.let { nyeBeregningsbeløp.add(it) }
-            }
-
-            DelperiodeBeløpSammenligning(
-                harEndring = harEndring,
-                sumGammel = gamleBeregningsbeløp.takeIf { it.isNotEmpty() }?.fold(BigDecimal.ZERO, BigDecimal::add),
-                sumNy = nyeBeregningsbeløp.takeIf { it.isNotEmpty() }?.fold(BigDecimal.ZERO, BigDecimal::add),
-            )
-        }
-
-        val relevantdelperiode = delperioder.firstOrNull { it.harEndring } ?: delperioder.firstOrNull()
-        val beregnetBeløpGammel = relevantdelperiode?.sumGammel?.setScale(2, RoundingMode.HALF_UP)
-        val beregnetBeløpNy = relevantdelperiode?.sumNy?.setScale(2, RoundingMode.HALF_UP)
-        val beløpDiff = if (beregnetBeløpGammel != null && beregnetBeløpNy != null) {
-            (beregnetBeløpNy - beregnetBeløpGammel).setScale(2, RoundingMode.HALF_UP)
-        } else {
-            null
-        }
-
-        avvik.copy(
-            resultatVedtak = avvik.resultatVedtak.copy(
-                evnesprekk = evnesprekkGammel,
-                beregnetBeløp = beregnetBeløpGammel,
-            ),
-            resultatNyBeregning = avvik.resultatNyBeregning.copy(
-                evnesprekk = evnesprekkNy,
-                beregnetBeløp = beregnetBeløpNy,
-            ),
-            beregnetBeløpDiff = beløpDiff,
-        )
-    }
-
     internal fun finnEvnesprekkPerioderFraGrunnlag(
         grunnlagListe: List<GrunnlagDto>,
         beregningsperiode: ÅrMånedsperiode,
@@ -368,15 +361,10 @@ class ValiderBidragBeregningService(
         ?: runCatching { innholdTilObjekt<SluttberegningBarnebidrag>() }.getOrNull()
             ?.let { PeriodeBeløp(it.periode, it.resultatBeløp ?: it.beregnetBeløp) }
 
-    private fun finnBeløpForMåned(
+    private fun finnSluttberegningForPeriode(
         perioder: List<PeriodeBeløp>,
-        måned: YearMonth,
-    ): BigDecimal? = perioder.firstOrNull { dekkerMåned(it.periode, måned) }?.beløp
-
-    private fun dekkerMåned(
-        periode: ÅrMånedsperiode,
-        måned: YearMonth,
-    ): Boolean = !måned.isBefore(periode.fom) && (periode.til == null || måned.isBefore(periode.til))
+        delperiode: ÅrMånedsperiode,
+    ): PeriodeBeløp? = perioder.firstOrNull { snittHalvåpent(it.periode, delperiode) != null }
 
     private fun erBeløpUlik(
         a: BigDecimal?,
@@ -406,6 +394,25 @@ class ValiderBidragBeregningService(
         return if (til == null || fom.isBefore(til)) ÅrMånedsperiode(fom = fom, til = til) else null
     }
 
+    data class NyBeregningResultat(
+        val beregningsperiode: ÅrMånedsperiode? = null,
+        val søknadsbarnReferanser: List<String> = emptyList(),
+        val sluttberegningPerBarnVedtak: Map<String, List<PeriodeBeløp>> = emptyMap(),
+        val sluttberegningPerBarnNyBeregning: Map<String, List<PeriodeBeløp>> = emptyMap(),
+        val evnesprekkPerioderVedtak: List<ÅrMånedsperiode> = emptyList(),
+        val evnesprekkPerioderNyBeregning: List<ÅrMånedsperiode> = emptyList(),
+        val feilmelding: String? = null,
+    )
+
+    data class PeriodeBeregningSammenligning(
+        val evnesprekkVedtak: Boolean? = null,
+        val evnesprekkNyBeregning: Boolean? = null,
+        val beløpVedtak: BigDecimal? = null,
+        val beløpNyBeregning: BigDecimal? = null,
+        val beløpDiff: BigDecimal? = null,
+        val feilmelding: String? = null,
+    )
+
     data class PeriodeBeløp(
         val periode: ÅrMånedsperiode,
         val beløp: BigDecimal?,
@@ -413,7 +420,7 @@ class ValiderBidragBeregningService(
 
     private data class DelperiodeBeløpSammenligning(
         val harEndring: Boolean,
-        val sumGammel: BigDecimal?,
-        val sumNy: BigDecimal?,
+        val sumVedtak: BigDecimal?,
+        val sumNyBeregning: BigDecimal?,
     )
 }
