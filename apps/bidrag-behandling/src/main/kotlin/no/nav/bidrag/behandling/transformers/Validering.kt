@@ -478,9 +478,10 @@ fun PrivatAvtale.validerePrivatAvtale(): PrivatAvtaleValideringsfeilDto {
         },
         finnesPerioderEtter18Årsdag =
         if (stønadstype == Stønadstype.BIDRAG) {
-            val maksDato = personFødselsdato.tilDato18årsBidrag()
+            val førsteDatoEtter18År = personFødselsdato.tilDato18årsBidrag()
+            val sisteDatoI18Årsmåneden = personFødselsdato.tomDato18årsBidrag()
             perioder.any {
-                it.fom >= maksDato || (it.tom != null && it.tom!! > maksDato)
+                it.fom >= førsteDatoEtter18År || (it.tom != null && it.tom!! > sisteDatoI18Årsmåneden)
             }
         } else {
             false

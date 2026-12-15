@@ -34,6 +34,8 @@ enum class UnleashFeatures(
     GJENOPPRETT_FF_SØKNAD("behandling.gjenopprett_ff_soknad", false),
 
     OPPRETT_NOTAT_ASYNC("behandling.opprett_notat_async", false),
+    FATTE_VEDTAK_SÆRBIDRAG_UTENLANDSK_VALUTA("behandling.fattevedtak_saerbidrag_utenlandskvaluta", false),
+
     ;
 
     private var defaultValue = false

@@ -1,5 +1,6 @@
 package no.nav.bidrag.arbeidsflyt
 
+import no.nav.bidrag.commons.cache.IDENT_CACHER
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.Test
 
@@ -16,7 +17,7 @@ internal class CacheConfigTest {
                 CacheConfig.JOURNALFORENDE_ENHET_CACHE,
                 CacheConfig.ENHET_INFO_CACHE,
                 CacheConfig.TILGANG_TEMA_CACHE,
-            )
+            ) + IDENT_CACHER
 
         assertThat(cacheManager.cacheNames).containsExactlyInAnyOrderElementsOf(expectedCacheNames)
         expectedCacheNames.forEach { cacheName ->

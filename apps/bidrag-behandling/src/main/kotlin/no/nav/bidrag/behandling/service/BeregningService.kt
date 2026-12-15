@@ -98,6 +98,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.personIdent
 import no.nav.bidrag.transport.behandling.felles.grunnlag.personObjekt
 import no.nav.bidrag.transport.felles.tilVisningsnavn
 import no.nav.bidrag.transport.felles.toYearMonth
+import org.springframework.context.annotation.Import
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.web.client.HttpClientErrorException
@@ -129,14 +130,15 @@ private fun Rolle.mapTilResultatBarn() = ResultatRolle(
 )
 
 @Service
+@Import(BeregnSærbidragApi::class)
 class BeregningService(
     private val behandlingService: BehandlingService,
     private val mapper: VedtakGrunnlagMapper,
     private val aldersjusteringOrchestrator: AldersjusteringOrchestrator,
     private val beregnBarnebidrag: BidragsberegningOrkestrator,
+    private val beregnSærbidragApi: BeregnSærbidragApi,
 ) {
     private val beregnApi = BeregnForskuddApi()
-    private val beregnSærbidragApi = BeregnSærbidragApi()
 
     fun beregneForskudd(behandling: Behandling): List<ResultatForskuddsberegningBarn> {
         behandling.run {
@@ -180,9 +182,10 @@ class BeregningService(
                 try {
                     val beregningRequest =
                         mapper.byggGrunnlagForBeregning(behandling, søknasdbarn)
+                    val beregnGrunnlag = beregningRequest.beregnGrunnlag
                     beregnSærbidragApi
                         .beregn(
-                            beregningRequest.beregnGrunnlag!!,
+                            beregnGrunnlag,
                             behandling.omgjøringsdetaljer?.opprinneligVedtakstype ?: behandling.vedtakstype,
                         ).also { it.validerForSærbidrag() }
                 } catch (e: ManglerVurderingAvRimeligÅInnvilgeException) {

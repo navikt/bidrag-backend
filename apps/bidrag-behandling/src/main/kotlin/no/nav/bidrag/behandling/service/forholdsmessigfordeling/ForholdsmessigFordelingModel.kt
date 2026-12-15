@@ -12,10 +12,13 @@ import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
 import no.nav.bidrag.domene.enums.rolle.Rolletype
+import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
+import no.nav.bidrag.domene.ident.KanoniskPersonidentitet
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.transport.behandling.belopshistorikk.response.BidragPeriode
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.LøpendeBidrag
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.LøpendeBidragPeriodeResponse
 import no.nav.bidrag.transport.behandling.beregning.felles.HentSøknad
@@ -70,10 +73,10 @@ data class LøpendeBidragSakPeriode(
     val sak: Saksnummer,
     val type: Stønadstype,
     val kravhaver: Personident,
-    val valutakode: String,
+    val valutakoder: List<Valutakode>,
     val periodeFra: YearMonth,
     val periodeTil: YearMonth?,
-    val perioderLøperBidrag: List<ÅrMånedsperiode> = emptyList(),
+    val perioderLøperBidrag: List<BidragPeriode> = emptyList(),
 )
 
 // endregion
@@ -97,7 +100,7 @@ val behandlingstyperSomIkkeSkalInkluderesIFF =
 // region Extension functions — HentSøknad
 // ═══════════════════════════════════════════════════════════════════
 // FF-søknader for 18 år skal alltid gjelde ett barn, så en åpen søknad kan bare gjenbrukes hvis den kun gjelder samme barn
-fun HentSøknad.søknadGjelderKunBarn(barnIdent: String?) = barnIdent != null && barn.isNotEmpty() && barn.all { it.personident == barnIdent }
+fun HentSøknad.søknadGjelderKunBarn(barnet: KanoniskPersonidentitet?) = barnet != null && barn.isNotEmpty() && barn.all { it.personident?.let { ident -> ident in barnet } == true }
 val HentSøknad.bidragsmottaker get() = partISøknadListe.find { it.rolletype == Rolletype.BIDRAGSMOTTAKER }
 val HentSøknad.bidragspliktig get() = partISøknadListe.find { it.rolletype == Rolletype.BIDRAGSPLIKTIG }
 val HentSøknad.barn get() =

@@ -238,7 +238,11 @@ internal object BeregnEndringSjekkGrensePeriodeService : BeregnService() {
         // Hvis perioden mangler, bruk null i beløp, slik at beløpshistorikk-objektet blir referert av delberegningen
         løpendeBidragBeregningGrunnlag = periodeGrunnlag.beløpshistorikkBidragPeriodeGrunnlag?.run {
             val periode = beløpshistorikkPeriode.beløpshistorikk.firstOrNull { it.periode.inneholder(bruddPeriode) }
-            LøpendeBidragBeregningGrunnlag(referanse = referanse, beløp = periode?.beløp)
+            LøpendeBidragBeregningGrunnlag(
+                referanse = referanse,
+                beløp = periode?.beløp,
+                valutakode = periode?.valutakode,
+            )
         },
         privatAvtaleBeregningGrunnlag = periodeGrunnlag.privatAvtaleIndeksregulertPeriodeGrunnlagListe
             .firstOrNull { it.privatAvtaleIndeksregulertPeriode.periode.inneholder(bruddPeriode) }
@@ -266,7 +270,11 @@ internal object BeregnEndringSjekkGrensePeriodeService : BeregnService() {
         // Hvis perioden mangler, bruk null i beløp, slik at beløpshistorikk-objektet blir referert av delberegningen
         løpendeBidragBeregningGrunnlag = periodeGrunnlag.beløpshistorikkBidragPeriodeGrunnlag?.run {
             val periode = beløpshistorikkPeriode.beløpshistorikk.firstOrNull { it.periode.inneholder(bruddPeriode) }
-            LøpendeBidragBeregningGrunnlag(referanse = referanse, beløp = periode?.beløp)
+            LøpendeBidragBeregningGrunnlag(
+                referanse = referanse,
+                beløp = periode?.beløp,
+                valutakode = periode?.valutakode,
+            )
         },
         privatAvtaleBeregningGrunnlag = periodeGrunnlag.privatAvtaleIndeksregulertPeriodeGrunnlagListe
             .firstOrNull { it.privatAvtaleIndeksregulertPeriode.periode.inneholder(bruddPeriode) }

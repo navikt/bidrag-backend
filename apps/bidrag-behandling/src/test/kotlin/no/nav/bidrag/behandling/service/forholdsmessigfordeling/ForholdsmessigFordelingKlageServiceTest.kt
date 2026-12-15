@@ -29,6 +29,7 @@ import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.rolle.SøktAvType
+import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.ident.Personident
@@ -1249,7 +1250,7 @@ class ForholdsmessigFordelingKlageServiceTest {
                     sak = Saksnummer(behandling.saksnummer),
                     type = Stønadstype.BIDRAG,
                     kravhaver = Personident(barn1.ident!!),
-                    valutakode = "NOK",
+                    valutakoder = listOf(Valutakode.NOK),
                     periodeFra = YearMonth.parse("2023-01"),
                     periodeTil = null,
                 ),

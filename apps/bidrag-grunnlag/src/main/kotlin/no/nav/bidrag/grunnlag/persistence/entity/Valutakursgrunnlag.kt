@@ -12,7 +12,9 @@ import jakarta.persistence.PreUpdate
 import jakarta.persistence.Table
 import jakarta.persistence.Transient
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
-import no.nav.bidrag.grunnlag.bo.ValutakursgrunnlagBo
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagKilde
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagStatus
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -31,8 +33,8 @@ data class Valutakursgrunnlag(
     @Column(nullable = false, name = "bruk_fra")
     val brukFra: LocalDateTime = LocalDateTime.now(),
 
-    @Column(nullable = false, name = "bruk_til")
-    val brukTil: LocalDateTime = brukFra.plusMonths(6),
+    @Column(name = "bruk_til")
+    var brukTil: LocalDateTime? = null,
 
     @Column(nullable = false, name = "hentet_tidspunkt")
     val hentetTidspunkt: LocalDateTime = LocalDateTime.now(),
@@ -65,7 +67,8 @@ data class Valutakursgrunnlag(
     val aktiv: Boolean
         get() {
             val nå = LocalDateTime.now()
-            return !nå.isBefore(brukFra) && nå.isBefore(brukTil)
+            val til = brukTil
+            return !nå.isBefore(brukFra) && (til == null || nå.isBefore(til))
         }
 
     @Enumerated(EnumType.STRING)
@@ -77,12 +80,20 @@ data class Valutakursgrunnlag(
 
     @PrePersist
     fun validerPeriode() {
+        val til = brukTil
         require(
             (brukFra.month == Month.JANUARY || brukFra.month == Month.JULY) &&
                 brukFra.dayOfMonth == 1 &&
                 brukFra.toLocalTime() == LocalTime.MIDNIGHT &&
-                brukTil == brukFra.plusMonths(6),
-        ) { "Valutakursgrunnlag må gjelde et helt kalenderhalvår" }
+                (
+                    til == null ||
+                        (
+                            til.isAfter(brukFra) &&
+                                (til.month == Month.JANUARY || til.month == Month.JULY) &&
+                                til.dayOfMonth == 1 && til.toLocalTime() == LocalTime.MIDNIGHT
+                            )
+                    ),
+        ) { "Valutakursgrunnlag må avgrenses av kalenderhalvår" }
     }
 
     @PreUpdate
@@ -92,20 +103,17 @@ data class Valutakursgrunnlag(
     }
 }
 
-enum class ValutakursgrunnlagStatus {
-    FEILET,
-    HENTET,
-    OVERSTYRT,
+fun ValutakursgrunnlagDto.toValutakursgrunnlagEntity() = with(::Valutakursgrunnlag) {
+    val propertiesByName = ValutakursgrunnlagDto::class.memberProperties.associateBy { it.name }
+    callBy(
+        parameters.mapNotNull { parameter ->
+            val name = parameter.name ?: return@mapNotNull null
+            propertiesByName[name]?.let { parameter to it.get(this@toValutakursgrunnlagEntity) }
+        }.toMap(),
+    ).also { it.status = status }
 }
 
-enum class ValutakursgrunnlagKilde {
-    ECB,
-    NORGES_BANK,
-    FRANKFURTER,
-    MANUELL,
-}
-
-fun Valutakursgrunnlag.toValutakursgrunnlagBo() = with(::ValutakursgrunnlagBo) {
+fun Valutakursgrunnlag.toValutakursgrunnlagBo() = with(::ValutakursgrunnlagDto) {
     val propertiesByName = Valutakursgrunnlag::class.memberProperties.associateBy { it.name }
     callBy(
         parameters.mapNotNull { parameter ->

@@ -172,7 +172,7 @@ class VedtakTilBehandlingFlereRollerTest {
                 andreBarnGrunnlag(referanseBm, referanseBarnTilBm, barnTilBm),
                 andreBarnGrunnlag(referanseBm2, referanseBarnTilBm2, barnTilBm2),
             )
-        val mapping = VedtakTilBehandlingMapping(mockk(), mockk(), mockk())
+        val mapping = VedtakTilBehandlingMapping(mockk(), mockk(), mockk(), mockk())
 
         // When
         val underholdskostnader =

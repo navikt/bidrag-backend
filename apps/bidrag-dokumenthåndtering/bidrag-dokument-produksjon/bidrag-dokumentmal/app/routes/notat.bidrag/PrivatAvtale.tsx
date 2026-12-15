@@ -5,12 +5,13 @@ import {
   NotatPrivatAvtaleDto,
   NotatPrivatAvtalePeriodeDto,
   PrivatAvtaleType,
+  Samvaersklasse,
   Vedtakstype,
 } from "~/types/Api";
 import { CommonTable } from "~/components/CommonTable";
 import tekster from "~/tekster";
 import { dateToDDMMYYYY, formatPeriode } from "~/utils/date-utils";
-import { DataViewTable } from "~/components/DataViewTable";
+import { DataViewTable, DataViewTableData } from "~/components/DataViewTable";
 import NotatBegrunnelse from "~/components/NotatBegrunnelse";
 import {
   formatterBeløp,
@@ -22,24 +23,49 @@ export default function PrivatAvtale() {
   const { data, erAvslag } = useNotatFelles();
   const privatAvtale = data.privatavtale;
   if (privatAvtale.length == 0 || erAvslag) return null;
+  const søknadsbarn = privatAvtale.filter((avtale) => avtale.gjelderBarn.rolle);
+  const andreBarn = privatAvtale.filter((avtale) => !avtale.gjelderBarn.rolle);
+  const begrunnelseAndreBarn = andreBarn.find(
+    (avtale) =>
+      avtale.begrunnelse?.innhold ||
+      avtale.begrunnelse?.innholdFraOmgjortVedtak,
+  )?.begrunnelse;
+  const vedtakInnkreving =
+    data.behandling.vedtakstype === Vedtakstype.INNKREVING;
+
   return (
     <div>
       <div className={"elements_inline section-title"}>
         <h2>Privat avtale</h2>
       </div>
-      <>
-        {privatAvtale.map((barn, i) => (
-          <>
+      {søknadsbarn.length > 0 && (
+        <section>
+          {andreBarn.length > 0 && <h3>Søknadsbarn</h3>}
+          {søknadsbarn.map((barn, i) => (
             <PrivatAvtaleBarn
               data={barn}
               key={i + barn.gjelderBarn.ident!}
-              vedtakInnkreving={
-                data.behandling.vedtakstype === Vedtakstype.INNKREVING
-              }
+              vedtakInnkreving={vedtakInnkreving}
             />
-          </>
-        ))}
-      </>
+          ))}
+        </section>
+      )}
+      {andreBarn.length > 0 && (
+        <section>
+          <h3>Andre barn</h3>
+          {andreBarn.map((barn, i) => (
+            <PrivatAvtaleBarn
+              data={barn}
+              key={i + barn.gjelderBarn.ident!}
+              vedtakInnkreving={vedtakInnkreving}
+              visBegrunnelse={false}
+            />
+          ))}
+          {begrunnelseAndreBarn && (
+            <NotatBegrunnelse data={begrunnelseAndreBarn} />
+          )}
+        </section>
+      )}
     </div>
   );
 }
@@ -47,9 +73,11 @@ export default function PrivatAvtale() {
 function PrivatAvtaleBarn({
   data,
   vedtakInnkreving,
+  visBegrunnelse = true,
 }: {
   data: NotatPrivatAvtaleDto;
   vedtakInnkreving: boolean;
+  visBegrunnelse?: boolean;
 }) {
   return (
     <div className={"mb-medium"}>
@@ -57,7 +85,9 @@ function PrivatAvtaleBarn({
         gap={"5px"}
         data={[
           {
-            label: rolleTilVisningsnavnV2(data.gjelderBarn),
+            label: !data.gjelderBarn.rolle
+              ? "Annet barn"
+              : rolleTilVisningsnavnV2(data.gjelderBarn),
             labelBold: true,
             value: data.gjelderBarn.navn,
           },
@@ -65,18 +95,25 @@ function PrivatAvtaleBarn({
       />
       <DataViewTable
         className={"mt-2"}
-        data={[
-          {
-            label: "Avtalemåned",
-            labelBold: false,
-            value: dateToDDMMYYYY(data.avtaleDato),
-          },
-          {
-            label: "Avtaletype",
-            labelBold: false,
-            value: data.avtaleTypeVisningsnavn,
-          },
-        ]}
+        data={
+          [
+            {
+              label: "Avtalemåned",
+              labelBold: false,
+              value: dateToDDMMYYYY(data.avtaleDato),
+            },
+            {
+              label: "Avtaletype",
+              labelBold: false,
+              value: data.avtaleTypeVisningsnavn,
+            },
+            data.utlandsbidrag && {
+              label: "Utlandsbidrag",
+              labelBold: false,
+              value: "Ja",
+            },
+          ].filter((d) => d != false) as DataViewTableData[]
+        }
       />
       {data.avtaleType == PrivatAvtaleType.VEDTAK_FRA_NAV &&
       vedtakInnkreving ? (
@@ -88,7 +125,7 @@ function PrivatAvtaleBarn({
       )}
 
       <PrivatAvtaleBeregnetTabell data={data.beregnetPrivatAvtalePerioder} />
-      <NotatBegrunnelse data={data?.begrunnelse} />
+      {visBegrunnelse && <NotatBegrunnelse data={data?.begrunnelse} />}
     </div>
   );
 }
@@ -140,7 +177,7 @@ function PrivatAvtaleTabell({ data }: { data: NotatPrivatAvtalePeriodeDto[] }) {
   return (
     <CommonTable
       layoutAuto
-      width={"350px"}
+      width={"450px"}
       data={{
         headers: [
           {
@@ -149,16 +186,41 @@ function PrivatAvtaleTabell({ data }: { data: NotatPrivatAvtalePeriodeDto[] }) {
           {
             name: tekster.tabell.felles.beløp,
           },
+          {
+            name: tekster.tabell.samvær.samværsklasse,
+          },
         ],
         rows: data.map((d) => ({
           columns: [
             { content: formatPeriode(d.periode.fom, d.periode.tom) },
-            { content: formatterBeløp(d.beløp) },
+            {
+              content: `${formatterBeløp(d.beløp)} ${d.valutakode ?? "NOK"}`,
+            },
+            { content: samværsklasseVisningsnavn(d.samværsklasse) },
           ],
         })),
       }}
     />
   );
+}
+
+function samværsklasseVisningsnavn(samværsklasse?: Samvaersklasse | null) {
+  switch (samværsklasse) {
+    case Samvaersklasse.SAMVAeRSKLASSE0:
+      return "0";
+    case Samvaersklasse.SAMVAeRSKLASSE1:
+      return "1";
+    case Samvaersklasse.SAMVAeRSKLASSE2:
+      return "2";
+    case Samvaersklasse.SAMVAeRSKLASSE3:
+      return "3";
+    case Samvaersklasse.SAMVAeRSKLASSE4:
+      return "4";
+    case Samvaersklasse.DELT_BOSTED:
+      return "Delt bosted";
+    default:
+      return "-";
+  }
 }
 
 function PrivatAvtaleBeregnetTabell({
