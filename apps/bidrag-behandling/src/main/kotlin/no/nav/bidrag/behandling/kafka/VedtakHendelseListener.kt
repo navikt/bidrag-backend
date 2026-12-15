@@ -14,11 +14,16 @@ import no.nav.bidrag.behandling.service.GrunnlagService
 import no.nav.bidrag.behandling.service.NotatOpplysningerService
 import no.nav.bidrag.behandling.service.forholdsmessigfordeling.ForholdsmessigFordelingService
 import no.nav.bidrag.behandling.transformers.erBidrag
+import no.nav.bidrag.behandling.transformers.identverdier
+import no.nav.bidrag.behandling.transformers.kanoniskPersonidentitet
 import no.nav.bidrag.behandling.transformers.tilForsendelseRolleDto
 import no.nav.bidrag.behandling.transformers.vedtak.engangsbeløptype
 import no.nav.bidrag.behandling.transformers.vedtak.erOpphørEllerInnkreving
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregnTilDato
 import no.nav.bidrag.behandling.transformers.vedtak.stønadstype
+import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.IdentIkkeKjentIPdlException
+import no.nav.bidrag.commons.util.KanoniskPersonidentitetException
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.behandling.tilStønadstype
 import no.nav.bidrag.domene.enums.vedtak.Innkrevingstype
@@ -50,6 +55,7 @@ class VedtakHendelseListener(
     val behandlingRepository: BehandlingRepository,
     val forholdsmessigFordelingService: ForholdsmessigFordelingService,
     val vedtakConsumer: BidragVedtakConsumer,
+    val identConsumer: IdentConsumer? = null,
 ) {
     @KafkaListener(groupId = "bidrag-behandling2", topics = [$$"${TOPIC_VEDTAK}"])
     @Transactional
@@ -57,6 +63,12 @@ class VedtakHendelseListener(
         val vedtak = parseVedtakHendelse(melding)
         try {
             vedtak.oppdaterÅpenFFBehandlingHvisOpphørEllerInnkreving()
+        } catch (e: KanoniskPersonidentitetException) {
+            // Uten identene til BP kan åpne FF-behandlinger lagret på en tidligere ident bli oversett.
+            // Feiler bidrag-person, kastes feilen videre slik at Kafka prøver meldingen på nytt.
+            // Kjenner ikke PDL identen, hjelper ikke et nytt forsøk, og feilen logges som før.
+            if (e !is IdentIkkeKjentIPdlException) throw e
+            secureLogger.error(e) { "Det skjedde en feil ved behandling ${vedtak.behandlingId} for vedtaksid ${vedtak.id}" }
         } catch (e: Exception) {
             secureLogger.error(e) { "Det skjedde en feil ved behandling ${vedtak.behandlingId} for vedtaksid ${vedtak.id}" }
         }
@@ -112,7 +124,7 @@ class VedtakHendelseListener(
                 val bp = stønadsendring.skyldner
                 // Henter bare id slik at behandlingen lastes etter at den er låst og dermed har siste committede tilstand
                 behandlingRepository
-                    .finnIdÅpneBidragsbehandlingerForBpMedFF(bp.verdi)
+                    .finnIdÅpneBidragsbehandlingerForBpMedFF(identConsumer.kanoniskPersonidentitet(bp.verdi).identverdier())
                     .sorted()
                     .forEach { behandlingId ->
                         behandlingRepository.låsBehandlingForOppdatering(behandlingId)

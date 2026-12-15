@@ -64,6 +64,7 @@ abstract class KontrollerTestRunner : CommonTestRunner() {
         stubUtils.stubKodeverkPostnummerEndepunkt()
         stubUtils.stubHentPersonSpraak()
         stubUtils.stubHentPerson()
+        stubUtils.stubHentPersonidenter()
         stubUtils.stubHentSak()
         stubUtils.stubHentSaksbehandler()
         stubUtils.stubBestillDokument()

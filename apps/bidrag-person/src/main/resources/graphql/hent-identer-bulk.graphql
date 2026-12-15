@@ -1,0 +1,7 @@
+query($identer: [ID!]!, $grupper: [IdentGruppe!], $historikk: Boolean!){
+    identerBulk: hentIdenterBolk(identer: $identer, grupper: $grupper, historikk: $historikk){
+        code
+        ident
+        identer{ident, gruppe, historisk}
+    }
+}

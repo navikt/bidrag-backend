@@ -7,16 +7,23 @@ import static no.nav.bidrag.reisekostnad.konfigurasjon.Applikasjonskonfig.SIKKER
 import static no.nav.bidrag.reisekostnad.konfigurasjon.Cachekonfig.CACHE_FAMILIE;
 import static no.nav.bidrag.reisekostnad.konfigurasjon.Cachekonfig.CACHE_PERSON;
 
+import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import no.nav.bidrag.domene.ident.Personident;
 import no.nav.bidrag.reisekostnad.feilhåndtering.Persondatafeil;
 import no.nav.bidrag.reisekostnad.integrasjon.bidrag.person.api.HentFamilieRespons;
 import no.nav.bidrag.reisekostnad.integrasjon.bidrag.person.api.HentPersoninfoRespons;
 import no.nav.bidrag.reisekostnad.konfigurasjon.cache.UserCacheable;
+import no.nav.bidrag.transport.person.HentePersonidenterRequest;
+import no.nav.bidrag.transport.person.Identgruppe;
 import no.nav.bidrag.transport.person.PersonRequest;
+import no.nav.bidrag.transport.person.PersonidentDto;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -33,6 +40,7 @@ public class BidragPersonkonsument {
 
   public static final String ENDEPUNKT_MOTPART_BARN_RELASJON = "/motpartbarnrelasjon";
   public static final String ENDEPUNKT_PERSONINFO = "/informasjon";
+  public static final String ENDEPUNKT_PERSONIDENTER = "/personidenter";
   public static final String BIDRAG_PERSON_KONTEKSTROT = "/bidrag-person";
   private final RestTemplate clientCredentialsRestTemplate;
 
@@ -63,6 +71,36 @@ public class BidragPersonkonsument {
             sanitizeForLog(personident));
         throw new Persondatafeil(PDL_FEIL, hsce.getStatusCode());
       }
+    }
+  }
+
+  /**
+   * Henter alle folkeregisteridentene og NPID-ene til personen, også historiske, slik at data som er lagret på en tidligere ident
+   * for samme person, også blir funnet. Svaret inneholder alltid den gitte identen. Kaster Persondatafeil når bidrag-person feiler
+   * eller PDL ikke kjenner identen, fordi et oppslag med bare den gitte identen kan gå glipp av data uten at noen merker det.
+   */
+  @Retryable(value = Exception.class, backoff = @Backoff(delay = 1000, multiplier = 2.0))
+  public Set<String> hentAlleIdenter(String personident) {
+    var forespørsel = new HentePersonidenterRequest(personident, Set.of(Identgruppe.FOLKEREGISTERIDENT, Identgruppe.NPID), true);
+    try {
+      var respons = clientCredentialsRestTemplate.exchange(BIDRAG_PERSON_KONTEKSTROT + ENDEPUNKT_PERSONIDENTER, HttpMethod.POST,
+          new HttpEntity<>(forespørsel), new ParameterizedTypeReference<List<PersonidentDto>>() {
+          });
+      var personidenter = respons.getBody();
+      if (personidenter == null || personidenter.isEmpty()) {
+        // bidrag-person svarer 204 når PDL ikke kjenner identen. Statusen sendes videre til klienten, så den må være en feilstatus.
+        SIKKER_LOGG.warn("Fant ingen identer i bidrag-person for personident {}", sanitizeForLog(personident));
+        throw new Persondatafeil(PDL_PERSON_IKKE_FUNNET, HttpStatus.NOT_FOUND);
+      }
+      var identer = new HashSet<String>();
+      identer.add(personident);
+      personidenter.forEach(ident -> identer.add(ident.getIdent()));
+      return identer;
+    } catch (HttpStatusCodeException hsce) {
+      SIKKER_LOGG.warn("Kall mot bidrag-person for henting av identer returnerte httpstatus {} for personident {}", hsce.getStatusCode(),
+          sanitizeForLog(personident));
+      var feilkode = HttpStatus.NOT_FOUND.equals(hsce.getStatusCode()) ? PDL_PERSON_IKKE_FUNNET : PDL_FEIL;
+      throw new Persondatafeil(feilkode, hsce.getStatusCode());
     }
   }
 
