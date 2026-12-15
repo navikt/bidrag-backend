@@ -174,7 +174,6 @@ fun VedtakDto.tilBeregningResultatForskudd(): List<ResultatBeregningBarnDto> = s
             erRevurderingsbarn = false,
         ),
         perioder =
-        // Ikke vis opphørsperiode for vanlig vedtak
         stønadsendring.periodeListe.filter { finnesBareOpphørsperioder || Resultatkode.fraKode(it.resultatkode) != Resultatkode.OPPHØR }.map {
             ResultatBeregningBarnDto.ResultatPeriodeDto(
                 periode = it.periode,
