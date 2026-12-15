@@ -36,6 +36,7 @@ import java.util.stream.Collectors;
 import static no.nav.bidrag.reisekostnad.integrasjon.bidrag.person.api.MotpartBarnRelasjon.Relasjon.FAR;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
 @DisplayName("MapperTest")
@@ -286,6 +287,7 @@ public class MapperTest {
   }
 
     private void bidragPersonkonsumentTestrespons() {
+        when(bidragPersonkonsument.hentAlleIdenter(anyString())).thenAnswer(invocation -> Set.of(invocation.<String>getArgument(0)));
         when(bidragPersonkonsument.hentPersoninfo(HOVEDPART.getIdent())).thenReturn(HentPersoninfoRespons.builder()
                 .fornavn(HOVEDPART.getFornavn())
                 .foedselsdato(HOVEDPART.getFødselsdato()).build());

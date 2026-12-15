@@ -2,7 +2,9 @@ package no.nav.bidrag.vedtak.config
 
 import com.github.benmanes.caffeine.cache.Caffeine
 import no.nav.bidrag.commons.cache.EnableUserCache
+import no.nav.bidrag.commons.cache.IDENT_CACHER
 import no.nav.bidrag.commons.cache.InvaliderCacheFørStartenAvArbeidsdag
+import no.nav.bidrag.commons.cache.identCache
 import no.nav.bidrag.commons.service.organisasjon.SaksbehandlernavnProvider
 import org.springframework.cache.CacheManager
 import org.springframework.cache.annotation.EnableCaching
@@ -24,6 +26,7 @@ class CacheConfig {
             SaksbehandlernavnProvider.SAKSBEHANDLERINFO_CACHE,
             Caffeine.newBuilder().expireAfter(InvaliderCacheFørStartenAvArbeidsdag()).build(),
         )
+        IDENT_CACHER.forEach { caffeineCacheManager.registerCustomCache(it, identCache()) }
 
         return caffeineCacheManager
     }

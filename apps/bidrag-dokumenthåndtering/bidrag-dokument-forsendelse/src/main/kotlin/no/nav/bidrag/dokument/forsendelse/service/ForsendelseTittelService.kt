@@ -1,5 +1,7 @@
 package no.nav.bidrag.dokument.forsendelse.service
 
+import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.sammePersonSom
 import no.nav.bidrag.dokument.forsendelse.config.UnleashFeatures
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragBBMConsumer
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragBehandlingConsumer
@@ -30,6 +32,7 @@ class ForsendelseTittelService(
     private val samhandlerConsumer: BidragSamhandlerConsumer,
     private val forsendelseService: ForsendelseRepository,
     private val bbmConsumer: BidragBBMConsumer,
+    private val identConsumer: IdentConsumer,
 ) {
     fun opprettDokumentTittel(
         forsendelse: OpprettForsendelseForespørsel,
@@ -40,8 +43,9 @@ class ForsendelseTittelService(
         val dokumentMalId = dokument.dokumentmalId
         if (dokumentMalId.isNullOrEmpty()) return null
         val dokumentMal = detaljer[dokumentMalId] ?: return null
-        val rolleGjelder = sak?.roller?.find { it.fødselsnummer?.verdi == forsendelse.mottaker?.ident }
-        val gjelderRm = sak?.roller?.find { it.reellMottaker?.ident?.verdi == forsendelse.mottaker?.ident }?.reellMottaker
+        val erMottaker = identConsumer.sammePersonSom(forsendelse.mottaker?.ident)
+        val rolleGjelder = sak?.roller?.find { erMottaker(it.fødselsnummer?.verdi) }
+        val gjelderRm = sak?.roller?.find { erMottaker(it.reellMottaker?.ident?.verdi) }?.reellMottaker
         val rolleNavn =
             when {
                 gjelderRm != null && gjelderRm.verge -> {
@@ -73,7 +77,8 @@ class ForsendelseTittelService(
         val forsendelseId = request?.forsendelseId ?: return ""
         val forsendelse = forsendelseService.medForsendelseId(forsendelseId)!!
         val sak = sakService.hentSak(forsendelse.saksnummer)
-        val gjelderRolle = sak?.roller?.find { it.fødselsnummer?.verdi == forsendelse.gjelderIdent }
+        val erGjelder = identConsumer.sammePersonSom(forsendelse.gjelderIdent)
+        val gjelderRolle = sak?.roller?.find { erGjelder(it.fødselsnummer?.verdi) }
         val rolleTekst = gjelderRolle?.type?.toName()?.lowercase()
         return rolleTekst?.let { " til $it" } ?: ""
     }
@@ -99,7 +104,8 @@ class ForsendelseTittelService(
                 null
             }
         val søknad = forsendelse.behandlingInfo?.soknadId?.let { bbmConsumer.hentSøknad(it.toLong()) }
-        val gjelderRolle = sak?.roller?.find { it.fødselsnummer?.verdi == forsendelse.gjelderIdent }
+        val erGjelder = identConsumer.sammePersonSom(forsendelse.gjelderIdent)
+        val gjelderRolle = sak?.roller?.find { erGjelder(it.fødselsnummer?.verdi) }
         return forsendelse.behandlingInfo?.tilBeskrivelse(gjelderRolle?.type, vedtak, behandling, søknad)
             ?: forsendelse.dokumenter.hoveddokument?.tittel ?: "Forsendelse ${forsendelse.forsendelseId}"
     }
@@ -125,7 +131,8 @@ class ForsendelseTittelService(
                 null
             }
         val søknad = forespørsel.behandlingInfo?.soknadId?.let { bbmConsumer.hentSøknad(it.toLong()) }
-        val gjelderRolle = sak?.roller?.find { it.fødselsnummer?.verdi == forespørsel.gjelderIdent }
+        val erGjelder = identConsumer.sammePersonSom(forespørsel.gjelderIdent)
+        val gjelderRolle = sak?.roller?.find { erGjelder(it.fødselsnummer?.verdi) }
         return forespørsel.tilBehandlingInfo()?.tilBeskrivelse(gjelderRolle?.type, vedtak, behandling, søknad)
     }
 

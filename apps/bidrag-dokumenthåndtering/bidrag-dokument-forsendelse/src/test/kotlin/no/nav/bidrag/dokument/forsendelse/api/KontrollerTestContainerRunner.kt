@@ -55,6 +55,7 @@ abstract class KontrollerTestContainerRunner : TestContainerRunner() {
     @BeforeEach
     fun setupMocks() {
         stubUtils.stubHentPerson()
+        stubUtils.stubHentPersonidenter()
         stubUtils.stubHentPersonSpraak()
         stubUtils.stubHentSaksbehandler()
         stubUtils.stubBestillDokument()

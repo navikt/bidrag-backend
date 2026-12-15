@@ -14,10 +14,10 @@ import no.nav.bidrag.reisekostnad.database.datamodell.Oppgavebestilling;
 import no.nav.bidrag.reisekostnad.feilhåndtering.Feilkode;
 import no.nav.bidrag.reisekostnad.feilhåndtering.InternFeil;
 import no.nav.bidrag.reisekostnad.feilhåndtering.Valideringsfeil;
+import no.nav.bidrag.reisekostnad.integrasjon.bidrag.person.BidragPersonkonsument;
 import no.nav.bidrag.reisekostnad.model.ForespørselUtvidelserKt;
 import no.nav.bidrag.reisekostnad.model.KonstanterKt;
 import no.nav.bidrag.reisekostnad.tjeneste.støtte.Mapper;
-import org.apache.commons.lang3.StringUtils;
 import org.jsoup.helper.Validate;
 import org.jsoup.helper.ValidationException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,16 +46,18 @@ public class Databasetjeneste {
     private OppgavebestillingDao oppgavebestillingDao;
     private MeterRegistry meterRegistry;
     private Mapper mapper;
+    private BidragPersonkonsument bidragPersonkonsument;
 
     @Autowired
     public Databasetjeneste(BarnDao barnDao, ForelderDao forelderDao, ForespørselDao forespørselDao, OppgavebestillingDao oppgavebestillingDao,
-        MeterRegistry meterRegistry, Mapper mapper) {
+        MeterRegistry meterRegistry, Mapper mapper, BidragPersonkonsument bidragPersonkonsument) {
         this.barnDao = barnDao;
         this.forelderDao = forelderDao;
         this.forespørselDao = forespørselDao;
         this.oppgavebestillingDao = oppgavebestillingDao;
         this.meterRegistry = meterRegistry;
         this.mapper = mapper;
+        this.bidragPersonkonsument = bidragPersonkonsument;
     }
 
     @Transactional(TxType.REQUIRES_NEW)
@@ -96,8 +98,8 @@ public class Databasetjeneste {
     public Forespørsel lagreNyForespørsel(String hovedpart, String motpart, Set<String> identerBarn, boolean kreverSamtykke) {
 
         for (String ident : identerBarn) {
-            var barn = barnDao.henteBarnTilknyttetAktivForespørsel(ident);
-            if (barn.isPresent()) {
+            var barn = barnDao.henteBarnTilknyttetAktivForespørsel(bidragPersonkonsument.hentAlleIdenter(ident));
+            if (!barn.isEmpty()) {
                 SIKKER_LOGG.warn("Validering feilet. Barn med ident {} er allerede tilknyttet en aktiv forespørsel", sanitizeForLog(ident));
                 throw new Valideringsfeil(Feilkode.VALIDERING_NY_FOREPØRSEL_BARN_I_AKTIV_FORESPØRSEL);
             }
@@ -121,7 +123,7 @@ public class Databasetjeneste {
     public void giSamtykke(int idForespørsel, String personident) {
         log.info("Samtykker til fordeling av reisekostnader i forespørsel med id {}", idForespørsel);
         var forespørsel = henteAktivForespørsel(idForespørsel);
-        if (personident.equals(forespørsel.getMotpart().getPersonident())) {
+        if (bidragPersonkonsument.hentAlleIdenter(personident).contains(forespørsel.getMotpart().getPersonident())) {
             var nå = LocalDateTime.now();
             SIKKER_LOGG.info("Motpart (ident: {}) samtykker til fordeling av reisekostnader relatert til forespørsel id {}", personident, idForespørsel);
             forespørsel.setSamtykket(nå);
@@ -137,12 +139,13 @@ public class Databasetjeneste {
         log.info("Deaktiverer forespørsel med id {}", idForespørsel);
         var forespørsel = henteAktivForespørsel(idForespørsel);
         var deaktiveresAvSystem = personident == null;
-        if (deaktiveresAvSystem || personErPartIForespørsel(personident, forespørsel)) {
+        var identerPerson = deaktiveresAvSystem ? Set.<String>of() : bidragPersonkonsument.hentAlleIdenter(personident);
+        if (deaktiveresAvSystem || personErPartIForespørsel(identerPerson, forespørsel)) {
             var nå = LocalDateTime.now();
 
             var deaktivertAv = personident == null
                     ? Deaktivator.SYSTEM
-                    : erHovedpart(personident, forespørsel)
+                    : erHovedpart(identerPerson, forespørsel)
                     ? Deaktivator.HOVEDPART : Deaktivator.MOTPART;
 
             SIKKER_LOGG.info("Forelder med ident: {} deaktiverer forespørsel med id {}", personident, idForespørsel);
@@ -211,13 +214,13 @@ public class Databasetjeneste {
         foreldreSomSkalSlettes.forEach(f -> {
             forelderDao.delete(f);
 
-            var hovedpart = forespørselDao.henteForespørslerForHovedpart(f.getPersonident());
+            var hovedpart = forespørselDao.henteForespørslerForHovedpart(Set.of(f.getPersonident()));
             hovedpart.forEach(h -> {
                 h.setHovedpart(null);
                 h.setAnonymisert(LocalDateTime.now());
             });
 
-            var motpart = forespørselDao.henteForespørslerForMotpart(f.getPersonident());
+            var motpart = forespørselDao.henteForespørslerForMotpart(Set.of(f.getPersonident()));
             motpart.forEach(m -> {
                 m.setMotpart(null);
                 m.setAnonymisert(LocalDateTime.now());
@@ -269,13 +272,12 @@ public class Databasetjeneste {
         return forespørsler.stream().toList();
     }
 
-    private boolean erHovedpart(String personident, Forespørsel forespørsel) {
-        return !StringUtils.isEmpty(personident) && (personident.equals(forespørsel.getHovedpart().getPersonident()));
+    private boolean erHovedpart(Set<String> identerPerson, Forespørsel forespørsel) {
+        return identerPerson.contains(forespørsel.getHovedpart().getPersonident());
     }
 
-    private boolean personErPartIForespørsel(String personident, Forespørsel forespørsel) {
-        return !StringUtils.isEmpty(personident) && (personident.equals(forespørsel.getHovedpart().getPersonident()) || personident.equals(
-                forespørsel.getMotpart().getPersonident()));
+    private boolean personErPartIForespørsel(Set<String> identerPerson, Forespørsel forespørsel) {
+        return identerPerson.contains(forespørsel.getHovedpart().getPersonident()) || identerPerson.contains(forespørsel.getMotpart().getPersonident());
     }
 
     @Transactional
@@ -290,7 +292,7 @@ public class Databasetjeneste {
     }
 
     public Set<Oppgavebestilling> henteAktiveOppgaverMotpart(int idForespørsel, String personidentMotpart) {
-        return oppgavebestillingDao.henteAktiveOppgaver(idForespørsel, personidentMotpart);
+        return oppgavebestillingDao.henteAktiveOppgaver(idForespørsel, bidragPersonkonsument.hentAlleIdenter(personidentMotpart));
     }
 
     public Set<Oppgavebestilling> henteOppgaverSomSkalFerdigstilles() {
