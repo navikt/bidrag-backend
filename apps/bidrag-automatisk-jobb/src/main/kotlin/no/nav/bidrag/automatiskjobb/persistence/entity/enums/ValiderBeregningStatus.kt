@@ -1,6 +1,6 @@
 package no.nav.bidrag.automatiskjobb.persistence.entity.enums
 
-enum class LøpendeBidragSjekkStatus {
+enum class ValiderBeregningStatus {
     OK,
     AVVIK,
     FEILET,
