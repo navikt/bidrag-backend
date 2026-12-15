@@ -85,6 +85,7 @@ data class PrivatAvtaleAndreBarnDtoV2(
     val enhet: String? = null,
     val perioderLøperBidrag: List<ÅrMånedsperiode> = emptyList(),
     val saksnummer: String? = null,
+    val erSakskategoriUtland: Boolean = false,
 )
 
 data class PrivatAvtaleAndreBarnDto(

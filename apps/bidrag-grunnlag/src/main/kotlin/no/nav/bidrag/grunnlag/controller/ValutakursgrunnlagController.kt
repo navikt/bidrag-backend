@@ -9,13 +9,13 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import no.nav.bidrag.commons.tilgang.KreverAdministrasjonstilgang
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.grunnlag.ISSUER
-import no.nav.bidrag.grunnlag.bo.ValutakursgrunnlagBo
 import no.nav.bidrag.grunnlag.hendelse.schedule.valuta.HentValutaScheduler
 import no.nav.bidrag.grunnlag.hendelse.schedule.valuta.VALUTAKURS_TIDSSONE
 import no.nav.bidrag.grunnlag.hendelse.schedule.valuta.ValutakursKjøring
 import no.nav.bidrag.grunnlag.service.HentHistoriskeValutakurserService
 import no.nav.bidrag.grunnlag.service.Valutaberegning
 import no.nav.bidrag.grunnlag.service.ValutakursgrunnlagService
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
 import no.nav.security.token.support.core.api.ProtectedWithClaims
 import org.springdoc.core.annotations.ParameterObject
 import org.springframework.data.domain.Page
@@ -91,10 +91,10 @@ class ValutakursgrunnlagController(
         @RequestParam valutakode: Valutakode,
         @Parameter(description = "Dato innenfor grunnlagets gyldighetsperiode.", example = "2026-10-06")
         @RequestParam dato: LocalDate,
-    ): ValutakursgrunnlagBo {
+    ): ValutakursgrunnlagDto {
         val grunnlag = valutakursgrunnlagService.hentValutakursgrunnlag(valutakode, dato)
             ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "Valutakursgrunnlag finnes ikke")
-        if (grunnlag.feiletHenting || grunnlag.kurs == null || grunnlag.kurs.signum() <= 0 || grunnlag.multiplikator != 0) {
+        if (grunnlag.feiletHenting || grunnlag.kurs == null || grunnlag.kurs!!.signum() <= 0 || grunnlag.multiplikator != 0) {
             throw ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "Valutakurs er ikke tilgjengelig")
         }
         return grunnlag
@@ -111,7 +111,7 @@ class ValutakursgrunnlagController(
             ApiResponse(responseCode = "422", description = "Grunnlaget finnes, men har ingen gyldig, normalisert kurs"),
         ],
     )
-    fun hentFeilede(@ParameterObject @PageableDefault(size = 50) pageable: Pageable): Page<ValutakursgrunnlagBo> {
+    fun hentFeilede(@ParameterObject @PageableDefault(size = 50) pageable: Pageable): Page<ValutakursgrunnlagDto> {
         if (pageable.pageSize > 100) {
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Maksimalt 100 valutakursgrunnlag per side")
         }
@@ -138,7 +138,7 @@ class ValutakursgrunnlagController(
             ApiResponse(responseCode = "503", description = "Kunne ikke hente brukertilganger"),
         ],
     )
-    fun innhent(@RequestBody request: InnhentValutakursgrunnlagRequest): ValutakursgrunnlagBo {
+    fun innhent(@RequestBody request: InnhentValutakursgrunnlagRequest): ValutakursgrunnlagDto {
         if (request.valutakode == Valutakode.NOK || request.gyldigFra.dayOfMonth != 1 ||
             request.gyldigFra.monthValue !in listOf(1, 7) || request.gyldigFra.isAfter(LocalDate.now())
         ) {
@@ -212,7 +212,7 @@ class ValutakursgrunnlagController(
             ApiResponse(responseCode = "503", description = "Kunne ikke hente brukertilganger"),
         ],
     )
-    fun innhentHistoriskeValutakursgrunnlag(@RequestBody request: InnhentHistoriskeRequest): List<ValutakursgrunnlagBo> = historiskeValutakurserService.hentHistoriskeValutakurser(request.fra, request.til)
+    fun innhentHistoriskeValutakursgrunnlag(@RequestBody request: InnhentHistoriskeRequest): List<ValutakursgrunnlagDto> = historiskeValutakurserService.hentHistoriskeValutakurser(request.fra, request.til)
 
     @PutMapping("/valutakursgrunnlag/{id}/kurs")
     @KreverAdministrasjonstilgang
@@ -237,7 +237,7 @@ class ValutakursgrunnlagController(
         @Parameter(description = "ID til det lagrede valutakursgrunnlaget som skal overstyres.", example = "42")
         @PathVariable id: Int,
         @RequestBody request: OverstyrValutakursgrunnlagRequest,
-    ): ValutakursgrunnlagBo = valutakursgrunnlagService.overstyr(id, request.kurs)
+    ): ValutakursgrunnlagDto = valutakursgrunnlagService.overstyr(id, request.kurs)
 
     @PostMapping("/valutakursberegninger")
     @Operation(

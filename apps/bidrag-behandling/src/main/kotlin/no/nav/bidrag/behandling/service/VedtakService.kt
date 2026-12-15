@@ -2,6 +2,9 @@
 
 package no.nav.bidrag.behandling.service
 
+import no.nav.bidrag.behandling.transformers.identverdier
+import no.nav.bidrag.behandling.transformers.kanoniskPersonidentitet
+import no.nav.bidrag.commons.util.IdentConsumer
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -110,6 +113,7 @@ class VedtakService(
     private val behandlingRepository: BehandlingRepository? = null,
     private val bidragBBMConsumer: BidragBBMConsumer? = null,
     private val bestillAsyncJobService: BestillAsyncJobService? = null,
+    private val identConsumer: IdentConsumer? = null,
 //    private val vedtakLocalConsumer: BidragVedtakConsumerLocal? = null,
 ) {
     fun konverterVedtakTilBehandlingForLesemodus(vedtakId: Int): Behandling? {
@@ -256,7 +260,7 @@ class VedtakService(
             ) {
                 val bp = konvertertBehandlingLesemodus.roller.find { it.rolletype == Rolletype.BIDRAGSPLIKTIG }
                 behandlingRepository!!
-                    .finnHovedbehandlingForBpVedFF(bp!!.ident!!, påklagetVedtak, refVedtaksid)
+                    .finnHovedbehandlingForBpVedFF(identConsumer.kanoniskPersonidentitet(bp!!.ident!!).identverdier(), påklagetVedtak, refVedtaksid)
                     ?.let { behandling ->
 
                         forholdsmessigFordelingService!!.opprettSøknaderForKlageEllerOmgjøring(

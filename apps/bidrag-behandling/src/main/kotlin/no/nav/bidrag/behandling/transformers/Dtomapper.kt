@@ -140,11 +140,13 @@ import no.nav.bidrag.beregn.barnebidrag.BeregnBarnebidragApi
 import no.nav.bidrag.beregn.boforhold.dto.BoforholdResponseV2
 import no.nav.bidrag.beregn.boforhold.dto.Bostatus
 import no.nav.bidrag.beregn.core.BeregnApi
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.diverse.Kilde
 import no.nav.bidrag.domene.enums.person.Bostatuskode
 import no.nav.bidrag.domene.enums.person.Familierelasjon
 import no.nav.bidrag.domene.enums.rolle.Rolletype
+import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.vedtak.BeregnTil
 import no.nav.bidrag.domene.enums.vedtak.Innkrevingstype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
@@ -190,6 +192,7 @@ class Dtomapper(
     val beregningService: BeregningService? = null,
     val vedtakTilBehandlingMapping: VedtakTilBehandlingMapping? = null,
     val bidragSakConsumer: BidragSakConsumer? = null,
+    val identConsumer: IdentConsumer? = null,
 ) {
     private fun Rolle.tilDtoCached(rolleDtoCache: Map<Long, RolleDto>): RolleDto = this.id?.let { rolleDtoCache[it] } ?: this.tilDto()
 
@@ -1107,7 +1110,7 @@ class Dtomapper(
                 )
 
         val bpsSaker by lazy {
-            bidragSakConsumer?.hentSakerPerson(bidragspliktig!!.ident!!)?.filtrerSakerHvorPersonErBP(bidragspliktig!!.ident!!)
+            bidragSakConsumer?.hentSakerPerson(bidragspliktig!!.ident!!)?.filtrerSakerHvorPersonErBP(identConsumer.kanoniskPersonidentitet(bidragspliktig!!.ident!!))
                 ?: emptyList()
         }
         val alleBpsBarnUtenLøpendeBidrag = cachedBpsBarnUtenLøpendeBidrag
@@ -1117,11 +1120,10 @@ class Dtomapper(
                 val privatAvtale = privatAvtale.find { it.person?.ident == barn.ident }
                 val beløpshistorikk = barn.finnBeløpshistorikk(privatAvtale?.stønadstype)
                 val sakForBarn =
-                    if (barn.saksnummer.isNullOrBlank() || barn.enhet.isNullOrBlank()) {
-                        bpsSaker.find { it.barn.any { it.fødselsnummer?.verdi == barn.ident } }
-                    } else {
-                        null
-                    }
+                    bpsSaker.find { it.saksnummer.verdi == barn.saksnummer }
+                        ?: bpsSaker.find {
+                            it.barn.any { barnISak -> barnISak.fødselsnummer?.verdi == barn.ident }
+                        }
                 PrivatAvtaleAndreBarnDtoV2(
                     PersoninfoDto(
                         null,
@@ -1137,6 +1139,7 @@ class Dtomapper(
                     perioderLøperBidrag = beløpshistorikk?.periodeListe?.map { it.periode } ?: emptyList(),
                     saksnummer = barn.saksnummer ?: sakForBarn?.saksnummer?.verdi,
                     enhet = barn.enhet ?: sakForBarn?.eierfogd?.verdi,
+                    erSakskategoriUtland = sakForBarn?.kategori == Sakskategori.UTLAND,
                 )
             }
 

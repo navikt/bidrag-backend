@@ -3,6 +3,7 @@ package no.nav.bidrag.sak.service
 import no.nav.bidrag.commons.security.utils.TokenUtils
 import no.nav.bidrag.commons.unleash.DefaultUnleashContextProvider
 import no.nav.bidrag.commons.util.IdentConsumer
+import no.nav.bidrag.commons.util.builder
 import no.nav.bidrag.commons.util.sanitizeForLog
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.behandling.Behandlingstatus
@@ -13,6 +14,7 @@ import no.nav.bidrag.domene.enums.rolle.SøktAvType
 import no.nav.bidrag.domene.enums.sak.Arbeidsfordeling
 import no.nav.bidrag.domene.enums.sak.Fogdårsak
 import no.nav.bidrag.domene.enums.sak.Tilgangstype
+import no.nav.bidrag.domene.ident.KanoniskPersonidentitet
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.organisasjon.Enhetsnummer
 import no.nav.bidrag.domene.sak.Saksnummer
@@ -147,12 +149,15 @@ class BidragSakService(
         )
     }
 
-    fun finnSakerFor(fodselsnummer: Personident): List<BidragssakDto> = bidragssakRepository
-        .findByRoller(identConsumer.hentAlleIdenter(fodselsnummer.verdi) ?: listOf(fodselsnummer.verdi))
-        .filter {
-            DefaultUnleashContextProvider.updateSaksnummer(it.saksnummer)
-            !it.erAvsluttet() || UnleashFeatures.TILGANG_TIL_AVSLUTTET_SAK.isEnabled
-        }.map { it.tilBidragSakDto(begrensetTilgang(Saksnummer(it.saksnummer)), fodselsnummer) }
+    fun finnSakerFor(fodselsnummer: Personident): List<BidragssakDto> {
+        val identitet = KanoniskPersonidentitet.builder(identConsumer).ident(fodselsnummer).build()
+        return bidragssakRepository
+            .findByRoller(identitet.alle.map { it.verdi })
+            .filter {
+                DefaultUnleashContextProvider.updateSaksnummer(it.saksnummer)
+                !it.erAvsluttet() || UnleashFeatures.TILGANG_TIL_AVSLUTTET_SAK.isEnabled
+            }.map { it.tilBidragSakDto(begrensetTilgang(Saksnummer(it.saksnummer)), fodselsnummer, identitet = identitet) }
+    }
 
     fun nySak(nySakCommandDto: NySakCommandDto): NySakResponseDto {
         val nyttSaksnummer = hentNyttSaksnummerFraDatabase()
@@ -198,7 +203,7 @@ class BidragSakService(
         val grunnlag = valideringsgrunnlagService.hentForOpprettelse(opprettSakRequest)
         bidragssakValidator.valider(opprettSakRequest, grunnlag)
         rolleService.validerRoller(opprettSakRequest.roller, grunnlag.fødselsdatoer)
-        finnEksisterendeSak(opprettSakRequest.roller)?.let { return it.toOpprettSakResponse() }
+        finnEksisterendeSak(opprettSakRequest.roller, grunnlag)?.let { return it.toOpprettSakResponse() }
         val enhet = arbeidsfordelingService.hentEnhetForNySak(
             opprettSakRequest.roller,
             grunnlag.fødselsdatoer,
@@ -208,15 +213,17 @@ class BidragSakService(
         return opprettValidertSak(opprettSakRequest, grunnlag, enhet.nummer)
     }
 
-    private fun finnEksisterendeSak(roller: Set<RolleDto>): Bidragssak? {
+    private fun finnEksisterendeSak(roller: Set<RolleDto>, grunnlag: Valideringsgrunnlag): Bidragssak? {
         val bidragspliktig = roller.firstOrNull { it.type == Rolletype.BIDRAGSPLIKTIG }?.fødselsnummer?.verdi ?: return null
         val bidragsmottaker = roller.firstOrNull { it.type == Rolletype.BIDRAGSMOTTAKER }?.fødselsnummer?.verdi ?: return null
         if (bidragsmottaker.isEmpty()) return null
+        val bidragspliktigIdenter = grunnlag.identer[bidragspliktig].orEmpty() + bidragspliktig
+        val bidragsmottakerIdenter = grunnlag.identer[bidragsmottaker].orEmpty() + bidragsmottaker
         return bidragssakRepository
-            .findByRoller(listOf(bidragspliktig))
+            .findByRoller(bidragspliktigIdenter.toList())
             .firstOrNull { sak ->
                 sak.arbeidsfordeling == Arbeidsfordeling.EIERENHET &&
-                    sak.roller.any { it.rolleType == Rolletype.BIDRAGSMOTTAKER && it.fødselsnummer == bidragsmottaker }
+                    sak.roller.any { it.rolleType == Rolletype.BIDRAGSMOTTAKER && it.fødselsnummer in bidragsmottakerIdenter }
             }?.also {
                 krevSakstilgang(Saksnummer(it.saksnummer))
                 logger.info("Returnerer eksisterende sak for partene.")

@@ -15,9 +15,8 @@ import no.nav.bidrag.behandling.dto.v2.privatavtale.OppdaterePrivatAvtaleRequest
 import no.nav.bidrag.behandling.dto.v2.underhold.BarnDto
 import no.nav.bidrag.behandling.service.forholdsmessigfordeling.ForholdsmessigFordelingService
 import no.nav.bidrag.behandling.transformers.finnesLøpendeBidragForRolle
-import no.nav.bidrag.behandling.transformers.maxOfNullable
 import no.nav.bidrag.behandling.transformers.minOfNullable
-import no.nav.bidrag.behandling.transformers.tilDato18årsBidrag
+import no.nav.bidrag.behandling.transformers.tomDato18årsBidrag
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregnTilDato
 import no.nav.bidrag.behandling.ugyldigForespørsel
 import no.nav.bidrag.commons.util.secureLogger
@@ -61,6 +60,7 @@ class PrivatAvtaleService(
         rolle: Rolle? = null,
         person: Person? = null,
         stønadstype: Stønadstype? = null,
+        gjelderUtland: Boolean = false,
     ): PrivatAvtale {
         val privatAvtale =
             PrivatAvtale(
@@ -70,6 +70,7 @@ class PrivatAvtaleService(
                 avtaleType = PrivatAvtaleType.PRIVAT_AVTALE,
                 stønadstype =
                 rolle?.stønadstype ?: stønadstype,
+                utenlandsk = gjelderUtland,
             )
         behandling.privatAvtale.add(privatAvtale)
         return privatAvtale
@@ -208,7 +209,7 @@ class PrivatAvtaleService(
                 ?: ugyldigForespørsel("Fant ikke privat avtale med id $privatavtaleId i behandling $behandlingsid")
         val maksDato =
             if (privatAvtale.gjelderOrdinærBidrag) {
-                privatAvtale.personFødselsdato.tilDato18årsBidrag().takeIf { it <= behandling.finnBeregnTilDato() }
+                privatAvtale.personFødselsdato.tomDato18årsBidrag().takeIf { it <= behandling.finnBeregnTilDato() || (request.periode.tom != null && it <= request.periode.tom) }
             } else {
                 null
             }
@@ -221,14 +222,13 @@ class PrivatAvtaleService(
                     privatAvtale = privatAvtale,
                     beløp = request.beløp,
                     fom = request.periode.fom,
-                    tom = maxOfNullable(request.periode.tom, maksDato),
+                    tom = minOfNullable(request.periode.tom, maksDato),
                     valutakode = request.valutakode,
                     samværsklasse = request.samværsklasse,
                 )
             privatAvtale.perioder.add(nyPeriode)
-            // Adjust the new period's tom if there's a period coming after
             privatAvtale.perioder.filter { it.fom > nyPeriode.fom }.minByOrNull { it.fom }?.let { nextPeriode ->
-                nyPeriode.tom = nextPeriode.fom.minusDays(1)
+                nyPeriode.tom = minOfNullable(nyPeriode.tom, minOfNullable(nextPeriode.fom.minusDays(1), maksDato))
             }
         } else {
             val eksisterendePeriode =
@@ -239,7 +239,7 @@ class PrivatAvtaleService(
                     )
             eksisterendePeriode.beløp = request.beløp
             eksisterendePeriode.fom = request.periode.fom
-            eksisterendePeriode.tom = maxOfNullable(request.periode.tom, maksDato)
+            eksisterendePeriode.tom = minOfNullable(request.periode.tom, maksDato)
             eksisterendePeriode.valutakode = request.valutakode
             eksisterendePeriode.samværsklasse = request.samværsklasse
         }
@@ -258,20 +258,23 @@ class PrivatAvtaleService(
             }
         return gjelderBarn.personident?.let { personidentBarn ->
             behandling.søknadsbarn.find { it.erSammeRolle(personidentBarn.verdi, gjelderBarn.stønadstype) }?.let {
-                lagrePrivatAvtale(behandling, it)
+                lagrePrivatAvtale(behandling, it, gjelderUtland = gjelderBarn.gjelderUtland == true)
             }
         } ?: run {
             val person =
                 gjelderBarn.personident?.let { personRepository.findFirstByIdent(it.verdi) } ?: Person(
                     navn = gjelderBarn.navn,
                     fødselsdato =
-                    gjelderBarn.fødselsdato ?: hentPersonFødselsdato(gjelderBarn.personident!!.verdi)!!,
+                    gjelderBarn.fødselsdato
+                        ?: gjelderBarn.personident?.let { hentPersonFødselsdato(it.verdi) }
+                        ?: ugyldigForespørsel("Fødselsdato må oppgis for barn som ikke har en kjent person"),
                     ident = gjelderBarn.personident?.verdi,
                 )
             lagrePrivatAvtale(
                 behandling,
                 person = person,
                 stønadstype = gjelderBarn.stønadstype,
+                gjelderUtland = gjelderBarn.gjelderUtland == true,
             )
         }
     }

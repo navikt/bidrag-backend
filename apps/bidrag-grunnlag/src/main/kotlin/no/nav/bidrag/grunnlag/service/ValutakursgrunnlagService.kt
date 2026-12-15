@@ -3,12 +3,12 @@ package no.nav.bidrag.grunnlag.service
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.tid.Datoperiode
 import no.nav.bidrag.domene.tid.Periode
-import no.nav.bidrag.grunnlag.bo.ValutakursgrunnlagBo
 import no.nav.bidrag.grunnlag.consumer.valutakurser.dto.HentValutakurs
 import no.nav.bidrag.grunnlag.consumer.valutakurser.dto.HentValutakursRequest
 import no.nav.bidrag.grunnlag.consumer.valutakurser.dto.HentetValutakursResultat
 import no.nav.bidrag.grunnlag.persistence.entity.Valutakursgrunnlag
 import no.nav.bidrag.grunnlag.persistence.entity.toValutakursgrunnlagBo
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
@@ -23,7 +23,7 @@ import java.time.LocalDateTime
 data class Valutaberegning(
     val beløp: BigDecimal,
     val kurs: BigDecimal,
-    val kursgrunnlag: ValutakursgrunnlagBo?,
+    val kursgrunnlag: ValutakursgrunnlagDto?,
     val fraValuta: Valutakode,
     val tilValuta: Valutakode,
     val dato: LocalDate,
@@ -34,12 +34,12 @@ class ValutakursgrunnlagService(
     private val persistenceService: PersistenceService,
     private val hentValutakursService: HentValutakursService,
 ) {
-    fun innhent(valutakode: Valutakode, gyldigFra: LocalDate): ValutakursgrunnlagBo {
+    fun innhent(valutakode: Valutakode, gyldigFra: LocalDate): ValutakursgrunnlagDto {
         val resultat = hentValutakursService.hentValutakurs(HentValutakursRequest(listOf(HentValutakurs(gyldigFra, valutakode))))
         return opprettValutakursgrunnlag(resultat.hentetValutakursListe, Datoperiode(gyldigFra, gyldigFra.plusMonths(6))).single().toValutakursgrunnlagBo()
     }
 
-    fun overstyr(id: Int, kurs: BigDecimal): ValutakursgrunnlagBo = persistenceService.overstyrValutakursgrunnlag(id, kurs).toValutakursgrunnlagBo()
+    fun overstyr(id: Int, kurs: BigDecimal): ValutakursgrunnlagDto = persistenceService.overstyrValutakursgrunnlag(id, kurs).toValutakursgrunnlagBo()
 
     fun opprettValutakursgrunnlag(
         hentetValutakurser: List<HentetValutakursResultat>,
@@ -59,12 +59,11 @@ class ValutakursgrunnlagService(
     private fun tilValutakursGrunnlagBo(
         hentetValutakursResultat: HentetValutakursResultat,
         gyldighetsperiode: Periode<LocalDate>,
-    ): ValutakursgrunnlagBo = when (hentetValutakursResultat) {
+    ): ValutakursgrunnlagDto = when (hentetValutakursResultat) {
         is HentetValutakursResultat.FeiledValutakurs ->
-            ValutakursgrunnlagBo(
+            ValutakursgrunnlagDto(
                 feiletHenting = true,
                 brukFra = gyldighetsperiode.fom.atStartOfDay(),
-                brukTil = gyldighetsperiode.til!!.atStartOfDay(),
                 hentetTidspunkt = LocalDateTime.now(),
                 kurs = null,
                 multiplikator = null,
@@ -73,9 +72,8 @@ class ValutakursgrunnlagService(
             )
 
         is HentetValutakursResultat.HentetValutakurs ->
-            ValutakursgrunnlagBo(
+            ValutakursgrunnlagDto(
                 brukFra = gyldighetsperiode.fom.atStartOfDay(),
-                brukTil = gyldighetsperiode.til!!.atStartOfDay(),
                 hentetTidspunkt = hentetValutakursResultat.hentetTidspunkt,
                 kurs = hentetValutakursResultat.valutakursSnitt,
                 multiplikator = hentetValutakursResultat.multiplikator,
@@ -86,13 +84,13 @@ class ValutakursgrunnlagService(
             )
     }
 
-    fun hentValutakursgrunnlag(valutakode: Valutakode, dato: LocalDate): ValutakursgrunnlagBo? = persistenceService.hentValutakursgrunnlag(valutakode, dato)?.toValutakursgrunnlagBo()
+    fun hentValutakursgrunnlag(valutakode: Valutakode, dato: LocalDate): ValutakursgrunnlagDto? = persistenceService.hentValutakursgrunnlag(valutakode, dato)?.toValutakursgrunnlagBo()
 
-    fun hentValutakursgrunnlagForDato(dato: LocalDate): List<ValutakursgrunnlagBo> = persistenceService.hentValutakursgrunnlagForDato(dato).map { it.toValutakursgrunnlagBo() }
+    fun hentValutakursgrunnlagForDato(dato: LocalDate): List<ValutakursgrunnlagDto> = persistenceService.hentValutakursgrunnlagForDato(dato).map { it.toValutakursgrunnlagBo() }
 
     fun hentSisteBrukFra(): LocalDate? = persistenceService.hentSisteValutakursgrunnlag()?.brukFra?.toLocalDate()
 
-    fun hentFeiledeValutakursgrunnlag(pageable: Pageable): Page<ValutakursgrunnlagBo> = persistenceService.hentFeiledeValutakursgrunnlag(pageable).map { it.toValutakursgrunnlagBo() }
+    fun hentFeiledeValutakursgrunnlag(pageable: Pageable): Page<ValutakursgrunnlagDto> = persistenceService.hentFeiledeValutakursgrunnlag(pageable).map { it.toValutakursgrunnlagBo() }
 
     fun fraNok(beløpNok: BigDecimal, valutakode: Valutakode, dato: LocalDate = LocalDate.now()): BigDecimal {
         validerBeløp(beløpNok)
@@ -134,5 +132,5 @@ class ValutakursgrunnlagService(
         return GyldigKursgrunnlag(kurs, grunnlag)
     }
 
-    private data class GyldigKursgrunnlag(val kurs: BigDecimal, val grunnlag: ValutakursgrunnlagBo)
+    private data class GyldigKursgrunnlag(val kurs: BigDecimal, val grunnlag: ValutakursgrunnlagDto)
 }

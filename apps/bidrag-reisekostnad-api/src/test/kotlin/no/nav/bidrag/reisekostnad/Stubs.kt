@@ -100,4 +100,54 @@ fun registrerAllePersonstubber(wireMockServer: WireMockServer) {
     personstubmaler.forEach { filsti ->
         wireMockServer.addStubMapping(StubMapping.buildFrom(lesOgErstattIdenterITestfil(filsti)))
     }
+    // Som standard har personen bare identen det spørres med, også i bulk. Tester som trenger flere identer, legger til en stub med høyere prioritet.
+    wireMockServer.stubFor(
+        WireMock
+            .post(WireMock.urlEqualTo("/bidrag-person/personidenter"))
+            .atPriority(10)
+            .willReturn(
+                WireMock
+                    .okJson("""[{"ident":"{{jsonPath request.body '$.ident'}}","historisk":false,"gruppe":"FOLKEREGISTERIDENT"}]""")
+                    .withTransformers("response-template"),
+            ),
+    )
+    wireMockServer.stubFor(
+        WireMock
+            .post(WireMock.urlEqualTo("/bidrag-person/personidenter/bulk"))
+            .atPriority(10)
+            .willReturn(
+                WireMock
+                    .okJson(
+                        "{ {{#each (jsonPath request.body '$.identer') as |ident|}}\"{{ident}}\":" +
+                            "[{\"ident\":\"{{ident}}\",\"historisk\":false,\"gruppe\":\"FOLKEREGISTERIDENT\"}]" +
+                            "{{#unless @last}},{{/unless}}{{/each}} }",
+                    ).withTransformers("response-template"),
+            ),
+    )
+}
+
+fun registrerPersonidenter(
+    wireMockServer: WireMockServer,
+    ident: String,
+    vararg andreIdenter: String,
+) {
+    val identer = (listOf(ident) + andreIdenter).joinToString(",") { """{"ident":"$it","historisk":${it != ident},"gruppe":"FOLKEREGISTERIDENT"}""" }
+    wireMockServer.stubFor(
+        WireMock
+            .post(WireMock.urlEqualTo("/bidrag-person/personidenter"))
+            .withRequestBody(ContainsPattern(ident))
+            .atPriority(1)
+            .willReturn(WireMock.okJson("[$identer]")),
+    )
+    // bidrag-person svarer også med personinformasjon for en historisk ident.
+    andreIdenter.forEach { annenIdent ->
+        wireMockServer.stubFor(
+            WireMock
+                .post(WireMock.urlEqualTo("/bidrag-person/informasjon"))
+                .withRequestBody(ContainsPattern(annenIdent))
+                .willReturn(
+                    WireMock.okJson("""{"ident":"$ident","kortnavn":"Tidligere Ident","fornavn":"Tidligere","foedselsdato":"1985-01-01"}"""),
+                ),
+        )
+    }
 }
