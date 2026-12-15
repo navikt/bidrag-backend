@@ -224,20 +224,20 @@ class SjekkLøpendeBidragService(
                 val periode = snittHalvåpent(gammel.periode, nyLøpendePeriode.periode) ?: return@forEach
                 if (gammel.samværsklasse == nyLøpendePeriode.samværsklasse) return@forEach
 
-                val totalUGammelNok = finnGammelTotalUNok(
+                val totalbidragGammel = finnTotalbidragForPeriode(
                     gammel = gammel,
                     periode = periode,
                     delberegningerFordeling = delberegningerFordeling,
                     delberegningerTotalbidrag = delberegningerTotalbidrag,
                 )
-                val totalUNyNok = beregnNyTotalUNok(
+                val totalbidragNy = beregnTotalbidrag(
                     nyLøpendePeriode = nyLøpendePeriode,
                     barnFødselsdato = gammel.barnFødselsdato,
                     periode = periode,
                     valutakursGrunnlag = valutakursGrunnlag,
                 )
-                val totalUDiffNok = if (totalUGammelNok != null && totalUNyNok != null) {
-                    (totalUNyNok - totalUGammelNok).setScale(2, RoundingMode.HALF_UP)
+                val totalbidragDiff = if (totalbidragGammel != null && totalbidragNy != null) {
+                    (totalbidragNy - totalbidragGammel).setScale(2, RoundingMode.HALF_UP)
                 } else {
                     null
                 }
@@ -252,9 +252,9 @@ class SjekkLøpendeBidragService(
                         løpendeBidrag = nyLøpendePeriode.løpendeBeløp,
                         samværsklasseGammel = gammel.samværsklasse,
                         samværsklasseNy = nyLøpendePeriode.samværsklasse,
-                        beregnetTotalbidragGammel = totalUGammelNok,
-                        beregnetTotalbidragNy = totalUNyNok,
-                        beregnetTotalbidragDiff = totalUDiffNok,
+                        beregnetTotalbidragGammel = totalbidragGammel,
+                        beregnetTotalbidragNy = totalbidragNy,
+                        beregnetTotalbidragDiff = totalbidragDiff,
                     ),
                 )
             }
@@ -263,28 +263,23 @@ class SjekkLøpendeBidragService(
         return avvik
     }
 
-    private fun finnGammelTotalUNok(
+    private fun finnTotalbidragForPeriode(
         gammel: GammelLøpendePeriode,
         periode: ÅrMånedsperiode,
         delberegningerFordeling: List<DelberegningFordelingOppslag>,
         delberegningerTotalbidrag: List<DelberegningBidragspliktigesBeregnedeTotalbidrag>,
     ): BigDecimal? {
-        val direkteTreff = delberegningerFordeling
-            .firstOrNull { delberegning ->
-                gammel.grunnlagReferanse in delberegning.grunnlagsreferanseListe &&
-                    snittHalvåpent(periode, delberegning.innhold.periode) != null
-            }
-            ?: delberegningerFordeling.firstOrNull { delberegning ->
-                gammel.barnReferanse != null &&
-                    delberegning.gjelderBarnReferanse == gammel.barnReferanse &&
-                    snittHalvåpent(periode, delberegning.innhold.periode) != null
-            }
-
-        if (direkteTreff != null) {
-            return direkteTreff.innhold.bidragTilFordelingNOK.setScale(2, RoundingMode.HALF_UP)
+        val delberegningBarn = delberegningerFordeling.firstOrNull { delberegning ->
+            gammel.barnReferanse != null &&
+                delberegning.gjelderBarnReferanse == gammel.barnReferanse &&
+                snittHalvåpent(periode, delberegning.innhold.periode) != null
         }
 
-        val totalbidragTreff = delberegningerTotalbidrag
+        if (delberegningBarn != null) {
+            return delberegningBarn.innhold.bidragTilFordelingNOK.setScale(2, RoundingMode.HALF_UP)
+        }
+
+        val delberegningTotalbidragBarn = delberegningerTotalbidrag
             .filter { snittHalvåpent(periode, it.periode) != null }
             .flatMap { it.beregnetBidragPerBarnListe }
             .firstOrNull { barn ->
@@ -292,22 +287,22 @@ class SjekkLøpendeBidragService(
                     (gammel.barnReferanse == null || barn.gjelderBarn == gammel.barnReferanse)
             }
 
-        return totalbidragTreff?.let { (it.beregnetBidragNOK ?: it.beregnetBidrag).setScale(2, RoundingMode.HALF_UP) }
+        return delberegningTotalbidragBarn?.let { (it.beregnetBidragNOK ?: it.beregnetBidrag).setScale(2, RoundingMode.HALF_UP) }
     }
 
-    private fun beregnNyTotalUNok(
+    private fun beregnTotalbidrag(
         nyLøpendePeriode: NyLøpendePeriode,
         barnFødselsdato: LocalDate?,
         periode: ÅrMånedsperiode,
         valutakursGrunnlag: List<ValutakursGrunnlag>,
     ): BigDecimal? {
-        val samværsfradragNyNok = beregnSamværsfradragNok(nyLøpendePeriode.samværsklasse, barnFødselsdato, periode.fom)
-        val kursNy = finnValutakursTilNok(nyLøpendePeriode.valutakode, periode.fom, valutakursGrunnlag)
-        if (kursNy == null || (nyLøpendePeriode.samværsklasse != null && samværsfradragNyNok == null)) {
+        val samværsfradrag = beregnSamværsfradrag(nyLøpendePeriode.samværsklasse, barnFødselsdato, periode.fom)
+        val valutakurs = finnValutakursTilNok(nyLøpendePeriode.valutakode, periode.fom, valutakursGrunnlag)
+        if (valutakurs == null || (nyLøpendePeriode.samværsklasse != null && samværsfradrag == null)) {
             return null
         }
-        return nyLøpendePeriode.løpendeBeløp.multiply(kursNy)
-            .add(samværsfradragNyNok ?: BigDecimal.ZERO)
+        return nyLøpendePeriode.løpendeBeløp.multiply(valutakurs)
+            .add(samværsfradrag ?: BigDecimal.ZERO)
             .setScale(2, RoundingMode.HALF_UP)
     }
 
@@ -334,7 +329,7 @@ class SjekkLøpendeBidragService(
         return omvendt?.let { BigDecimal.ONE.divide(it, 10, RoundingMode.HALF_UP) }
     }
 
-    private fun beregnSamværsfradragNok(
+    private fun beregnSamværsfradrag(
         samværsklasse: Samværsklasse?,
         barnFødselsdato: LocalDate?,
         måned: YearMonth,
