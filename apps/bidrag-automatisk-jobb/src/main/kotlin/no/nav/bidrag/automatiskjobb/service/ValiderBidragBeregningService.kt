@@ -1,7 +1,7 @@
 package no.nav.bidrag.automatiskjobb.service
 
 import io.github.oshai.kotlinlogging.KotlinLogging
-import no.nav.bidrag.automatiskjobb.persistence.entity.LøpendeBidragAvvikData
+import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningAvvikData
 import no.nav.bidrag.beregn.barnebidrag.BeregnBarnebidragApi
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.LøpendeBidragMedBeregning
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.finnPrivatAvtaleGrunnlag
@@ -40,14 +40,14 @@ import java.time.YearMonth
 private val log = KotlinLogging.logger {}
 
 @Service
-class SjekkLøpendeBidragBeregningService(
+class ValiderBidragBeregningService(
     private val beregnBarnebidragApi: BeregnBarnebidragApi,
 ) {
     fun berikAvvikMedBeregning(
         vedtak: VedtakDto,
         nyeLøpendeBidrag: List<LøpendeBidragMedBeregning>,
-        avvikListe: List<LøpendeBidragAvvikData>,
-    ): List<LøpendeBidragAvvikData> {
+        avvikListe: List<ValiderBeregningAvvikData>,
+    ): List<ValiderBeregningAvvikData> {
         if (avvikListe.isEmpty()) return avvikListe
 
         return try {
@@ -124,7 +124,7 @@ class SjekkLøpendeBidragBeregningService(
         }
     }
 
-    private fun List<LøpendeBidragAvvikData>.medFeilmelding(feilmelding: String): List<LøpendeBidragAvvikData> = map { it.copy(beregningFeilmelding = feilmelding) }
+    private fun List<ValiderBeregningAvvikData>.medFeilmelding(feilmelding: String): List<ValiderBeregningAvvikData> = map { it.copy(beregningFeilmelding = feilmelding) }
 
     private fun utførBeregning(
         beregningsperiode: ÅrMånedsperiode,
@@ -258,7 +258,9 @@ class SjekkLøpendeBidragBeregningService(
         return søknadsbarnReferanser.associateWith { barnRef ->
             val barnObjekt = vedtak.grunnlagListe.hentPersonMedReferanse(barnRef)?.personObjekt
             val stønadsendring = barnObjekt?.let { barn ->
-                vedtak.stønadsendringListe.firstOrNull { it.kravhaver.verdi == barn.ident?.verdi && (barn.stønadstype == null || it.type == barn.stønadstype) }
+                vedtak.stønadsendringListe.firstOrNull {
+                    it.kravhaver.verdi == barn.ident?.verdi && (barn.stønadstype == null || it.type == barn.stønadstype)
+                }
             }
 
             if (stønadsendring != null && stønadsendring.periodeListe.isNotEmpty()) {
@@ -276,14 +278,14 @@ class SjekkLøpendeBidragBeregningService(
     }
 
     internal fun berikAvvik(
-        avvikListe: List<LøpendeBidragAvvikData>,
+        avvikListe: List<ValiderBeregningAvvikData>,
         beregningsperiode: ÅrMånedsperiode,
         søknadsbarnReferanser: List<String>,
         sluttberegningPerBarnFør: Map<String, List<PeriodeBeløp>>,
         sluttberegningPerBarnNy: Map<String, List<PeriodeBeløp>>,
         evnesprekkPerioderFør: List<ÅrMånedsperiode>,
         evnesprekkPerioderNy: List<ÅrMånedsperiode>,
-    ): List<LøpendeBidragAvvikData> = avvikListe.map { avvik ->
+    ): List<ValiderBeregningAvvikData> = avvikListe.map { avvik ->
         val snitt = snittHalvåpent(avvik.periode, beregningsperiode) ?: return@map avvik
 
         val evnesprekkGammel = evnesprekkPerioderFør.any { snittHalvåpent(it, snitt) != null }
@@ -303,8 +305,8 @@ class SjekkLøpendeBidragBeregningService(
         val delperioder = (0 until punkter.size - 1).map { i ->
             val måned = punkter[i]
             var harEndring = false
-            val gamleVerdier = mutableListOf<BigDecimal>()
-            val nyeVerdier = mutableListOf<BigDecimal>()
+            val gamleBeregningsbeløp = mutableListOf<BigDecimal>()
+            val nyeBeregningsbeløp = mutableListOf<BigDecimal>()
 
             søknadsbarnReferanser.forEach { barnRef ->
                 val gammel = finnBeløpForMåned(sluttberegningPerBarnFør[barnRef].orEmpty(), måned)
@@ -312,14 +314,14 @@ class SjekkLøpendeBidragBeregningService(
                 if (erBeløpUlik(gammel, ny)) {
                     harEndring = true
                 }
-                gammel?.let { gamleVerdier.add(it) }
-                ny?.let { nyeVerdier.add(it) }
+                gammel?.let { gamleBeregningsbeløp.add(it) }
+                ny?.let { nyeBeregningsbeløp.add(it) }
             }
 
             DelperiodeBeløpSammenligning(
                 harEndring = harEndring,
-                sumGammel = gamleVerdier.takeIf { it.isNotEmpty() }?.fold(BigDecimal.ZERO, BigDecimal::add),
-                sumNy = nyeVerdier.takeIf { it.isNotEmpty() }?.fold(BigDecimal.ZERO, BigDecimal::add),
+                sumGammel = gamleBeregningsbeløp.takeIf { it.isNotEmpty() }?.fold(BigDecimal.ZERO, BigDecimal::add),
+                sumNy = nyeBeregningsbeløp.takeIf { it.isNotEmpty() }?.fold(BigDecimal.ZERO, BigDecimal::add),
             )
         }
 
@@ -333,10 +335,14 @@ class SjekkLøpendeBidragBeregningService(
         }
 
         avvik.copy(
-            evnesprekkGammel = evnesprekkGammel,
-            evnesprekkNy = evnesprekkNy,
-            beregnetBeløpGammel = beregnetBeløpGammel,
-            beregnetBeløpNy = beregnetBeløpNy,
+            resultatVedtak = avvik.resultatVedtak.copy(
+                evnesprekk = evnesprekkGammel,
+                beregnetBeløp = beregnetBeløpGammel,
+            ),
+            resultatNyBeregning = avvik.resultatNyBeregning.copy(
+                evnesprekk = evnesprekkNy,
+                beregnetBeløp = beregnetBeløpNy,
+            ),
             beregnetBeløpDiff = beløpDiff,
         )
     }

@@ -3,7 +3,8 @@ package no.nav.bidrag.automatiskjobb.service
 import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.bidrag.automatiskjobb.consumer.BidragBeløpshistorikkConsumer
 import no.nav.bidrag.automatiskjobb.consumer.BidragVedtakConsumer
-import no.nav.bidrag.automatiskjobb.persistence.entity.LøpendeBidragAvvikData
+import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningAvvikData
+import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningResultatData
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.HentLøpendeBidragService
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.LøpendeBidragMedBeregning
 import no.nav.bidrag.commons.service.sjablon.SjablonProvider
@@ -40,19 +41,19 @@ import java.time.temporal.ChronoUnit
 private val log = KotlinLogging.logger {}
 
 @Service
-class SjekkLøpendeBidragService(
+class ValiderBeregningService(
     private val bidragVedtakConsumer: BidragVedtakConsumer,
     private val bidragBeløpshistorikkConsumer: BidragBeløpshistorikkConsumer,
     private val hentLøpendeBidragService: HentLøpendeBidragService,
-    private val persistenceService: LøpendeBidragSjekkPersistenceService,
-    private val beregningService: SjekkLøpendeBidragBeregningService,
+    private val persistenceService: ValiderBeregningPersistenceService,
+    private val validerBidragBeregningService: ValiderBidragBeregningService,
 ) {
-    fun sjekkVedtak(
+    fun validerVedtak(
         vedtaksid: Int,
         sjekkPåNytt: Boolean = false,
-    ): List<LøpendeBidragAvvikData> {
-        if (!sjekkPåNytt && persistenceService.erSjekket(vedtaksid)) {
-            log.debug { "Vedtak $vedtaksid er allerede sjekket, hopper over" }
+    ): List<ValiderBeregningAvvikData> {
+        if (!sjekkPåNytt && persistenceService.erValidert(vedtaksid)) {
+            log.debug { "Vedtak $vedtaksid er allerede validert, hopper over" }
             return emptyList()
         }
 
@@ -62,31 +63,39 @@ class SjekkLøpendeBidragService(
             return emptyList()
         }
 
-        val saksnummer = vedtak.stønadsendringListe.firstOrNull()?.sak?.verdi ?: UKJENT_SAKSNUMMER
+        val førsteStønadsendring = vedtak.stønadsendringListe.firstOrNull()
+        val saksnummer = førsteStønadsendring?.sak?.verdi ?: UKJENT_SAKSNUMMER
+        val stønadstype = førsteStønadsendring?.type
 
         return try {
-            val avvik = sammenlignLøpendeBidrag(vedtak)
+            val avvik = validerBidragVedtak(vedtak)
             persistenceService.lagreResultat(
                 vedtaksid = vedtaksid,
                 saksnummer = saksnummer,
+                stønadstype = stønadstype,
                 avvikListe = avvik,
             )
             if (avvik.isNotEmpty()) {
                 log.info {
-                    "Fant ${avvik.size} samværsklasse-avvik for vedtak $vedtaksid (sak $saksnummer) " +
-                        "(evnesprekkEndring=${avvik.any { it.evnesprekkGammel != it.evnesprekkNy }}, " +
+                    "Fant ${avvik.size} avvik for vedtak $vedtaksid (sak $saksnummer) " +
+                        "(evnesprekkEndring=${avvik.any { it.resultatVedtak.evnesprekk != it.resultatNyBeregning.evnesprekk }}, " +
                         "beløpEndring=${avvik.any { it.beregnetBeløpDiff != null && it.beregnetBeløpDiff.compareTo(BigDecimal.ZERO) != 0 }})"
                 }
             }
             avvik
         } catch (e: Exception) {
-            log.error(e) { "Feil ved sjekk av løpende bidrag for vedtak $vedtaksid (sak $saksnummer): ${e.message}" }
-            persistenceService.lagreFeil(vedtaksid, saksnummer, e.message ?: e::class.simpleName ?: "Ukjent feil")
+            log.error(e) { "Feil ved validering av beregning for vedtak $vedtaksid (sak $saksnummer): ${e.message}" }
+            persistenceService.lagreFeil(
+                vedtaksid = vedtaksid,
+                saksnummer = saksnummer,
+                feilmelding = e.message ?: e::class.simpleName ?: "Ukjent feil",
+                stønadstype = stønadstype,
+            )
             emptyList()
         }
     }
 
-    internal fun sammenlignLøpendeBidrag(vedtak: VedtakDto): List<LøpendeBidragAvvikData> {
+    internal fun validerBidragVedtak(vedtak: VedtakDto): List<ValiderBeregningAvvikData> {
         val gamleLøpendeGrunnlag = vedtak.grunnlagListe
             .filter { it.type == Grunnlagstype.LØPENDE_BIDRAG_PERIODE }
         if (gamleLøpendeGrunnlag.isEmpty()) {
@@ -133,7 +142,7 @@ class SjekkLøpendeBidragService(
         )
 
         return if (avvik.isNotEmpty()) {
-            beregningService.berikAvvikMedBeregning(vedtak, nyeLøpendeBidrag, avvik)
+            validerBidragBeregningService.berikAvvikMedBeregning(vedtak, nyeLøpendeBidrag, avvik)
         } else {
             avvik
         }
@@ -173,7 +182,7 @@ class SjekkLøpendeBidragService(
         gamlePerioder: List<GammelLøpendePeriode>,
         nyeLøpendeBidrag: List<LøpendeBidragMedBeregning>,
         grunnlagListe: List<GrunnlagDto> = emptyList(),
-    ): List<LøpendeBidragAvvikData> {
+    ): List<ValiderBeregningAvvikData> {
         val nyePerioder = nyeLøpendeBidrag.flatMap { bidrag ->
             bidrag.periodeListe.map { periode ->
                 NyLøpendePeriode(
@@ -211,7 +220,7 @@ class SjekkLøpendeBidragService(
             .filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }
             .mapNotNull { runCatching { it.innholdTilObjekt<ValutakursGrunnlag>() }.getOrNull() }
 
-        val avvik = mutableListOf<LøpendeBidragAvvikData>()
+        val avvik = mutableListOf<ValiderBeregningAvvikData>()
 
         gamlePerioder.forEach { gammel ->
             val matchendeNye = nyePerioder.filter { ny ->
@@ -243,17 +252,21 @@ class SjekkLøpendeBidragService(
                 }
 
                 avvik.add(
-                    LøpendeBidragAvvikData(
+                    ValiderBeregningAvvikData(
                         periode = periode,
                         saksnummer = gammel.saksnummer,
                         barnIdent = nyLøpendePeriode.barnIdent,
                         stønadstype = gammel.stønadstype,
                         vedtaksidLøpendeBidrag = nyLøpendePeriode.vedtaksid ?: gammel.vedtaksid,
                         løpendeBidrag = nyLøpendePeriode.løpendeBeløp,
-                        samværsklasseGammel = gammel.samværsklasse,
-                        samværsklasseNy = nyLøpendePeriode.samværsklasse,
-                        beregnetTotalbidragGammel = totalbidragGammel,
-                        beregnetTotalbidragNy = totalbidragNy,
+                        resultatVedtak = ValiderBeregningResultatData(
+                            samværsklasse = gammel.samværsklasse,
+                            beregnetTotalbidrag = totalbidragGammel,
+                        ),
+                        resultatNyBeregning = ValiderBeregningResultatData(
+                            samværsklasse = nyLøpendePeriode.samværsklasse,
+                            beregnetTotalbidrag = totalbidragNy,
+                        ),
                         beregnetTotalbidragDiff = totalbidragDiff,
                     ),
                 )

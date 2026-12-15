@@ -1,4 +1,4 @@
-package no.nav.bidrag.automatiskjobb.batch.lopendebidrag
+package no.nav.bidrag.automatiskjobb.batch.validerberegning
 
 import no.nav.bidrag.automatiskjobb.batch.utils.BatchConfiguration.Companion.CHUNK_SIZE
 import no.nav.bidrag.automatiskjobb.batch.utils.varsling.BatchListener
@@ -13,35 +13,35 @@ import org.springframework.context.annotation.Configuration
 import org.springframework.transaction.PlatformTransactionManager
 
 @Configuration
-class SjekkLøpendeBidragBatchConfiguration {
+class ValiderBeregningBatchConfiguration {
     @Bean
-    fun sjekkLøpendeBidragBatchReader(
+    fun validerBeregningBatchReader(
         bidragVedtakConsumer: BidragVedtakConsumer,
-    ): SjekkLøpendeBidragBatchReader = SjekkLøpendeBidragBatchReader(bidragVedtakConsumer)
+    ): ValiderBeregningBatchReader = ValiderBeregningBatchReader(bidragVedtakConsumer)
 
     @Bean
-    fun sjekkLøpendeBidragJob(
+    fun validerBeregningJob(
         jobRepository: JobRepository,
-        sjekkLøpendeBidragStep: Step,
+        validerBeregningStep: Step,
         listener: BatchListener,
-        sjekkLøpendeBidragBatchListener: SjekkLøpendeBidragBatchListener,
-    ): Job = JobBuilder("sjekkLøpendeBidragJob", jobRepository)
+        validerBeregningBatchListener: ValiderBeregningBatchListener,
+    ): Job = JobBuilder("validerBeregningJob", jobRepository)
         .listener(listener)
-        .listener(sjekkLøpendeBidragBatchListener)
-        .start(sjekkLøpendeBidragStep)
+        .listener(validerBeregningBatchListener)
+        .start(validerBeregningStep)
         .build()
 
     @Bean
-    fun sjekkLøpendeBidragStep(
+    fun validerBeregningStep(
         jobRepository: JobRepository,
         transactionManager: PlatformTransactionManager,
-        sjekkLøpendeBidragBatchReader: SjekkLøpendeBidragBatchReader,
-        sjekkLøpendeBidragBatchProcessor: SjekkLøpendeBidragBatchProcessor,
-    ): Step = StepBuilder("sjekkLøpendeBidragStep", jobRepository)
+        validerBeregningBatchReader: ValiderBeregningBatchReader,
+        validerBeregningBatchProcessor: ValiderBeregningBatchProcessor,
+    ): Step = StepBuilder("validerBeregningStep", jobRepository)
         .chunk<Int, Unit>(CHUNK_SIZE)
         .transactionManager(transactionManager)
-        .reader(sjekkLøpendeBidragBatchReader)
-        .processor(sjekkLøpendeBidragBatchProcessor)
+        .reader(validerBeregningBatchReader)
+        .processor(validerBeregningBatchProcessor)
         .writer { }
         .build()
 }

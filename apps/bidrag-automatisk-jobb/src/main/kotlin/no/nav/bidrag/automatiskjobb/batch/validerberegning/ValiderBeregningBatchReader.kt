@@ -1,4 +1,4 @@
-package no.nav.bidrag.automatiskjobb.batch.lopendebidrag
+package no.nav.bidrag.automatiskjobb.batch.validerberegning
 
 import no.nav.bidrag.automatiskjobb.consumer.BidragVedtakConsumer
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
@@ -6,7 +6,7 @@ import org.springframework.batch.core.listener.StepExecutionListener
 import org.springframework.batch.core.step.StepExecution
 import org.springframework.batch.infrastructure.item.ItemReader
 
-class SjekkLøpendeBidragBatchReader(
+class ValiderBeregningBatchReader(
     private val bidragVedtakConsumer: BidragVedtakConsumer,
     private val pageSize: Int = DEFAULT_PAGE_SIZE,
 ) : ItemReader<Int>,

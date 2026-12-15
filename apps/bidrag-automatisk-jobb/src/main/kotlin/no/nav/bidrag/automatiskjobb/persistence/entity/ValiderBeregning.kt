@@ -8,7 +8,7 @@ import jakarta.persistence.Enumerated
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
-import no.nav.bidrag.automatiskjobb.persistence.entity.enums.LøpendeBidragSjekkStatus
+import no.nav.bidrag.automatiskjobb.persistence.entity.enums.ValiderBeregningStatus
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
@@ -18,8 +18,8 @@ import org.hibernate.type.SqlTypes
 import java.math.BigDecimal
 import java.sql.Timestamp
 
-@Entity(name = "lopende_bidrag_sjekk")
-data class LøpendeBidragSjekk(
+@Entity(name = "valider_beregning")
+data class ValiderBeregning(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     override var id: Int? = null,
@@ -27,14 +27,15 @@ data class LøpendeBidragSjekk(
     var vedtaksid: Int,
     @Column(name = "saksnummer")
     var saksnummer: String? = null,
-    @Column(name = "antall_avvik", nullable = false)
-    var antallAvvik: Int = 0,
+    @Enumerated(EnumType.STRING)
+    @Column(name = "stonadstype")
+    var stønadstype: Stønadstype? = null,
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
-    var status: LøpendeBidragSjekkStatus,
+    var status: ValiderBeregningStatus,
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "avvik", columnDefinition = "jsonb", nullable = false)
-    var avvik: List<LøpendeBidragAvvikData> = emptyList(),
+    var avvik: List<ValiderBeregningAvvikData> = emptyList(),
     @Column(name = "feilmelding")
     var feilmelding: String? = null,
     @Column(name = "opprettet_tidspunkt", nullable = false, updatable = false)
@@ -49,7 +50,7 @@ data class LøpendeBidragSjekk(
             if (other is HibernateProxy) other.hibernateLazyInitializer.persistentClass else other.javaClass
         val thisEffectiveClass = this.javaClass
         if (thisEffectiveClass != oEffectiveClass) return false
-        other as LøpendeBidragSjekk
+        other as ValiderBeregning
         return id != null && id == other.id
     }
 
@@ -57,22 +58,24 @@ data class LøpendeBidragSjekk(
 }
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class LøpendeBidragAvvikData(
+data class ValiderBeregningResultatData(
+    val samværsklasse: Samværsklasse? = null,
+    val beregnetTotalbidrag: BigDecimal? = null,
+    val evnesprekk: Boolean? = null,
+    val beregnetBeløp: BigDecimal? = null,
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class ValiderBeregningAvvikData(
     val periode: ÅrMånedsperiode,
     val saksnummer: String,
     val barnIdent: String? = null,
     val stønadstype: Stønadstype? = null,
     val vedtaksidLøpendeBidrag: Int? = null,
     val løpendeBidrag: BigDecimal? = null,
-    val samværsklasseGammel: Samværsklasse? = null,
-    val samværsklasseNy: Samværsklasse? = null,
-    val beregnetTotalbidragGammel: BigDecimal? = null,
-    val beregnetTotalbidragNy: BigDecimal? = null,
+    val resultatVedtak: ValiderBeregningResultatData = ValiderBeregningResultatData(),
+    val resultatNyBeregning: ValiderBeregningResultatData = ValiderBeregningResultatData(),
     val beregnetTotalbidragDiff: BigDecimal? = null,
-    val evnesprekkGammel: Boolean? = null,
-    val evnesprekkNy: Boolean? = null,
-    val beregnetBeløpGammel: BigDecimal? = null,
-    val beregnetBeløpNy: BigDecimal? = null,
     val beregnetBeløpDiff: BigDecimal? = null,
     val beregningFeilmelding: String? = null,
 )

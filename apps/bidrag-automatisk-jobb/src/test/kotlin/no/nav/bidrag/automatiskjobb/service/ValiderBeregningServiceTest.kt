@@ -51,13 +51,13 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 
-class SjekkLøpendeBidragServiceTest {
+class ValiderBeregningServiceTest {
     private val bidragVedtakConsumer: BidragVedtakConsumer = mockk()
     private val bidragBeløpshistorikkConsumer: BidragBeløpshistorikkConsumer = mockk()
     private val hentLøpendeBidragService: HentLøpendeBidragService = mockk()
-    private val beregningService: SjekkLøpendeBidragBeregningService = mockk()
-    private val persistenceService: LøpendeBidragSjekkPersistenceService = mockk(relaxed = true)
-    private lateinit var service: SjekkLøpendeBidragService
+    private val validerBidragBeregningService: ValiderBidragBeregningService = mockk()
+    private val persistenceService: ValiderBeregningPersistenceService = mockk(relaxed = true)
+    private lateinit var service: ValiderBeregningService
 
     @BeforeEach
     fun setup() {
@@ -78,12 +78,12 @@ class SjekkLøpendeBidragServiceTest {
                 belopFradrag = BigDecimal("1200.00"),
             ),
         )
-        every { beregningService.berikAvvikMedBeregning(any(), any(), any()) } answers { thirdArg() }
-        service = SjekkLøpendeBidragService(
+        every { validerBidragBeregningService.berikAvvikMedBeregning(any(), any(), any()) } answers { thirdArg() }
+        service = ValiderBeregningService(
             bidragVedtakConsumer = bidragVedtakConsumer,
             bidragBeløpshistorikkConsumer = bidragBeløpshistorikkConsumer,
             hentLøpendeBidragService = hentLøpendeBidragService,
-            beregningService = beregningService,
+            validerBidragBeregningService = validerBidragBeregningService,
             persistenceService = persistenceService,
         )
     }
@@ -187,7 +187,7 @@ class SjekkLøpendeBidragServiceTest {
         )
 
         // When
-        val avvik = service.sammenlignLøpendeBidrag(vedtak)
+        val avvik = service.validerBidragVedtak(vedtak)
 
         // Then
         avvik.shouldHaveSize(1)
@@ -198,10 +198,10 @@ class SjekkLøpendeBidragServiceTest {
         rad.vedtaksidLøpendeBidrag shouldBe 55
         rad.periode shouldBe ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 6))
         rad.løpendeBidrag shouldBe BigDecimal("3000.00")
-        rad.samværsklasseGammel shouldBe Samværsklasse.SAMVÆRSKLASSE_2
-        rad.samværsklasseNy shouldBe Samværsklasse.SAMVÆRSKLASSE_1
-        rad.beregnetTotalbidragGammel shouldBe BigDecimal("4200.00")
-        rad.beregnetTotalbidragNy shouldBe BigDecimal("3500.00")
+        rad.resultatVedtak.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
+        rad.resultatNyBeregning.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_1
+        rad.resultatVedtak.beregnetTotalbidrag shouldBe BigDecimal("4200.00")
+        rad.resultatNyBeregning.beregnetTotalbidrag shouldBe BigDecimal("3500.00")
         rad.beregnetTotalbidragDiff shouldBe BigDecimal("-700.00")
     }
 
@@ -266,11 +266,11 @@ class SjekkLøpendeBidragServiceTest {
         )
 
         // When
-        val avvik = service.sammenlignLøpendeBidrag(vedtak)
+        val avvik = service.validerBidragVedtak(vedtak)
 
         // Then
         avvik.shouldBeEmpty()
-        verify(exactly = 0) { beregningService.berikAvvikMedBeregning(any(), any(), any()) }
+        verify(exactly = 0) { validerBidragBeregningService.berikAvvikMedBeregning(any(), any(), any()) }
     }
 
     @Test
@@ -326,27 +326,27 @@ class SjekkLøpendeBidragServiceTest {
         )
 
         // When
-        val avvik = service.sammenlignLøpendeBidrag(vedtak)
+        val avvik = service.validerBidragVedtak(vedtak)
 
         // Then
         avvik.shouldHaveSize(1)
         val rad = avvik.first()
         rad.periode.til.shouldBeNull()
         rad.vedtaksidLøpendeBidrag shouldBe 77
-        rad.samværsklasseGammel shouldBe Samværsklasse.SAMVÆRSKLASSE_2
-        rad.samværsklasseNy.shouldBeNull()
-        rad.beregnetTotalbidragGammel shouldBe BigDecimal("4200.00")
-        rad.beregnetTotalbidragNy shouldBe BigDecimal("3000.00")
+        rad.resultatVedtak.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
+        rad.resultatNyBeregning.samværsklasse.shouldBeNull()
+        rad.resultatVedtak.beregnetTotalbidrag shouldBe BigDecimal("4200.00")
+        rad.resultatNyBeregning.beregnetTotalbidrag shouldBe BigDecimal("3000.00")
         rad.beregnetTotalbidragDiff shouldBe BigDecimal("-1200.00")
     }
 
     @Test
-    fun `skal hoppe over allerede sjekket vedtak når sjekkPåNytt er false`() {
+    fun `skal hoppe over allerede validert vedtak når sjekkPåNytt er false`() {
         // Given
-        every { persistenceService.erSjekket(200) } returns true
+        every { persistenceService.erValidert(200) } returns true
 
         // When
-        val avvik = service.sjekkVedtak(200, sjekkPåNytt = false)
+        val avvik = service.validerVedtak(200, sjekkPåNytt = false)
 
         // Then
         avvik.shouldBeEmpty()
@@ -399,11 +399,11 @@ class SjekkLøpendeBidragServiceTest {
     @Test
     fun `skal lagre feil når vedtak ikke finnes i bidrag-vedtak`() {
         // Given
-        every { persistenceService.erSjekket(201) } returns false
+        every { persistenceService.erValidert(201) } returns false
         every { bidragVedtakConsumer.hentVedtak(201) } returns null
 
         // When
-        val avvik = service.sjekkVedtak(201, sjekkPåNytt = false)
+        val avvik = service.validerVedtak(201, sjekkPåNytt = false)
 
         // Then
         avvik.shouldBeEmpty()
