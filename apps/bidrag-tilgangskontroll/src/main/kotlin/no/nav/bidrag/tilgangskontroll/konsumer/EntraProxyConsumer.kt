@@ -45,7 +45,7 @@ class EntraProxyConsumer(
     @LangCache(Cache.BRUKERINFO, perBruker = true)
     fun hentBrukerinformasjon(navident: String): BrukerinformasjonResponse {
         val uri = baseUri.pathSegment("ansatt", "{ident}").encode().buildAndExpand(validerIdent(navident)).toUri()
-        return BrukerinformasjonResponse(value = listOf(hent<Brukerinformasjon>(uri)))
+        return BrukerinformasjonResponse(value = listOfNotNull(hentSvar<Brukerinformasjon>(uri, tillatTomtSvar = true)))
     }
 
     @LangCache(Cache.BRUKERGRUPPER, perBruker = true)
@@ -91,7 +91,12 @@ class EntraProxyConsumer(
     private fun validerIdent(ident: String): String = NAV_IDENT.matchEntire(ident)?.value
         ?: throw HttpClientErrorException(HttpStatus.BAD_REQUEST, "Ugyldig navident")
 
-    private inline fun <reified T : Any> hent(uri: URI): T {
+    private inline fun <reified T : Any> hent(uri: URI): T = checkNotNull(hentSvar<T>(uri, tillatTomtSvar = false))
+
+    private inline fun <reified T : Any> hentSvar(
+        uri: URI,
+        tillatTomtSvar: Boolean,
+    ): T? {
         val start = System.nanoTime()
 
         val svar = try {
@@ -105,7 +110,7 @@ class EntraProxyConsumer(
 
         responstid.record(System.nanoTime() - start, TimeUnit.NANOSECONDS)
         val body = svar.body
-        if (!svar.statusCode.is2xxSuccessful || body == null) {
+        if (!svar.statusCode.is2xxSuccessful || (body == null && !tillatTomtSvar)) {
             responsFailure.increment()
             throw HttpServerErrorException(HttpStatus.BAD_GATEWAY, "Mangler gyldig svar fra Entra-proxy")
         }

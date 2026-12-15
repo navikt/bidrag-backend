@@ -136,4 +136,30 @@ class EntraProxyConsumerTest {
         ansatt?.epost shouldBe "test@example.org"
         ansatt?.onPremisesSamAccountName shouldBe "Z123456"
     }
+
+    @Test
+    fun `ukjent Nav-ident skal gi tom liste når ansattoppslaget svarer uten innhold`() {
+        server.expect(requestTo("$baseUrl/api/v1/ansatt/Z999999")).andRespond(withStatus(HttpStatus.OK))
+
+        consumer.hentBrukerinformasjon("Z999999").value shouldBe emptyList()
+    }
+
+    @Test
+    fun `ansattoppslag skal ikke tolke proxyfeil uten innhold som ukjent Nav-ident`() {
+        server.expect(requestTo("$baseUrl/api/v1/ansatt/Z999999")).andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR))
+
+        val feil = shouldThrow<HttpServerErrorException> { consumer.hentBrukerinformasjon("Z999999") }
+
+        feil.statusCode shouldBe HttpStatus.BAD_GATEWAY
+    }
+
+    @Test
+    fun `gruppeoppslag skal fortsatt gi 502 ved vellykket svar uten innhold`() {
+        every { TokenUtils.erApplikasjonsbruker() } returns true
+        server.expect(requestTo("$baseUrl/api/v1/ansatt/tilganger/Z999999")).andRespond(withStatus(HttpStatus.OK))
+
+        val feil = shouldThrow<HttpServerErrorException> { consumer.hentGrupperForBruker("Z999999") }
+
+        feil.statusCode shouldBe HttpStatus.BAD_GATEWAY
+    }
 }
