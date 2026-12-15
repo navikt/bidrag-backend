@@ -16,8 +16,8 @@
     <description>Aktoerregister for Bidragsområdet</description>
 
     <properties>
-        <mockk.version>1.14.12</mockk.version>
-        <nav-token-support.version>7.1.1</nav-token-support.version>
+        <mockk.version>1.14.13</mockk.version>
+        <nav-token-support.version>7.1.3</nav-token-support.version>
         <kotlin-logging-jvm.version>8.0.7</kotlin-logging-jvm.version>
         <shedlock.version>7.12.0</shedlock.version>
         <spring-cloud-contract-wiremock.version>5.0.3</spring-cloud-contract-wiremock.version>

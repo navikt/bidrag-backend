@@ -11,7 +11,7 @@ Tjenesten kjører planlagte sjekker hvert 5. minutt **kun i prod-fss** og varsle
 | **Duplikate roller** | Finner saker i Bisys med flere roller av samme type | Jira-sak i FAGSYSTEM med ferdig SQL-patch |
 | **Ugyldige objektnummer** | Finner saker med gjenbrukte objektnummer for barn | Jira-sak i FAGSYSTEM med ferdig SQL-patch |
 | **Feilede vedtaksoverføringer** | Oppdager vedtaksoverføringer med status FEILET | Slack-varsel med saksnumre og feilbeskrivelse |
-| **Porten-saker** | Nye Porten-saker uten Slack-label | Slack-varsel med lenke til Jira-saken |
+| **Porten-saker** | Nye Porten-saker uten Slack-label | Slack-varsel med lenke til Jira-saken og sakstittel der fødselsnumre er maskert |
 
 I tillegg eksponerer tjenesten et API for å starte, stoppe og overvåke batchjobber i Bisys.
 
