@@ -593,6 +593,64 @@ class AldersjusteringOrchestratorTest {
         exception.begrunnelser shouldContain SkalIkkeAldersjusteresBegrunnelse.BIDRAGET_HAR_OPPHØRT
     }
 
+    @Test
+    fun `finnSisteManuelleVedtakIgnorerFremtidigOpphør - skal returnere forrige vedtak når løpende periode er uendret bidrag`() {
+        val aldersjusteringPeriodeFom = YearMonth.now().withMonth(7)
+
+        settOppOpphørVedtakMock(aldersjusteringPeriodeFom.minusMonths(3), resultatkode = Resultatkode.UENDRET_BIDRAG, beløp = BigDecimal(1000))
+
+        val resultat = aldersjusteringOrchestrator.finnSisteManuelleVedtakIgnorerFremtidigOpphør(bidragStønadsid, aldersjusteringPeriodeFom)
+
+        resultat.vedtaksId shouldBe vedtaksidBidrag
+    }
+
+    @Test
+    fun `finnSisteManuelleVedtakIgnorerFremtidigOpphør - skal returnere vedtaket før det omgjorte vedtaket når omgjøringen har uendret bidrag`() {
+        val aldersjusteringPeriodeFom = YearMonth.now().withMonth(7)
+        settOppOmgjøringskjedeMock(aldersjusteringPeriodeFom, 101)
+
+        val resultat = aldersjusteringOrchestrator.finnSisteManuelleVedtakIgnorerFremtidigOpphør(bidragStønadsid, aldersjusteringPeriodeFom)
+
+        resultat.vedtaksId shouldBe vedtaksidBidrag
+    }
+
+    @Test
+    fun `finnSisteManuelleVedtakIgnorerFremtidigOpphør - skal følge hele kjeden av omgjorte vedtak når omgjøringen har uendret bidrag`() {
+        val aldersjusteringPeriodeFom = YearMonth.now().withMonth(7)
+        settOppOmgjøringskjedeMock(aldersjusteringPeriodeFom, 101, 102)
+
+        val resultat = aldersjusteringOrchestrator.finnSisteManuelleVedtakIgnorerFremtidigOpphør(bidragStønadsid, aldersjusteringPeriodeFom)
+
+        resultat.vedtaksId shouldBe vedtaksidBidrag
+    }
+
+    // Opphørsvedtaket omgjør det første vedtaket i listen, som omgjør det neste. Omgjøringene har uendret bidrag, og det siste vedtaket i
+    // kjeden har beregnet bidrag.
+    private fun settOppOmgjøringskjedeMock(aldersjusteringPeriodeFom: YearMonth, vararg omgjorteVedtaksider: Int) {
+        val kjede = listOf(opphørVedtaksid) + omgjorteVedtaksider.toList()
+        every { beregningVedtakConsumer.hentVedtakForStønad(any()) } returns
+            HentVedtakForStønadResponse(
+                vedtakListe = kjede.mapIndexed { indeks, vedtaksid ->
+                    opprettVedtakForStønad(personIdentSøknadsbarn1, stønadstype = Stønadstype.BIDRAG).copy(
+                        vedtaksid = vedtaksid,
+                        type = Vedtakstype.ENDRING,
+                        vedtakstidspunkt = LocalDateTime.parse("2025-06-01T00:00:00").minusMonths(indeks.toLong()),
+                    )
+                } + opprettVedtakForStønad(personIdentBidragspliktig, stønadstype = Stønadstype.FORSKUDD).copy(
+                    vedtaksid = vedtaksidBidrag,
+                    type = Vedtakstype.ENDRING,
+                ),
+            )
+        kjede.zipWithNext().forEach { (vedtaksid, omgjortVedtaksid) ->
+            every { beregningVedtakConsumer.hentVedtak(eq(vedtaksid)) } returns
+                byggOpphørVedtakDto(aldersjusteringPeriodeFom.minusMonths(3), Resultatkode.UENDRET_BIDRAG, BigDecimal(1000)).let { vedtak ->
+                    vedtak.copy(stønadsendringListe = vedtak.stønadsendringListe.map { it.copy(omgjørVedtakId = omgjortVedtaksid) })
+                }
+        }
+        every { beregningVedtakConsumer.hentVedtak(eq(kjede.last())) } returns
+            byggOpphørVedtakDto(aldersjusteringPeriodeFom.minusMonths(6), Resultatkode.BEREGNET_BIDRAG, BigDecimal(1000))
+    }
+
     // --- End of finnSisteManuelleVedtakIgnorerFremtidigOpphør tests ---
 
     @Test
@@ -650,8 +708,12 @@ private val bidragStønadsid = Stønadsid(
     sak = Saksnummer(saksnummer),
 )
 
-fun AldersjusteringOrchestratorTest.settOppOpphørVedtakMock(opphørFom: YearMonth) {
-    val opphørVedtakDto = byggOpphørVedtakDto(opphørFom)
+fun AldersjusteringOrchestratorTest.settOppOpphørVedtakMock(
+    opphørFom: YearMonth,
+    resultatkode: Resultatkode = Resultatkode.OPPHØR,
+    beløp: BigDecimal? = null,
+) {
+    val opphørVedtakDto = byggOpphørVedtakDto(opphørFom, resultatkode, beløp)
     every { beregningVedtakConsumer.hentVedtakForStønad(any()) } returns
         HentVedtakForStønadResponse(
             vedtakListe = listOf(
@@ -669,18 +731,18 @@ fun AldersjusteringOrchestratorTest.settOppOpphørVedtakMock(opphørFom: YearMon
     every { beregningVedtakConsumer.hentVedtak(eq(opphørVedtaksid)) } returns opphørVedtakDto
 }
 
-fun byggOpphørVedtakDto(opphørFom: YearMonth): VedtakDto {
+fun byggOpphørVedtakDto(opphørFom: YearMonth, resultatkode: Resultatkode = Resultatkode.OPPHØR, beløp: BigDecimal? = null): VedtakDto {
     val vedtak = konverterVedtakFraFil()
     return vedtak.copy(
         stønadsendringListe = listOf(
             vedtak.stønadsendringListe.first { it.kravhaver.verdi == personIdentSøknadsbarn1 }.copy(
                 periodeListe = listOf(
                     VedtakPeriodeDto(
-                        beløp = null,
+                        beløp = beløp,
                         delytelseId = "1",
                         periode = ÅrMånedsperiode(opphørFom, null),
-                        resultatkode = Resultatkode.OPPHØR.name,
-                        valutakode = null,
+                        resultatkode = resultatkode.name,
+                        valutakode = beløp?.let { "NOK" },
                         grunnlagReferanseListe = emptyList(),
                     ),
                 ),

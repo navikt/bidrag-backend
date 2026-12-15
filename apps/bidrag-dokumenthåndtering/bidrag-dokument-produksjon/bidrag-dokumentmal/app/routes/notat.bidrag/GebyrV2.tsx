@@ -3,10 +3,30 @@ import { rolleTilVisningsnavn } from "~/utils/visningsnavn";
 import { DataViewTable, DataViewTableData } from "~/components/DataViewTable";
 import { CommonTable } from "~/components/CommonTable";
 import { konverterRolletype } from "~/utils/converter-utils";
-import { Rolletype } from "~/types/Api";
+import { NotatGebyrDetaljerDto, Rolletype } from "~/types/Api";
 import { PersonV2 } from "~/components/Person";
 import HorizontalLine from "~/components/HorizontalLine";
 import { dateToDDMMYYYY } from "~/utils/date-utils";
+
+// Når bidraget er tatt opp etter forskotteringsloven, ilegges gebyr bare ved førstegangsfastsettelse
+const begrunnelseIkkeFørstegangsfastsettelse =
+  "Fritatt fordi bidraget er tatt opp etter forskotteringsloven og ikke fastsettes for første gang.";
+
+function begrunnelseForGebyr(gebyrDetaljer: NotatGebyrDetaljerDto) {
+  if (gebyrDetaljer.erManueltOverstyrt) {
+    return { label: "Begrunnelse", value: gebyrDetaljer.begrunnelse };
+  }
+  if (
+    !gebyrDetaljer.endeligIlagtGebyr &&
+    gebyrDetaljer.ikkeFørstegangsfastsettelse
+  ) {
+    return {
+      label: "Begrunnelse",
+      value: begrunnelseIkkeFørstegangsfastsettelse,
+    };
+  }
+  return null;
+}
 
 export default function GebyrV2() {
   const { data, erAvslag } = useNotatFelles();
@@ -152,11 +172,8 @@ export default function GebyrV2() {
                                 label: "Gebyr",
                                 value: gebyrDetaljer.gebyrResultatVisningsnavn,
                               },
-                              gebyrDetaljer.erManueltOverstyrt && {
-                                label: "Begrunnelse",
-                                value: gebyrDetaljer.begrunnelse,
-                              },
-                            ].filter((d) => d != null) as DataViewTableData[]
+                              begrunnelseForGebyr(gebyrDetaljer),
+                            ].filter((d) => d) as DataViewTableData[]
                           }
                         />
                       ) : (
@@ -168,10 +185,7 @@ export default function GebyrV2() {
                                 label: "Gebyr",
                                 value: gebyrDetaljer.gebyrResultatVisningsnavn,
                               },
-                              gebyrDetaljer.erManueltOverstyrt && {
-                                label: "Begrunnelse",
-                                value: gebyrDetaljer.begrunnelse,
-                              },
+                              begrunnelseForGebyr(gebyrDetaljer),
                             ].filter((d) => d) as DataViewTableData[]
                           }
                         />

@@ -545,6 +545,25 @@ class VedtakServiceMockTest {
         unmockkObject(SaksbehandlernavnProvider)
     }
 
+    @Test
+    fun `skal hente vedtaksider med grunnlagstype og begrense limit til gyldig intervall`() {
+        Mockito.`when`(
+            persistenceServiceMock.hentVedtaksiderMedGrunnlagstype(
+                no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype.LØPENDE_BIDRAG_PERIODE,
+                100,
+                1000,
+            ),
+        ).thenReturn(listOf(101, 102))
+
+        val resultat = vedtakService.hentVedtaksiderMedGrunnlagstype(
+            no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype.LØPENDE_BIDRAG_PERIODE,
+            fraVedtaksid = 100,
+            limit = 5000,
+        )
+
+        assertThat(resultat).containsExactly(101, 102)
+    }
+
     object MockitoHelper {
 
         // use this in place of captor.capture() if you are trying to capture an argument that is not nullable

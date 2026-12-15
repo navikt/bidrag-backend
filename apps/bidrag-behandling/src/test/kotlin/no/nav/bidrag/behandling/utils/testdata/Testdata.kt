@@ -28,6 +28,8 @@ import no.nav.bidrag.behandling.database.datamodell.Tilleggsstønad
 import no.nav.bidrag.behandling.database.datamodell.Underholdskostnad
 import no.nav.bidrag.behandling.database.datamodell.Utgift
 import no.nav.bidrag.behandling.database.datamodell.Utgiftspost
+import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordelingRolle
+import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordelingSøknadBarn
 import no.nav.bidrag.behandling.database.datamodell.konvertereData
 import no.nav.bidrag.behandling.database.grunnlag.SkattepliktigeInntekter
 import no.nav.bidrag.behandling.database.grunnlag.SummerteInntekter
@@ -61,6 +63,7 @@ import no.nav.bidrag.beregn.sivilstand.dto.SivilstandRequest
 import no.nav.bidrag.commons.web.mock.stubSjablonService
 import no.nav.bidrag.domene.enums.barnetilsyn.Skolealder
 import no.nav.bidrag.domene.enums.barnetilsyn.Tilsynstype
+import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
@@ -2540,4 +2543,30 @@ fun opprettEngangsbeløp(type: Engangsbeløptype = Engangsbeløptype.SÆRBIDRAG)
     referanse = "",
     delytelseId = "",
     grunnlagReferanseListe = emptyList(),
+)
+
+/** Rollen til et barn i en forholdsmessig fordeling, med én søknad av typen [behandlingstype]. */
+fun Behandling.opprettRolleIForholdsmessigFordeling(
+    søknadsid: Long,
+    behandlingstype: Behandlingstype,
+    erRevurdering: Boolean = false,
+    tilhørerSak: String = saksnummer,
+) = ForholdsmessigFordelingRolle(
+    tilhørerSak = tilhørerSak,
+    behandlerenhet = behandlerEnhet,
+    delAvOpprinneligBehandling = !erRevurdering,
+    erRevurdering = erRevurdering,
+    bidragsmottaker = bidragsmottaker?.ident,
+    søknader =
+    mutableSetOf(
+        ForholdsmessigFordelingSøknadBarn(
+            mottattDato = mottattdato,
+            søknadFomDato = søktFomDato,
+            søktAvType = soknadFra,
+            søknadsid = søknadsid,
+            behandlingstype = behandlingstype,
+            behandlingstema = null,
+            saksnummer = saksnummer,
+        ),
+    ),
 )

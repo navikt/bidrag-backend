@@ -641,6 +641,7 @@ class BidragsberegningOrkestrator(
                 grunnlagPrivatAvtaleListe = privatAvtaleGrunnlag,
                 grunnlagValutakursListe = grunnlagValutakursListe,
                 grunnlagOpprinneligBeregningListe = grunnlagOpprinneligBeregningListe,
+                vedtaksmåned = request.vedtaksmåned,
             )
 
             secureLogger.debug { "Resultat av bidragsberegning: $beregningResultatListe" }
@@ -873,192 +874,12 @@ class BidragsberegningOrkestrator(
         grunnlagSøknadsbarnListe: List<BeregnGrunnlag>,
         request: BidragsberegningOrkestratorRequestV2,
         totalBeregningsperiode: ÅrMånedsperiode,
-    ): List<BeregnGrunnlag> {
-        val søknadsbarnGrunnlagPrivatAvtaleListe = finnPrivatAvtaleGrunnlagForSøknadsbarn(
-            grunnlagSøknadsbarnListe = grunnlagSøknadsbarnListe,
-            totalBeregningsperiode = totalBeregningsperiode,
-        )
-
-        val andreBarnGrunnlagPrivatAvtaleListe = finnPrivatAvtaleGrunnlagForAndreBarn(
-            request = request,
-            totalBeregningsperiode = totalBeregningsperiode,
-        )
-
-        return søknadsbarnGrunnlagPrivatAvtaleListe + andreBarnGrunnlagPrivatAvtaleListe
-    }
-
-    // Mapper ut privat avtale-objekter for søknadsbarn
-    private fun finnPrivatAvtaleGrunnlagForSøknadsbarn(
-        grunnlagSøknadsbarnListe: List<BeregnGrunnlag>,
-        totalBeregningsperiode: ÅrMånedsperiode,
-    ): List<BeregnGrunnlag> {
-        val gyldigePrivatAvtaleGrunnlag = setOf(
-            Grunnlagstype.PRIVAT_AVTALE_GRUNNLAG,
-            Grunnlagstype.PRIVAT_AVTALE_PERIODE_GRUNNLAG,
-        )
-
-        return grunnlagSøknadsbarnListe.mapNotNull { grunnlagSøknadsbarn ->
-            val filtrertGrunnlagListe =
-                grunnlagSøknadsbarn.grunnlagListe.filter { it.type in gyldigePrivatAvtaleGrunnlag }.toMutableList()
-
-            if (filtrertGrunnlagListe.none { it.type == Grunnlagstype.PRIVAT_AVTALE_GRUNNLAG }) {
-                null
-            } else {
-                leggTilPersonObjekterIGrunnlagslisteForPrivatAvtale(
-                    filtrertGrunnlagListe = filtrertGrunnlagListe,
-                    alleGrunnlag = grunnlagSøknadsbarn.grunnlagListe,
-                    barnReferanse = grunnlagSøknadsbarn.søknadsbarnReferanse,
-                )
-
-                BeregnGrunnlag(
-                    periode = ÅrMånedsperiode(
-                        fom = totalBeregningsperiode.fom,
-                        til = grunnlagSøknadsbarn.periode.fom,
-                    ),
-                    opphørsdato = grunnlagSøknadsbarn.opphørsdato,
-                    stønadstype = grunnlagSøknadsbarn.stønadstype,
-                    søknadsbarnReferanse = grunnlagSøknadsbarn.søknadsbarnReferanse,
-                    grunnlagListe = filtrertGrunnlagListe,
-                )
-            }
-        }
-    }
-
-    // Mapper ut privat avtale-objekter for barn som ikke er søknadsbarn
-    private fun finnPrivatAvtaleGrunnlagForAndreBarn(
-        request: BidragsberegningOrkestratorRequestV2,
-        totalBeregningsperiode: ÅrMånedsperiode,
-    ): List<BeregnGrunnlag> {
-        val søknadsbarnListe = request.beregningBarn.map { it.søknadsbarnreferanse }
-        val andreBarnMedPrivatAvtale = request.grunnlagsliste
-            .filtrerOgKonverterBasertPåEgenReferanse<PrivatAvtaleGrunnlagV2>(
-                Grunnlagstype.PRIVAT_AVTALE_GRUNNLAG,
-            )
-            .filter { it.gjelderBarnReferanse !in søknadsbarnListe }
-            .map {
-                PrivatAvtaleAndreBarn(
-                    gjelderBarnReferanse = it.gjelderBarnReferanse
-                        ?: throw IllegalArgumentException("gjelderBarnReferanse må angis på privat avtale"),
-                    stønadstype = it.innhold.stønadstype,
-                )
-            }
-
-        return andreBarnMedPrivatAvtale.mapNotNull { barn ->
-            byggPrivatAvtaleBeregnGrunnlagForAndreBarn(
-                barn = barn,
-                request = request,
-                totalBeregningsperiode = totalBeregningsperiode,
-            )
-        }
-    }
-
-    private fun byggPrivatAvtaleBeregnGrunnlagForAndreBarn(
-        barn: PrivatAvtaleAndreBarn,
-        request: BidragsberegningOrkestratorRequestV2,
-        totalBeregningsperiode: ÅrMånedsperiode,
-    ): BeregnGrunnlag? {
-        // Mapper ut PRIVAT_AVTALE_GRUNNLAG filtrert på stønadstype (skal bare være 1 forekomst)
-        val privatAvtaleGrunnlagReferanse = request.grunnlagsliste
-            .filtrerOgKonverterBasertPåEgenReferanse<PrivatAvtaleGrunnlagV2>(
-                Grunnlagstype.PRIVAT_AVTALE_GRUNNLAG,
-            )
-            .filter { it.gjelderBarnReferanse == barn.gjelderBarnReferanse && it.innhold.stønadstype == barn.stønadstype }
-            .map { it.referanse }
-            .first()
-
-        val filtrertGrunnlagListe = request.grunnlagsliste
-            .filter { it.referanse == privatAvtaleGrunnlagReferanse }
-            .toMutableList()
-
-        // Mapper ut PRIVAT_AVTALE_PERIODE_GRUNNLAG (skal ligge i grunnlagsreferanselista til PRIVAT_AVTALE_GRUNNLAG)
-        filtrertGrunnlagListe.addAll(
-            request.grunnlagsliste.filter {
-                it.type == Grunnlagstype.PRIVAT_AVTALE_PERIODE_GRUNNLAG &&
-                    it.gjelderBarnReferanse == barn.gjelderBarnReferanse &&
-                    it.referanse in filtrertGrunnlagListe.first().grunnlagsreferanseListe
-            },
-        )
-
-        // Legger til personobjekter
-        leggTilPersonObjekterIGrunnlagslisteForPrivatAvtale(
-            filtrertGrunnlagListe = filtrertGrunnlagListe,
-            alleGrunnlag = request.grunnlagsliste,
-            barnReferanse = barn.gjelderBarnReferanse,
-        )
-
-        // Lager BeregnGrunnlag med relevante grunnlag for privat avtale
-        return if (filtrertGrunnlagListe.none { it.type == Grunnlagstype.PRIVAT_AVTALE_GRUNNLAG }) {
-            null
-        } else {
-            BeregnGrunnlag(
-                periode = beregnPeriodeForPrivatAvtale(
-                    filtrertGrunnlagListe = filtrertGrunnlagListe,
-                    totalBeregningsperiode = totalBeregningsperiode,
-                ),
-                opphørsdato = null,
-                stønadstype = barn.stønadstype,
-                søknadsbarnReferanse = barn.gjelderBarnReferanse,
-                grunnlagListe = filtrertGrunnlagListe,
-            )
-        }
-    }
-
-    private fun leggTilPersonObjekterIGrunnlagslisteForPrivatAvtale(
-        filtrertGrunnlagListe: MutableList<GrunnlagDto>,
-        alleGrunnlag: List<GrunnlagDto>,
-        barnReferanse: String? = null,
-    ) {
-        // Mapper ut barn person-objekt
-        if (barnReferanse != null) {
-            filtrertGrunnlagListe.addAll(alleGrunnlag.filter { it.referanse == barnReferanse })
-        } else {
-            filtrertGrunnlagListe.addAll(
-                alleGrunnlag.filter { grunnlag ->
-                    grunnlag.referanse in filtrertGrunnlagListe.map { it.gjelderBarnReferanse }
-                },
-            )
-        }
-
-        // Mapper ut bidragsmottaker person-objekt
-        val grunnlagstype =
-            if (barnReferanse == null) {
-                Grunnlagstype.PERSON_SØKNADSBARN
-            } else {
-                alleGrunnlag.filter { it.referanse == barnReferanse }.map { it.type }.first()
-            }
-        val bidragsmottakerReferanse = filtrertGrunnlagListe.filtrerOgKonverterBasertPåEgenReferanse<Person>(grunnlagstype)
-            .firstOrNull()?.innhold?.bidragsmottaker ?: ""
-        filtrertGrunnlagListe.addAll(alleGrunnlag.filter { it.referanse == bidragsmottakerReferanse })
-
-        // Mapper ut bidragspliktig person-objekt
-        filtrertGrunnlagListe.addAll(alleGrunnlag.filter { it.type == Grunnlagstype.PERSON_BIDRAGSPLIKTIG })
-    }
-
-    // Finner periode det skal beregnes for
-    private fun beregnPeriodeForPrivatAvtale(filtrertGrunnlagListe: List<GrunnlagDto>, totalBeregningsperiode: ÅrMånedsperiode): ÅrMånedsperiode {
-        val privatAvtalePerioder = filtrertGrunnlagListe.filtrerOgKonverterBasertPåEgenReferanse<PrivatAvtalePeriodeGrunnlag>(
-            Grunnlagstype.PRIVAT_AVTALE_PERIODE_GRUNNLAG,
-        )
-
-        // Finner laveste verdi av fom-periode for den private avtalen
-        val startPrivatAvtale = privatAvtalePerioder.minOfOrNull { it.innhold.periode.fom } ?: totalBeregningsperiode.fom
-        // Finner høyeste verdi av til-periode for den private avtalen
-        val sluttPrivatAvtale = if (privatAvtalePerioder.any { it.innhold.periode.til == null }) {
-            null
-        } else {
-            privatAvtalePerioder.mapNotNull { it.innhold.periode.til }.maxOrNull()
-        }
-
-        // Setter fom-periode for BeregnGrunnlag
-        val fomPeriode = maxOf(totalBeregningsperiode.fom, startPrivatAvtale)
-        // Setter til-periode for BeregnGrunnlag
-        val tilPeriode = when {
-            sluttPrivatAvtale != null && totalBeregningsperiode.til != null -> minOf(sluttPrivatAvtale, totalBeregningsperiode.til!!)
-            else -> sluttPrivatAvtale ?: totalBeregningsperiode.til
-        }
-
-        return ÅrMånedsperiode(fom = fomPeriode, til = tilPeriode)
-    }
+    ): List<BeregnGrunnlag> = finnPrivatAvtaleGrunnlag(
+        grunnlagSøknadsbarnListe = grunnlagSøknadsbarnListe,
+        grunnlagsliste = request.grunnlagsliste,
+        totalBeregningsperiode = totalBeregningsperiode,
+        søknadsbarnReferanser = request.beregningBarn.map { it.søknadsbarnreferanse },
+    )
 
     private fun hentGrunnlagForLøpendeBidrag(request: BidragsberegningOrkestratorRequestV2): List<BeregnGrunnlag> {
         val søknadsbarnListe = hentAlleSøknadsbarn(request.beregningBarn, request.grunnlagsliste)
@@ -1174,4 +995,183 @@ class BidragsberegningOrkestrator(
     }
 
     data class PrivatAvtaleAndreBarn(val gjelderBarnReferanse: String, val stønadstype: Stønadstype)
+}
+
+fun finnPrivatAvtaleGrunnlag(
+    grunnlagSøknadsbarnListe: List<BeregnGrunnlag>,
+    grunnlagsliste: List<GrunnlagDto>,
+    totalBeregningsperiode: ÅrMånedsperiode,
+    søknadsbarnReferanser: List<String> = grunnlagSøknadsbarnListe.map { it.søknadsbarnReferanse },
+): List<BeregnGrunnlag> {
+    val søknadsbarnGrunnlagPrivatAvtaleListe = finnPrivatAvtaleGrunnlagForSøknadsbarn(
+        grunnlagSøknadsbarnListe = grunnlagSøknadsbarnListe,
+        totalBeregningsperiode = totalBeregningsperiode,
+    )
+
+    val andreBarnGrunnlagPrivatAvtaleListe = finnPrivatAvtaleGrunnlagForAndreBarn(
+        grunnlagsliste = grunnlagsliste,
+        søknadsbarnReferanser = søknadsbarnReferanser,
+        totalBeregningsperiode = totalBeregningsperiode,
+    )
+
+    return søknadsbarnGrunnlagPrivatAvtaleListe + andreBarnGrunnlagPrivatAvtaleListe
+}
+
+private fun finnPrivatAvtaleGrunnlagForSøknadsbarn(
+    grunnlagSøknadsbarnListe: List<BeregnGrunnlag>,
+    totalBeregningsperiode: ÅrMånedsperiode,
+): List<BeregnGrunnlag> {
+    val gyldigePrivatAvtaleGrunnlag = setOf(
+        Grunnlagstype.PRIVAT_AVTALE_GRUNNLAG,
+        Grunnlagstype.PRIVAT_AVTALE_PERIODE_GRUNNLAG,
+    )
+
+    return grunnlagSøknadsbarnListe.mapNotNull { grunnlagSøknadsbarn ->
+        val filtrertGrunnlagListe =
+            grunnlagSøknadsbarn.grunnlagListe.filter { it.type in gyldigePrivatAvtaleGrunnlag }.toMutableList()
+
+        if (filtrertGrunnlagListe.none { it.type == Grunnlagstype.PRIVAT_AVTALE_GRUNNLAG }) {
+            null
+        } else {
+            leggTilPersonObjekterIGrunnlagslisteForPrivatAvtale(
+                filtrertGrunnlagListe = filtrertGrunnlagListe,
+                alleGrunnlag = grunnlagSøknadsbarn.grunnlagListe,
+                barnReferanse = grunnlagSøknadsbarn.søknadsbarnReferanse,
+            )
+
+            BeregnGrunnlag(
+                periode = ÅrMånedsperiode(
+                    fom = totalBeregningsperiode.fom,
+                    til = grunnlagSøknadsbarn.periode.fom,
+                ),
+                opphørsdato = grunnlagSøknadsbarn.opphørsdato,
+                stønadstype = grunnlagSøknadsbarn.stønadstype,
+                søknadsbarnReferanse = grunnlagSøknadsbarn.søknadsbarnReferanse,
+                grunnlagListe = filtrertGrunnlagListe,
+            )
+        }
+    }
+}
+
+private fun finnPrivatAvtaleGrunnlagForAndreBarn(
+    grunnlagsliste: List<GrunnlagDto>,
+    søknadsbarnReferanser: List<String>,
+    totalBeregningsperiode: ÅrMånedsperiode,
+): List<BeregnGrunnlag> {
+    val andreBarnMedPrivatAvtale = grunnlagsliste
+        .filtrerOgKonverterBasertPåEgenReferanse<PrivatAvtaleGrunnlagV2>(
+            Grunnlagstype.PRIVAT_AVTALE_GRUNNLAG,
+        )
+        .filter { it.gjelderBarnReferanse !in søknadsbarnReferanser }
+        .map {
+            BidragsberegningOrkestrator.PrivatAvtaleAndreBarn(
+                gjelderBarnReferanse = it.gjelderBarnReferanse
+                    ?: throw IllegalArgumentException("gjelderBarnReferanse må angis på privat avtale"),
+                stønadstype = it.innhold.stønadstype,
+            )
+        }
+
+    return andreBarnMedPrivatAvtale.mapNotNull { barn ->
+        byggPrivatAvtaleBeregnGrunnlagForAndreBarn(
+            barn = barn,
+            grunnlagsliste = grunnlagsliste,
+            totalBeregningsperiode = totalBeregningsperiode,
+        )
+    }
+}
+
+private fun byggPrivatAvtaleBeregnGrunnlagForAndreBarn(
+    barn: BidragsberegningOrkestrator.PrivatAvtaleAndreBarn,
+    grunnlagsliste: List<GrunnlagDto>,
+    totalBeregningsperiode: ÅrMånedsperiode,
+): BeregnGrunnlag? {
+    val privatAvtaleGrunnlagReferanse = grunnlagsliste
+        .filtrerOgKonverterBasertPåEgenReferanse<PrivatAvtaleGrunnlagV2>(
+            Grunnlagstype.PRIVAT_AVTALE_GRUNNLAG,
+        )
+        .filter { it.gjelderBarnReferanse == barn.gjelderBarnReferanse && it.innhold.stønadstype == barn.stønadstype }
+        .map { it.referanse }
+        .first()
+
+    val filtrertGrunnlagListe = grunnlagsliste
+        .filter { it.referanse == privatAvtaleGrunnlagReferanse }
+        .toMutableList()
+
+    filtrertGrunnlagListe.addAll(
+        grunnlagsliste.filter {
+            it.type == Grunnlagstype.PRIVAT_AVTALE_PERIODE_GRUNNLAG &&
+                it.gjelderBarnReferanse == barn.gjelderBarnReferanse &&
+                it.referanse in filtrertGrunnlagListe.first().grunnlagsreferanseListe
+        },
+    )
+
+    leggTilPersonObjekterIGrunnlagslisteForPrivatAvtale(
+        filtrertGrunnlagListe = filtrertGrunnlagListe,
+        alleGrunnlag = grunnlagsliste,
+        barnReferanse = barn.gjelderBarnReferanse,
+    )
+
+    return if (filtrertGrunnlagListe.none { it.type == Grunnlagstype.PRIVAT_AVTALE_GRUNNLAG }) {
+        null
+    } else {
+        BeregnGrunnlag(
+            periode = beregnPeriodeForPrivatAvtale(
+                filtrertGrunnlagListe = filtrertGrunnlagListe,
+                totalBeregningsperiode = totalBeregningsperiode,
+            ),
+            opphørsdato = null,
+            stønadstype = barn.stønadstype,
+            søknadsbarnReferanse = barn.gjelderBarnReferanse,
+            grunnlagListe = filtrertGrunnlagListe,
+        )
+    }
+}
+
+private fun leggTilPersonObjekterIGrunnlagslisteForPrivatAvtale(
+    filtrertGrunnlagListe: MutableList<GrunnlagDto>,
+    alleGrunnlag: List<GrunnlagDto>,
+    barnReferanse: String? = null,
+) {
+    if (barnReferanse != null) {
+        filtrertGrunnlagListe.addAll(alleGrunnlag.filter { it.referanse == barnReferanse })
+    } else {
+        filtrertGrunnlagListe.addAll(
+            alleGrunnlag.filter { grunnlag ->
+                grunnlag.referanse in filtrertGrunnlagListe.map { it.gjelderBarnReferanse }
+            },
+        )
+    }
+
+    val grunnlagstype =
+        if (barnReferanse == null) {
+            Grunnlagstype.PERSON_SØKNADSBARN
+        } else {
+            alleGrunnlag.filter { it.referanse == barnReferanse }.map { it.type }.first()
+        }
+    val bidragsmottakerReferanse = filtrertGrunnlagListe.filtrerOgKonverterBasertPåEgenReferanse<Person>(grunnlagstype)
+        .firstOrNull()?.innhold?.bidragsmottaker ?: ""
+    filtrertGrunnlagListe.addAll(alleGrunnlag.filter { it.referanse == bidragsmottakerReferanse })
+
+    filtrertGrunnlagListe.addAll(alleGrunnlag.filter { it.type == Grunnlagstype.PERSON_BIDRAGSPLIKTIG })
+}
+
+private fun beregnPeriodeForPrivatAvtale(filtrertGrunnlagListe: List<GrunnlagDto>, totalBeregningsperiode: ÅrMånedsperiode): ÅrMånedsperiode {
+    val privatAvtalePerioder = filtrertGrunnlagListe.filtrerOgKonverterBasertPåEgenReferanse<PrivatAvtalePeriodeGrunnlag>(
+        Grunnlagstype.PRIVAT_AVTALE_PERIODE_GRUNNLAG,
+    )
+
+    val startPrivatAvtale = privatAvtalePerioder.minOfOrNull { it.innhold.periode.fom } ?: totalBeregningsperiode.fom
+    val sluttPrivatAvtale = if (privatAvtalePerioder.any { it.innhold.periode.til == null }) {
+        null
+    } else {
+        privatAvtalePerioder.mapNotNull { it.innhold.periode.til }.maxOrNull()
+    }
+
+    val fomPeriode = maxOf(totalBeregningsperiode.fom, startPrivatAvtale)
+    val tilPeriode = when {
+        sluttPrivatAvtale != null && totalBeregningsperiode.til != null -> minOf(sluttPrivatAvtale, totalBeregningsperiode.til!!)
+        else -> sluttPrivatAvtale ?: totalBeregningsperiode.til
+    }
+
+    return ÅrMånedsperiode(fom = fomPeriode, til = tilPeriode)
 }

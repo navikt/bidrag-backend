@@ -69,6 +69,24 @@ class BeregnGebyrServiceTest {
     }
 
     @Test
+    fun `skal ikke ilegge gebyr når det ikke er førstegangsfastsettelse`() {
+        val grunnlagInput = opprettGrunnlagDelberegningInntekter()
+
+        val resultat = gebyrBeregningApi.beregnGebyr(grunnlagInput, bmReferanse, ikkeFørstegangsfastsettelse = true)
+
+        val sluttberegning = resultat.filtrerOgKonverterBasertPåFremmedReferanse<SluttberegningGebyr>(Grunnlagstype.SLUTTBEREGNING_GEBYR).first()
+        assertSoftly(sluttberegning.innhold) {
+            it.ilagtGebyr shouldBe false
+            it.ikkeFørstegangsfastsettelse shouldBe true
+        }
+        // Inntekten er over grensen, så det er bare kravet om førstegangsfastsettelse som gir fritak
+        resultat.finnOgKonverterGrunnlagSomErReferertAv<DelberegningInnteksbasertGebyr>(
+            Grunnlagstype.DELBEREGNING_INNTEKTSBASERT_GEBYR,
+            sluttberegning.grunnlag,
+        ).first().innhold.ileggesGebyr shouldBe true
+    }
+
+    @Test
     fun `skal beregne gebyr med bare en barnetillegg`() {
         val grunnlagInput = listOf(
             opprettDelberegningSumInntektGrunnlag(

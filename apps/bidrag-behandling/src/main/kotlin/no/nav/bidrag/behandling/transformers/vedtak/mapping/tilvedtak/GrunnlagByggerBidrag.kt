@@ -453,6 +453,8 @@ fun BeregnetBarnebidragResultat.byggStønadsendringerForVedtak(
             val resultatSluttberegning = grunnlagListe.toList().resultatSluttberegning(it.grunnlagsreferanseListe)
             val ikkeOmsorgForBarnet = resultatSluttberegning == Resultatkode.IKKE_OMSORG
             val barnetErSelvforsørget = resultatSluttberegning == Resultatkode.BARNET_ER_SELVFORSØRGET
+            // Perioden har ingen hjemmel til å endre bidraget. Beløpet er det løpende bidraget, eller null hvis det ikke løper bidrag.
+            val erUendretBidrag = resultatSluttberegning == Resultatkode.UENDRET_BIDRAG
             val erResultatIngenEndringUnderGrense =
                 grunnlagListe.toList().erResultatEndringUnderGrenseForPeriode(
                     it.periode,
@@ -469,10 +471,13 @@ fun BeregnetBarnebidragResultat.byggStønadsendringerForVedtak(
             OpprettPeriodeRequestDto(
                 periode = it.periode,
                 beløp = if (erDirekteAvslag || ikkeOmsorgForBarnet || barnetErSelvforsørget) null else it.resultat.beløp,
-                valutakode = if (ikkeOmsorgForBarnet) null else "NOK",
+                valutakode = if (ikkeOmsorgForBarnet || (erUendretBidrag && it.resultat.beløp == null)) null else "NOK",
                 resultatkode =
                 if (ikkeOmsorgForBarnet) {
                     Resultatkode.IKKE_OMSORG_FOR_BARNET.name
+                } else if (erUendretBidrag) {
+                    // Går foran INGEN_ENDRING_UNDER_GRENSE, fordi et uendret beløp alltid er under grensen for endring
+                    Resultatkode.UENDRET_BIDRAG.name
                 } else if (erResultatIngenEndringUnderGrense) {
                     Resultatkode.INGEN_ENDRING_UNDER_GRENSE.name
                 } else if (erIndeksregulering) {

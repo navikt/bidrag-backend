@@ -403,6 +403,7 @@ fun Rolle.kopierRolle(
     harGebyrsøknadColumn = harGebyrsøknad,
     opprinneligVirkningstidspunkt = opprinneligVirkningstidspunkt,
     beregnTil = beregnTil,
+    varsletHjemmelListe = varsletHjemmelListe,
     fødselsdato = fødselsdato,
     forholdsmessigFordeling =
     ForholdsmessigFordelingRolle(

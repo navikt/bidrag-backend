@@ -97,9 +97,6 @@ internal class BidragsberegningOrkestratorTest : FellesTest() {
     @MockK(relaxed = true)
     private lateinit var sakConsumer: BeregningSakConsumer
 
-    @MockK(relaxed = true)
-    private lateinit var bbmConsumer: BeregningBBMConsumer
-
     @BeforeEach
     fun init() {
         every { identUtils.hentNyesteIdent(any()) }.answers {
@@ -124,16 +121,6 @@ internal class BidragsberegningOrkestratorTest : FellesTest() {
         }
         valutakursService = ValutakursService(valutakursConsumer)
         hentLøpendeBidragService = HentLøpendeBidragService(vedtakService = vedtakService, bbmConsumer = bbmConsumer)
-        valutakursoppslag.clear()
-        valutakursHentingFeiler = false
-        valutakursConsumer = mockk()
-        every { valutakursConsumer.hentValutakurs(any(), any()) } answers {
-            val valutakode = firstArg<Valutakode>()
-            val dato = secondArg<LocalDate>()
-            valutakursoppslag.add(valutakode to dato)
-            valutakursrespons(valutakode, dato, valutakursHentingFeiler)
-        }
-        valutakursService = ValutakursService(valutakursConsumer)
         bidragsberegningOrkestrator = BidragsberegningOrkestrator(
             barnebidragApi = barnebidragApi,
             omgjøringOrkestrator = omgjøringOrkestrator,

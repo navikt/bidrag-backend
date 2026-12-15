@@ -6,6 +6,7 @@ import no.nav.bidrag.automatiskjobb.service.model.OpprettVedtakConflictResponse
 import no.nav.bidrag.automatiskjobb.utils.JsonUtil.Companion.tilJson
 import no.nav.bidrag.beregn.barnebidrag.service.external.BeregningVedtakConsumer
 import no.nav.bidrag.commons.web.client.AbstractRestClient
+import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.transport.behandling.vedtak.request.HentManuelleVedtakRequest
 import no.nav.bidrag.transport.behandling.vedtak.request.HentVedtakForStønadRequest
 import no.nav.bidrag.transport.behandling.vedtak.request.OpprettVedtakRequestDto
@@ -139,9 +140,39 @@ class BidragVedtakConsumer(
             .toUri(),
     )
 
-    override fun hentManuelleVedtak(hentManuelleVedtak: HentManuelleVedtakRequest): HentVedtakForStønadResponse {
-        TODO("Not yet implemented")
-    }
+    @Retryable(
+        value = [Exception::class],
+        maxAttempts = 3,
+        backoff = Backoff(delay = 200, maxDelay = 1000, multiplier = 2.0),
+    )
+    override fun hentManuelleVedtak(hentManuelleVedtak: HentManuelleVedtakRequest): HentVedtakForStønadResponse = postForNonNullEntity(
+        bidragVedtakUri
+            .pathSegment("vedtak")
+            .pathSegment("hent-manuelle-vedtak")
+            .build()
+            .toUri(),
+        hentManuelleVedtak,
+    )
+
+    @Retryable(
+        value = [Exception::class],
+        maxAttempts = 3,
+        backoff = Backoff(delay = 200, maxDelay = 1000, multiplier = 2.0),
+    )
+    fun hentVedtaksiderMedGrunnlagstype(
+        grunnlagstype: Grunnlagstype,
+        fraVedtaksid: Int = 0,
+        limit: Int = 500,
+    ): List<Int> = getForEntity(
+        bidragVedtakUri
+            .pathSegment("vedtak")
+            .pathSegment("grunnlagstype")
+            .pathSegment(grunnlagstype.name)
+            .queryParam("fraVedtaksid", fraVedtaksid)
+            .queryParam("limit", limit)
+            .build()
+            .toUri(),
+    ) ?: emptyList()
 
     @Retryable(
         value = [Exception::class],

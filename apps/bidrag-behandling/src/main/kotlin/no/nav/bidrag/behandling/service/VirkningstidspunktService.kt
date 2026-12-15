@@ -12,16 +12,21 @@ import no.nav.bidrag.behandling.dto.v1.behandling.ManuellVedtakDto
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterBeregnTilDatoRequestDto
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterManuellVedtakRequest
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterOpphørsdatoRequestDto
+import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterVarsletHjemmelRequestDto
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdatereVirkningstidspunkt
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdatereVirkningstidspunktBegrunnelseDto
 import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
 import no.nav.bidrag.behandling.service.forholdsmessigfordeling.ForholdsmessigFordelingService
 import no.nav.bidrag.behandling.transformers.erBidrag
+import no.nav.bidrag.behandling.transformers.hjemlerSomKanVarsles
 import no.nav.bidrag.behandling.transformers.tilType
 import no.nav.bidrag.behandling.transformers.valider
+import no.nav.bidrag.behandling.transformers.validerKanOppdatere
 import no.nav.bidrag.behandling.transformers.vedtak.finnStønadsendringNyesteIdent
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregnTilDatoBehandling
+import no.nav.bidrag.behandling.ugyldigForespørsel
 import no.nav.bidrag.commons.util.secureLogger
+import no.nav.bidrag.domene.enums.behandling.HjemmelEgetTiltak
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.vedtak.BeregnTil
@@ -173,6 +178,22 @@ class VirkningstidspunktService(
         .orElseThrow { behandlingNotFoundException(behandlingsid) }
         .let { behandling ->
             oppdaterBeregnTilDato(request, behandling)
+            behandling
+        }
+
+    @Transactional
+    fun oppdaterVarsletHjemmel(
+        behandlingsid: Long,
+        request: OppdaterVarsletHjemmelRequestDto,
+    ): Behandling = behandlingRepository
+        .findBehandlingById(behandlingsid)
+        .orElseThrow { behandlingNotFoundException(behandlingsid) }
+        .let { behandling ->
+            behandling.validerKanOppdatere()
+            val søknadsbarn = request.validerOgFinnSøknadsbarn(behandling)
+            søknadsbarn.forEach { barn ->
+                barn.varsletHjemmelListe = request.varsletHjemmel.filter { it.hjemmel in behandling.hjemlerSomKanVarsles(barn) }
+            }
             behandling
         }
 
@@ -670,6 +691,20 @@ class VirkningstidspunktService(
             behandling,
             tvingEndring = true,
         )
+        // Varslet hjemmel hentes fra et barn som er tatt opp etter forskotteringsloven, og hvert barn får hjemlene som kan varsles for barnet
+        val barnMedVarsletHjemmel = søknadsbarn.filter { behandling.hjemlerSomKanVarsles(it).isNotEmpty() }
+        val barnTattOppEtterForskotteringsloven = barnMedVarsletHjemmel.filter { !it.erRevurderingsbarn }
+        val varsletHjemmel =
+            (
+                barnMedEldstVirkningstidspunkt.takeIf { it in barnTattOppEtterForskotteringsloven }
+                    ?: barnTattOppEtterForskotteringsloven.firstOrNull()
+                    ?: barnMedVarsletHjemmel.firstOrNull()
+                )?.varsletHjemmelListe
+        if (varsletHjemmel != null) {
+            barnMedVarsletHjemmel.forEach { barn ->
+                barn.varsletHjemmelListe = varsletHjemmel.filter { it.hjemmel in behandling.hjemlerSomKanVarsles(barn) }
+            }
+        }
         var nyNotat = barnMedEldstVirkningstidspunkt.notat.find { it.type == NotatGrunnlag.NotatType.VIRKNINGSTIDSPUNKT }?.innhold ?: ""
         søknadsbarn.forEach {
             if (it.id != barnMedEldstVirkningstidspunkt.id) {
@@ -780,6 +815,35 @@ class VirkningstidspunktService(
             oppdaterVirkningstidspunkt(null, nyVirkningstidspunkt, this)
         }
     }
+}
+
+// Forskotteringsloven § 3 følger av søknadstypen og skal ikke varsles som egen hjemmel. De andre hjemlene bygger på at bidraget er tatt opp
+// etter § 3.
+// Uten rolle-id gjelder hjemlene alle søknadsbarna, slik at de kan vurderes samlet.
+private fun OppdaterVarsletHjemmelRequestDto.validerOgFinnSøknadsbarn(behandling: Behandling): List<Rolle> {
+    val søknadsbarn =
+        if (idRolle == null) {
+            behandling.finnSøknadsbarnForSak(saksnummer).filter { behandling.hjemlerSomKanVarsles(it).isNotEmpty() }
+        } else {
+            listOf(
+                behandling.søknadsbarn.find { it.id == idRolle }
+                    ?: ugyldigForespørsel("Fant ikke søknadsbarn med id $idRolle i behandling ${behandling.id}"),
+            )
+        }
+    if (søknadsbarn.isEmpty() || søknadsbarn.any { behandling.hjemlerSomKanVarsles(it).isEmpty() }) {
+        ugyldigForespørsel("Varslet hjemmel kan bare settes når bidraget er tatt opp etter forskotteringsloven § 3")
+    }
+    if (varsletHjemmel.any { it.hjemmel == HjemmelEgetTiltak.FORSKOTTERINGSLOVEN_PARAGRAF_3 }) {
+        ugyldigForespørsel("Forskotteringsloven § 3 følger av søknadstypen og kan ikke settes som varslet hjemmel")
+    }
+    // Uten rolle-id lagres bare hjemlene som kan varsles for hvert barn
+    if (idRolle != null && varsletHjemmel.any { it.hjemmel !in behandling.hjemlerSomKanVarsles(søknadsbarn.single()) }) {
+        ugyldigForespørsel("Hjemmelen kan ikke varsles for barnet")
+    }
+    if (varsletHjemmel.distinctBy { it.hjemmel }.size != varsletHjemmel.size) {
+        ugyldigForespørsel("Samme hjemmel kan bare varsles én gang per barn")
+    }
+    return søknadsbarn
 }
 
 // Opphørsdato gjelder kun hvis alle barna har opphørsdato. Da brukes seneste opphørsdato

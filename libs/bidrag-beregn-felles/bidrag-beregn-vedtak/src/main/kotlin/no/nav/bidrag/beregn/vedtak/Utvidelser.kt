@@ -9,6 +9,7 @@ import no.nav.bidrag.domene.enums.vedtak.Vedtakskilde
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.transport.behandling.vedtak.response.StønadsendringDto
 import no.nav.bidrag.transport.behandling.vedtak.response.VedtakForStønad
+import no.nav.bidrag.transport.behandling.vedtak.response.VedtakPeriodeDto
 import no.nav.bidrag.transport.behandling.vedtak.response.søknadKlageRefId
 
 fun StønadsendringDto.erEndring() = Beslutningstype.ENDRING == beslutning
@@ -28,6 +29,14 @@ fun VedtakForStønad.harIngenPerioder() = this.stønadsendring.periodeListe.isEm
 fun VedtakForStønad.erResultatIngenEndringUnderGrense() = this.stønadsendring.periodeListe.any { Resultatkode.fraKode(it.resultatkode) == Resultatkode.INGEN_ENDRING_UNDER_GRENSE }
 
 fun VedtakForStønad.erResultatFraAnnetVedtak() = this.stønadsendring.periodeListe.maxBy { it.periode.fom }.takeIf { Beslutningsårsak.RESULTAT_FRA_ANNET_VEDTAK.kode == it.resultatkode } != null
+
+// En periode med uendret bidrag (begrenset revurdering uten hjemmel til å endre bidraget) har ingen egen beregning. Bidraget i perioden
+// kommer fra vedtaket før.
+fun VedtakForStønad.harPeriodeMedUendretBidrag() = stønadsendring.periodeListe.any { it.erUendretBidrag() }
+
+fun VedtakForStønad.erSistePeriodeUendretBidrag() = stønadsendring.periodeListe.maxByOrNull { it.periode.fom }?.erUendretBidrag() == true
+
+fun VedtakPeriodeDto.erUendretBidrag() = Resultatkode.fraKode(resultatkode) == Resultatkode.UENDRET_BIDRAG
 
 fun VedtakForStønad.erKlage() = Vedtakstype.KLAGE == type || søknadKlageRefId != null
 
@@ -61,4 +70,5 @@ enum class Beslutningsårsak(val kode: String) {
     KOSTNADSBEREGNET_BIDRAG("KBB"),
     RESULTAT_FRA_ANNET_VEDTAK("RAV"),
     STADFESTELSE("SF"),
+    UENDRET_BIDRAG("UEB"),
 }

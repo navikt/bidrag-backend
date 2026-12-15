@@ -894,6 +894,7 @@ class Dtomapper(
                 stønadstype = stonadstype,
                 engangsbeløptype = engangsbeloptype,
                 erKlageEllerOmgjøring = erKlageEllerOmgjøring,
+                erTattOppEtterForskotteringsloven = harBarnTattOppEtterForskotteringsloven(),
                 opprettetTidspunkt = opprettetTidspunkt,
                 erVedtakFattet = vedtaksid != null,
                 erDelvedtakFattet = vedtakDetaljer?.fattetVedtak?.isNotEmpty() == true,
@@ -1211,6 +1212,8 @@ class Dtomapper(
                         rolle = it.tilDto(),
                         beregnTil = it.beregnTil ?: BeregnTil.INNEVÆRENDE_MÅNED,
                         beregnTilDato = finnBeregnTilDatoBehandling(it),
+                        varsletHjemmel = it.varsletHjemmelListe,
+                        hjemlerSomKanVarsles = hjemlerSomKanVarsles(it).toList(),
                         virkningstidspunkt = it.virkningstidspunkt ?: virkningstidspunkt,
                         opprinneligVedtakstidspunkt =
                         omgjøringsdetaljer?.sisteVedtakstidspunktBeregnetUtNåværendeMåned?.toLocalDate()

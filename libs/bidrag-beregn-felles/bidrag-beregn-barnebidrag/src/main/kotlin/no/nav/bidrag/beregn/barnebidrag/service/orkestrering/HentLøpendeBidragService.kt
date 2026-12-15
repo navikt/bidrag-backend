@@ -6,7 +6,9 @@ import io.micrometer.core.annotation.Timed
 import no.nav.bidrag.beregn.barnebidrag.service.external.BeregningBBMConsumer
 import no.nav.bidrag.beregn.barnebidrag.service.external.BeregningPersonConsumer
 import no.nav.bidrag.beregn.barnebidrag.service.external.VedtakService
+import no.nav.bidrag.beregn.core.util.justerVedtakstidspunkt
 import no.nav.bidrag.beregn.core.util.justerVedtakstidspunktVedtak
+import no.nav.bidrag.beregn.vedtak.erUendretBidrag
 import no.nav.bidrag.beregn.vedtak.Vedtaksfiltrering
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
@@ -27,6 +29,7 @@ import no.nav.bidrag.transport.behandling.belopshistorikk.request.LøpendeBidrag
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.BidragPeriode
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.LøpendeBidrag
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.LøpendeBidragPeriodeResponse
+import no.nav.bidrag.transport.behandling.beregning.barnebidrag.BeregningGrunnlagV2
 import no.nav.bidrag.transport.behandling.beregning.barnebidrag.BidragsberegningOrkestratorRequestV2
 import no.nav.bidrag.transport.behandling.beregning.felles.BeregnGrunnlag
 import no.nav.bidrag.transport.behandling.beregning.felles.BeregningForSøknad
@@ -63,6 +66,7 @@ import org.springframework.stereotype.Service
 import org.springframework.web.client.RestClientResponseException
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 
 private val log = KotlinLogging.logger {}
@@ -96,6 +100,26 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
         throw e
     }
 
+    @Timed
+    fun hentLøpendeBidragMedBeregning(
+        bpIdent: Personident,
+        løpendeBidrag: List<LøpendeBidrag>,
+        beregningsperiode: ÅrMånedsperiode,
+        gyldigTidspunkt: LocalDateTime? = null,
+    ): List<LøpendeBidragMedBeregning> {
+        val filtrerteLøpendeBidrag = LøpendeBidragPeriodeResponse(løpendeBidrag).filtrerForPeriode(beregningsperiode)
+        if (filtrerteLøpendeBidrag.isEmpty()) {
+            return emptyList()
+        }
+        val manuelleVedtakOppslag = hentManuelleVedtakForLøpendeBidrag(
+            bpIdent = bpIdent,
+            løpendeBidrag = filtrerteLøpendeBidrag,
+            gyldigTidspunkt = gyldigTidspunkt,
+        ).tilOppslag(bpIdent)
+        val beregningerPerVedtak = hentBeregningerForLøpendeBidrag(bpIdent, filtrerteLøpendeBidrag, manuelleVedtakOppslag)
+        return filtrerteLøpendeBidrag.medBeregning(bpIdent, manuelleVedtakOppslag, beregningerPerVedtak)
+    }
+
     // Henter løpende bidrag for BP i beregningsperioden og ekskluderer søknadsbarn med full beregningsperiode.
     // Sammenligner både ident og stønadstype for å skille f.eks. ordinært barnebidrag og 18-årsbidrag.
     private fun hentLøpendeBidragSomIkkeBeregnesIBehandlingen(
@@ -121,10 +145,12 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
     private fun hentManuelleVedtakForLøpendeBidrag(
         bpIdent: Personident,
         løpendeBidrag: List<LøpendeBidrag>,
+        gyldigTidspunkt: LocalDateTime? = null,
     ): List<VedtakForStønad> {
         val løpendeStønader = løpendeBidrag.mapTo(mutableSetOf()) { it.tilStønadsid(bpIdent) }
         return vedtakService.finnAlleManuelleVedtakForBp(HentManuelleVedtakRequest(skyldner = bpIdent))
             .filter { it.tilStønadsid(bpIdent) in løpendeStønader }
+            .filter { gyldigTidspunkt == null || !it.justerVedtakstidspunkt().vedtakstidspunkt.isAfter(gyldigTidspunkt) }
             .also {
                 secureLogger.info { "Hentede manuelle vedtak filtrert mot løpende bidrag: ${it.joinToString()} for BP: ${bpIdent.verdi}" }
             }
@@ -299,6 +325,15 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
             val sluttberegning = vedtakDto.grunnlagListe.finnSluttberegningIReferanser(referanser)
             val resultatFraAnnenVedtaksid = vedtakDto.grunnlagListe.finnResultatFraAnnenVedtak(referanser)?.vedtaksid
             when {
+                // En periode med uendret bidrag har ingen egen beregning. Bidraget løper som før, og beregningen hentes fra vedtaket før.
+                vedtaksperiode.erUendretBidrag() -> hentBeregningerFraVedtaketFør(
+                    vedtakDto = vedtakDto,
+                    vedtaksperiode = vedtaksperiode.periode,
+                    stønadsid = stønadsid,
+                    manuelleVedtakData = manuelleVedtakData,
+                    besøkteVedtaksider = nesteSjekketVedtaksider,
+                )
+
                 sluttberegning != null -> listOfNotNull(vedtakDto.tilBeregning(vedtaksperiode, sluttberegning, stønadsid))
 
                 resultatFraAnnenVedtaksid != null -> hentBeregningerFraReferertVedtak(
@@ -354,6 +389,38 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
             else -> hentVedtakMedJustertVedtakstidspunkt(grunnlagsvedtak.vedtaksid)
                 ?.let { hentBeregningerFraVedtakDto(it, stønadsid, manuelleVedtakData, forsøkteVedtaksider) }
                 .orEmpty()
+        }
+    }
+
+    // Finner beregningene som gjelder i en periode med uendret bidrag: beregningene i det nyeste manuelle vedtaket før, avgrenset til
+    // perioden. Er vedtaket med uendret bidrag en omgjøring, er det vedtaket før det omgjorte vedtaket som gjelder, også når det
+    // omgjorte vedtaket selv er en omgjøring. Har vedtaket før også uendret bidrag i perioden, gjentas søket derfra.
+    private fun hentBeregningerFraVedtaketFør(
+        vedtakDto: VedtakDto,
+        vedtaksperiode: ÅrMånedsperiode,
+        stønadsid: Stønadsid,
+        manuelleVedtakData: ManuelleVedtakData,
+        besøkteVedtaksider: Set<Int>,
+    ): List<BidragBeregningResponsDto.BidragBeregning> {
+        val vedtakstidspunkt = manuelleVedtakData.vedtakStønadsider[VedtakStønadsid(vedtakDto.vedtaksid, stønadsid)]?.vedtakstidspunkt
+        val utelatteVedtaksider = besøkteVedtaksider + manuelleVedtakData.finnOmgjorteVedtakIKjeden(vedtakDto.vedtaksid, stønadsid)
+        val vedtaketFør = manuelleVedtakData.stønadsidVedtakNyesteFørst[stønadsid]
+            .orEmpty()
+            .firstOrNull { manueltVedtak ->
+                manueltVedtak.vedtaksid !in utelatteVedtaksider &&
+                    (vedtakstidspunkt == null || manueltVedtak.vedtakstidspunkt.isBefore(vedtakstidspunkt)) &&
+                    manueltVedtak.stønadsendring.periodeListe.any { it.periode.snittHalvåpent(vedtaksperiode) != null }
+            } ?: return emptyList()
+
+        val beregninger = if (vedtaketFør.skalHenteBeregningFraBidragVedtak()) {
+            hentVedtakMedJustertVedtakstidspunkt(vedtaketFør.vedtaksid)
+                ?.let { hentBeregningerFraVedtakDto(it, stønadsid, manuelleVedtakData, utelatteVedtaksider) }
+                .orEmpty()
+        } else {
+            listOf(vedtaketFør).hentBeregningerFraBBM(stønadsid.skyldner).flatMap { (_, bbmBeregninger) -> bbmBeregninger }
+        }
+        return beregninger.mapNotNull { beregning ->
+            beregning.periode?.snittHalvåpent(vedtaksperiode)?.let { beregning.copy(periode = it) }
         }
     }
 
@@ -554,6 +621,16 @@ private data class ManuelleVedtakData(
             ?: finnNyesteOverlappendeVedtak(stønadsid, løpendePeriode.periode)
     }
 
+    // Vedtakene et vedtak omgjør, direkte og gjennom omgjorte vedtak som selv er omgjøringer
+    fun finnOmgjorteVedtakIKjeden(vedtaksid: Int, stønadsid: Stønadsid): Set<Int> {
+        val omgjorteVedtaksider = mutableSetOf<Int>()
+        var omgjortVedtaksid = vedtakStønadsider[VedtakStønadsid(vedtaksid, stønadsid)]?.stønadsendring?.omgjørVedtakId
+        while (omgjortVedtaksid != null && omgjorteVedtaksider.add(omgjortVedtaksid)) {
+            omgjortVedtaksid = vedtakStønadsider[VedtakStønadsid(omgjortVedtaksid, stønadsid)]?.stønadsendring?.omgjørVedtakId
+        }
+        return omgjorteVedtaksider
+    }
+
     fun finnNyesteOverlappendeVedtak(
         stønadsid: Stønadsid,
         periode: ÅrMånedsperiode,
@@ -630,6 +707,24 @@ fun List<LøpendeBidragMedBeregning>.tilBeregnGrunnlag(
     personConsumer: BeregningPersonConsumer,
     request: BidragsberegningOrkestratorRequestV2,
     utlandssakerListe: List<String>,
+): List<BeregnGrunnlag> = tilBeregnGrunnlag(
+    bpReferanse = bpReferanse,
+    søknadsbarnListe = søknadsbarnListe,
+    løpendeBarnFødselsdatoMap = løpendeBarnFødselsdatoMap,
+    grunnlagsliste = request.grunnlagsliste,
+    beregningBarn = request.beregningBarn,
+    utlandssakerListe = utlandssakerListe,
+    hentFødselsdatoForPerson = personConsumer::hentFødselsdatoForPerson,
+)
+
+fun List<LøpendeBidragMedBeregning>.tilBeregnGrunnlag(
+    bpReferanse: String,
+    søknadsbarnListe: List<PersonStønad>,
+    løpendeBarnFødselsdatoMap: Map<Personident, LocalDate?>,
+    grunnlagsliste: List<GrunnlagDto>,
+    beregningBarn: List<BeregningGrunnlagV2>,
+    utlandssakerListe: List<String>,
+    hentFødselsdatoForPerson: (Personident) -> LocalDate? = { null },
 ): List<BeregnGrunnlag> {
     val beregnGrunnlagListe = mutableListOf<BeregnGrunnlag>()
 
@@ -644,18 +739,18 @@ fun List<LøpendeBidragMedBeregning>.tilBeregnGrunnlag(
         if (utlandssak || oppfostringsbidrag) {
             // Sjekker om referanse for BM ligger i grunnlaget, ellers oppretter vi en ny referanse. Egen logikk for oppfostring og utland siden
             // fødselsdato ikke ligger i PDL.
-            bMReferanse = request.grunnlagsliste.filter { it.erPerson() }.find {
+            bMReferanse = grunnlagsliste.filter { it.erPerson() }.find {
                 it.personIdent == løpendeBidrag.mottaker?.verdi
             }?.referanse ?: Grunnlagstype.PERSON_BIDRAGSMOTTAKER.tilPersonreferanse(
                 (løpendeBidrag.mottaker.hashCode().toString()),
-                (løpendeBidrag.mottaker!!.verdi + 1).hashCode(),
+                ((løpendeBidrag.mottaker?.verdi ?: "") + 1).hashCode(),
             )
         } else {
             // For utlandssaker og oppfostringsbidrag skal det ikke hentes inn løpende bidrag, da disse ikke skal påvirke beregningen.
             // Det opprettes likevel et grunnlagsobjekt for å unngå feil i beregningen
             val bMFødselsdato = løpendeBidrag.mottaker?.let {
                 try {
-                    personConsumer.hentFødselsdatoForPerson(løpendeBidrag.mottaker!!)
+                    hentFødselsdatoForPerson(it)
                 } catch (e: RestClientResponseException) {
                     if (e.statusCode == HttpStatus.FORBIDDEN) {
                         // Hvis SB ikke har tilgang til person så bør ikke det feile i løpende bidrag sjekken.
@@ -667,21 +762,21 @@ fun List<LøpendeBidragMedBeregning>.tilBeregnGrunnlag(
             } ?: LocalDate.MAX
 
             // Sjekker om referanse for BM ligger i grunnlaget, ellers oppretter vi en ny referanse
-            bMReferanse = request.grunnlagsliste.find {
+            bMReferanse = grunnlagsliste.find {
                 it.erPerson() && it.personIdent == løpendeBidrag.mottaker?.verdi
             }?.referanse ?: Grunnlagstype.PERSON_BIDRAGSMOTTAKER.tilPersonreferanse(
                 (bMFødselsdato.toCompactString()),
-                (løpendeBidrag.mottaker!!.verdi + 1).hashCode(),
+                ((løpendeBidrag.mottaker?.verdi ?: "") + 1).hashCode(),
             )
         }
 
-        val grunnlagsobjektBP = request.grunnlagsliste.bidragspliktig as GrunnlagDto
+        val grunnlagsobjektBP = grunnlagsliste.bidragspliktig as GrunnlagDto
 
         // Henter referanser for barn som er søknadsbarn. Andre barn (ikke søknadsbarn) vil få generert egen referanse
         val barnetErSøknadsbarn = PersonStønad(ident = løpendeBidrag.kravhaver.verdi, stønadstype = løpendeBidrag.type) in søknadsbarnListe
 
         val søknadsbarnRef: String? = if (barnetErSøknadsbarn) {
-            request.grunnlagsliste
+            grunnlagsliste
                 .firstOrNull { it.type == Grunnlagstype.PERSON_SØKNADSBARN && it.personIdent == løpendeBidrag.kravhaver.verdi }
                 ?.referanse
         } else {
@@ -693,13 +788,13 @@ fun List<LøpendeBidragMedBeregning>.tilBeregnGrunnlag(
             null
         } else {
             // For søknadsbarn så skal det bare returneres løpende bidrag utenfor barnets beregningsperiode.
-            request.beregningBarn.firstOrNull { it.søknadsbarnreferanse == søknadsbarnRef }?.beregningsperiode
+            beregningBarn.firstOrNull { it.søknadsbarnreferanse == søknadsbarnRef }?.beregningsperiode
         }
         var løpendeBarnReferanse: String? = null
         if (!barnetErSøknadsbarn) {
             // barnet er ikke søknadsbarn, hent fødselsdato fra løpendeBarnFødselsdatoMap
             // Sjekker om barnet ligger som grunnlagsobjekt fra før. Hvis ikke så skal det genereres et grunnlagsobjekt for barnet.
-            val grunnlagsobjektKravhaverFraInput = request.grunnlagsliste.find {
+            val grunnlagsobjektKravhaverFraInput = grunnlagsliste.find {
                 it.erPerson() && it.personIdent == løpendeBidrag.kravhaver.verdi
             }
             val fødselsdato = løpendeBarnFødselsdatoMap[løpendeBidrag.kravhaver]
@@ -730,7 +825,7 @@ fun List<LøpendeBidragMedBeregning>.tilBeregnGrunnlag(
 
         // Sjekker om det er angitt en opphørsdato for barnet og bruker eventuelt denne til å begrense løpende bidrag. Hvis ikke så brukes fom-dato i
         // barnets beregningsperiode.
-        val opphørsdato = request.beregningBarn.firstOrNull { it.søknadsbarnreferanse == søknadsbarnRef }?.opphørsdato
+        val opphørsdato = beregningBarn.firstOrNull { it.søknadsbarnreferanse == søknadsbarnRef }?.opphørsdato
 
         val begrensTilÅrMåned = when {
             opphørsdato != null && (beregningsperiodeBarn?.fom == null || opphørsdato.isBefore(beregningsperiodeBarn.fom)) -> opphørsdato
@@ -815,7 +910,7 @@ fun List<LøpendeBidragMedBeregning>.tilBeregnGrunnlag(
                 ),
             )
             if (barnetErSøknadsbarn) {
-                val grunnlagsobjektSøknadsbarn = request.grunnlagsliste.first {
+                val grunnlagsobjektSøknadsbarn = grunnlagsliste.first {
                     it.type == Grunnlagstype.PERSON_SØKNADSBARN &&
                         it.referanse == søknadsbarnRef
                 }

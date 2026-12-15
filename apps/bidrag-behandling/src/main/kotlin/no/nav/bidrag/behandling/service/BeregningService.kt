@@ -391,6 +391,8 @@ class BeregningService(
         return BidragsberegningOrkestratorRequestV2(
             skalHensyntaLøpendeBidrag = true,
             beregningsperiode = beregningsperiode,
+            // I en klage eller omgjøring slutter beregningsperioden ved det opprinnelige vedtaket, og da brukes siste måned av perioden
+            vedtaksmåned = if (behandling.erKlageEllerOmgjøring) null else YearMonth.now(),
             grunnlagsliste = (grunnlagslisteSøknadsbarn + grunnlagslisteSimulertPrivatAvtale).toSet().toList(),
             erDirekteAvslag = behandling.erDirekteAvslag(),
             beregningstype =
