@@ -44,6 +44,8 @@ class BehandlingstilgangController(
             ),
             ApiResponse(responseCode = "401", description = "Manglende eller ugyldig token", content = [Content()]),
             ApiResponse(responseCode = "500", description = "Intern serverfeil ved tilgangssjekk", content = [Content()]),
+            ApiResponse(responseCode = "400", description = "Ugyldig Nav-ident i tokenet", content = [Content()]),
+            ApiResponse(responseCode = "502", description = "Feil ved oppslag mot Entra-proxy", content = [Content()]),
         ],
     )
     fun sjekkLesetilgangBehandlingstema(
@@ -67,6 +69,8 @@ class BehandlingstilgangController(
             ),
             ApiResponse(responseCode = "401", description = "Manglende eller ugyldig token", content = [Content()]),
             ApiResponse(responseCode = "500", description = "Intern serverfeil ved tilgangssjekk", content = [Content()]),
+            ApiResponse(responseCode = "400", description = "Ugyldig Nav-ident i tokenet", content = [Content()]),
+            ApiResponse(responseCode = "502", description = "Feil ved oppslag mot Entra-proxy", content = [Content()]),
         ],
     )
     fun sjekkbehandlingstilgangBehandlingstema(

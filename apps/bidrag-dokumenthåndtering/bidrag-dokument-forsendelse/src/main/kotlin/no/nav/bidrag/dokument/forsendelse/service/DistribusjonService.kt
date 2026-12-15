@@ -3,6 +3,7 @@ package no.nav.bidrag.dokument.forsendelse.service
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.micrometer.core.instrument.MeterRegistry
 import jakarta.transaction.Transactional
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.dokument.forsendelse.SIKKER_LOGG
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragDokumentConsumer
 import no.nav.bidrag.dokument.forsendelse.mapper.hentAdresse
@@ -13,6 +14,7 @@ import no.nav.bidrag.dokument.forsendelse.persistence.database.model.Distribusjo
 import no.nav.bidrag.dokument.forsendelse.persistence.database.model.DokumentStatus
 import no.nav.bidrag.dokument.forsendelse.persistence.database.model.ForsendelseStatus
 import no.nav.bidrag.dokument.forsendelse.service.dao.ForsendelseTjeneste
+import no.nav.bidrag.dokument.forsendelse.utvidelser.mottakerErGjelder
 import no.nav.bidrag.dokument.forsendelse.utvidelser.tilDto
 import no.nav.bidrag.dokument.forsendelse.utvidelser.validerKanDistribuere
 import no.nav.bidrag.transport.dokument.DistribuerJournalpostRequest
@@ -33,6 +35,7 @@ class DistribusjonService(
     private val dokumentStorageService: DokumentStorageService,
     private val hendelseBestillingService: ForsendelseHendelseBestillingService,
     private val meterRegistry: MeterRegistry,
+    private val identConsumer: IdentConsumer? = null,
 ) {
     fun harDistribuert(forsendelse: Forsendelse): Boolean = forsendelse.status == ForsendelseStatus.DISTRIBUERT || forsendelse.status == ForsendelseStatus.DISTRIBUERT_LOKALT
 
@@ -45,7 +48,7 @@ class DistribusjonService(
     fun validerKanDistribuere(forsendelseId: Long) {
         val forsendelse = forsendelseTjeneste.medForsendelseId(forsendelseId) ?: fantIkkeForsendelse(forsendelseId)
 
-        forsendelse.validerKanDistribuere()
+        forsendelse.validerKanDistribuere { forsendelse.mottakerErGjelder(identConsumer) }
     }
 
     @Transactional

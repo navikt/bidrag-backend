@@ -3,6 +3,7 @@ package no.nav.bidrag.dokument.forsendelse.hendelse
 import com.fasterxml.jackson.databind.ObjectMapper
 import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.bidrag.commons.CorrelationId
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.dokument.forsendelse.SIKKER_LOGG
 import no.nav.bidrag.dokument.forsendelse.persistence.database.datamodell.Forsendelse
 import no.nav.bidrag.dokument.forsendelse.persistence.database.model.DistribusjonKanal
@@ -31,6 +32,7 @@ private val log = KotlinLogging.logger {}
 class JournalpostKafkaHendelseProdusent(
     private val kafkaTemplate: KafkaTemplate<String, String>,
     @Value($$"${TOPIC_JOURNALPOST}") val topic: String,
+    private val identConsumer: IdentConsumer? = null,
 ) {
     @Retryable(value = [Exception::class], maxAttempts = 10, backoff = Backoff(delay = 1000, maxDelay = 12000, multiplier = 2.0))
     fun publiser(journalpostHendelse: JournalpostHendelse) {
@@ -92,7 +94,7 @@ class JournalpostKafkaHendelseProdusent(
 
                     ForsendelseStatus.UNDER_PRODUKSJON -> {
                         if (forsendelse.dokumenter.erAlleFerdigstilt) {
-                            if (forsendelse.kanDistribueres()) {
+                            if (forsendelse.kanDistribueres(identConsumer)) {
                                 JournalpostStatus.KLAR_FOR_DISTRIBUSJON
                             } else {
                                 JournalpostStatus.FERDIGSTILT

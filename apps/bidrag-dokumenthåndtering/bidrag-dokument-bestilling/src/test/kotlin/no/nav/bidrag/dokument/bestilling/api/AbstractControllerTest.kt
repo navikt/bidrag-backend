@@ -85,6 +85,7 @@ abstract class AbstractControllerTest {
         stubUtils.stubEnhetKontaktInfo()
         stubUtils.stubHentSaksbehandlerInfo()
         stubUtils.stubHentPersonSpraak()
+        stubUtils.stubHentPersonidenter()
         val kodeverkResponse =
             ObjectMapper()
                 .findAndRegisterModules()
