@@ -172,7 +172,7 @@ class BBMService(
             hentBeregningerForSøknad(it.saksnummer, it.personidentBarn, it.finnDatoSøknad(), it.stønadstype)
         },
     )
-        val identiteter = request.identiteterBarn()
+    val identiteter = request.identiteterBarn()
 
     fun hentBeregningForSøknader(request: HentBeregningForSøknaderRequest): HentBeregningForSøknaderRespons {
         val søknadsider = request.søknadListe.map { it.søknadsid }.toSet()
@@ -215,8 +215,8 @@ class BBMService(
         stønadstype: Stønadstype,
     ): List<BidragBeregningResponsDto.BidragBeregning> {
         val søknadstyper = stønadstype.konverterTilBisyskode()
-            val identitet = identiteter.getValue(personidentBarn)
-            val identer = identitet.identverdier()
+        val identitet = identiteter.getValue(personidentBarn)
+        val identer = identitet.identverdier()
 
         val samværsklasseListe =
             samværRepository
@@ -261,7 +261,7 @@ class BBMService(
                 periode = periode,
                 saksnummer = periodeBidrag.saksnummer!!,
                 // Identen fra forespørselen, fordi kallerne finner beregningen med den.
-                        personidentBarn = personidentBarn,
+                personidentBarn = personidentBarn,
                 datoSøknad = periodeBidrag.datoSøknad!!,
                 beregnetBeløp = periodeBidrag.beregnetBeløp!!,
                 faktiskBeløp = periodeBidrag.faktiskBeløp!!,
