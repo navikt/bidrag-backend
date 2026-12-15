@@ -87,7 +87,7 @@ class SjekkLøpendeBidragBeregningService(
             )
             val grunnlagValutakursListe = grunnlagsliste.filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }
 
-            val resultatNy = kjørBeregning(
+            val resultatNy = utførBeregning(
                 beregningsperiode = beregningsperiode,
                 grunnlagSøknadsbarnListe = grunnlagSøknadsbarnListe,
                 grunnlagLøpendeBidragListe = grunnlagLøpendeNy,
@@ -126,7 +126,7 @@ class SjekkLøpendeBidragBeregningService(
 
     private fun List<LøpendeBidragAvvikData>.medFeilmelding(feilmelding: String): List<LøpendeBidragAvvikData> = map { it.copy(beregningFeilmelding = feilmelding) }
 
-    private fun kjørBeregning(
+    private fun utførBeregning(
         beregningsperiode: ÅrMånedsperiode,
         grunnlagSøknadsbarnListe: List<BeregnGrunnlag>,
         grunnlagLøpendeBidragListe: List<BeregnGrunnlag>,
@@ -256,9 +256,9 @@ class SjekkLøpendeBidragBeregningService(
             .associateBy { it.referanse }
 
         return søknadsbarnReferanser.associateWith { barnRef ->
-            val barnIdent = vedtak.grunnlagListe.hentPersonMedReferanse(barnRef)?.personIdent
-            val stønadsendring = barnIdent?.let { ident ->
-                vedtak.stønadsendringListe.firstOrNull { it.kravhaver.verdi == ident }
+            val barnObjekt = vedtak.grunnlagListe.hentPersonMedReferanse(barnRef)?.personObjekt
+            val stønadsendring = barnObjekt?.let { barn ->
+                vedtak.stønadsendringListe.firstOrNull { it.kravhaver.verdi == barn.ident?.verdi && (barn.stønadstype == null || it.type == barn.stønadstype) }
             }
 
             if (stønadsendring != null && stønadsendring.periodeListe.isNotEmpty()) {
@@ -324,10 +324,10 @@ class SjekkLøpendeBidragBeregningService(
         }
 
         val relevantdelperiode = delperioder.firstOrNull { it.harEndring } ?: delperioder.firstOrNull()
-        val beløpGammel = relevantdelperiode?.sumGammel?.setScale(2, RoundingMode.HALF_UP)
-        val beløpNy = relevantdelperiode?.sumNy?.setScale(2, RoundingMode.HALF_UP)
-        val beløpDiff = if (beløpGammel != null && beløpNy != null) {
-            (beløpNy - beløpGammel).setScale(2, RoundingMode.HALF_UP)
+        val beregnetBeløpGammel = relevantdelperiode?.sumGammel?.setScale(2, RoundingMode.HALF_UP)
+        val beregnetBeløpNy = relevantdelperiode?.sumNy?.setScale(2, RoundingMode.HALF_UP)
+        val beløpDiff = if (beregnetBeløpGammel != null && beregnetBeløpNy != null) {
+            (beregnetBeløpNy - beregnetBeløpGammel).setScale(2, RoundingMode.HALF_UP)
         } else {
             null
         }
@@ -335,8 +335,8 @@ class SjekkLøpendeBidragBeregningService(
         avvik.copy(
             evnesprekkGammel = evnesprekkGammel,
             evnesprekkNy = evnesprekkNy,
-            beregnetBeløpGammel = beløpGammel,
-            beregnetBeløpNy = beløpNy,
+            beregnetBeløpGammel = beregnetBeløpGammel,
+            beregnetBeløpNy = beregnetBeløpNy,
             beregnetBeløpDiff = beløpDiff,
         )
     }

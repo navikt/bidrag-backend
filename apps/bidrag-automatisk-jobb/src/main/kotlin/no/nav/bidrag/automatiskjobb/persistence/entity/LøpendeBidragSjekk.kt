@@ -18,27 +18,6 @@ import org.hibernate.type.SqlTypes
 import java.math.BigDecimal
 import java.sql.Timestamp
 
-@JsonIgnoreProperties(ignoreUnknown = true)
-data class LøpendeBidragAvvikData(
-    val periode: ÅrMånedsperiode,
-    val saksnummer: String,
-    val barnIdent: String? = null,
-    val stønadstype: Stønadstype? = null,
-    val vedtaksidLøpendeBidrag: Int? = null,
-    val løpendeBidrag: BigDecimal? = null,
-    val samværsklasseGammel: Samværsklasse? = null,
-    val samværsklasseNy: Samværsklasse? = null,
-    val beregnetTotalbidragGammel: BigDecimal? = null,
-    val beregnetTotalbidragNy: BigDecimal? = null,
-    val beregnetTotalbidragDiff: BigDecimal? = null,
-    val evnesprekkGammel: Boolean? = null,
-    val evnesprekkNy: Boolean? = null,
-    val beregnetBeløpGammel: BigDecimal? = null,
-    val beregnetBeløpNy: BigDecimal? = null,
-    val beregnetBeløpDiff: BigDecimal? = null,
-    val beregningFeilmelding: String? = null,
-)
-
 @Entity(name = "lopende_bidrag_sjekk")
 data class LøpendeBidragSjekk(
     @Id
@@ -51,8 +30,6 @@ data class LøpendeBidragSjekk(
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
     var status: LøpendeBidragSjekkStatus,
-    @Column(name = "antall_avvik", nullable = false)
-    var antallAvvik: Int = 0,
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "avvik", columnDefinition = "jsonb", nullable = false)
     var avvik: List<LøpendeBidragAvvikData> = emptyList(),
@@ -76,3 +53,24 @@ data class LøpendeBidragSjekk(
 
     override fun hashCode(): Int = javaClass.hashCode()
 }
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class LøpendeBidragAvvikData(
+    val periode: ÅrMånedsperiode,
+    val saksnummer: String,
+    val barnIdent: String? = null,
+    val stønadstype: Stønadstype? = null,
+    val vedtaksidLøpendeBidrag: Int? = null,
+    val løpendeBidrag: BigDecimal? = null,
+    val samværsklasseGammel: Samværsklasse? = null,
+    val samværsklasseNy: Samværsklasse? = null,
+    val beregnetTotalbidragGammel: BigDecimal? = null,
+    val beregnetTotalbidragNy: BigDecimal? = null,
+    val beregnetTotalbidragDiff: BigDecimal? = null,
+    val evnesprekkGammel: Boolean? = null,
+    val evnesprekkNy: Boolean? = null,
+    val beregnetBeløpGammel: BigDecimal? = null,
+    val beregnetBeløpNy: BigDecimal? = null,
+    val beregnetBeløpDiff: BigDecimal? = null,
+    val beregningFeilmelding: String? = null,
+)
