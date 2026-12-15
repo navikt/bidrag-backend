@@ -27,6 +27,8 @@ data class LøpendeBidragSjekk(
     var vedtaksid: Int,
     @Column(name = "saksnummer")
     var saksnummer: String? = null,
+    @Column(name = "antall_avvik", nullable = false)
+    var antallAvvik: Int = 0,
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
     var status: LøpendeBidragSjekkStatus,
