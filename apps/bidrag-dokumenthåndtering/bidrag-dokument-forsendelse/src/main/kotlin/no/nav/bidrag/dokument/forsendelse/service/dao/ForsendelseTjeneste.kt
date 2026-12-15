@@ -23,8 +23,16 @@ class ForsendelseTjeneste(
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     fun hentForsendelseMedUnikReferanse(unikReferanse: String): Forsendelse? = forsendelseRepository.hentForsendelseMedUnikReferanse(unikReferanse)
 
+    /**
+     * Laster også mottaker og ettersendingsoppgave, fordi sjekken av om forsendelsen kan distribueres leser dem etter at
+     * transaksjonen er avsluttet.
+     */
     @Transactional(readOnly = true)
-    fun hentForsendelseInitaliserDokumenter(forsendelseId: Long): Forsendelse? = forsendelseRepository.medForsendelseId(forsendelseId)?.also { it.dokumenter.size }
+    fun hentForsendelseInitaliserDokumenter(forsendelseId: Long): Forsendelse? = forsendelseRepository.medForsendelseId(forsendelseId)?.also {
+        it.dokumenter.size
+        it.mottaker?.ident
+        it.ettersendingsoppgave?.vedleggsliste?.size
+    }
 
     fun hentAlleMedSaksnummer(saksnummer: String): List<Forsendelse> {
         tilgangskontrollService.sjekkTilgangSak(saksnummer)
