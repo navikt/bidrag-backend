@@ -78,7 +78,8 @@ class ValiderBeregningServiceTest {
                 belopFradrag = BigDecimal("1200.00"),
             ),
         )
-        every { validerBidragBeregningService.berikAvvikMedBeregning(any(), any(), any()) } answers { thirdArg() }
+        every { validerBidragBeregningService.beregnPåNytt(any(), any()) } returns ValiderBidragBeregningService.NyBeregningResultat()
+        every { validerBidragBeregningService.sammenlignPeriode(any(), any()) } returns ValiderBidragBeregningService.PeriodeBeregningSammenligning()
         service = ValiderBeregningService(
             bidragVedtakConsumer = bidragVedtakConsumer,
             bidragBeløpshistorikkConsumer = bidragBeløpshistorikkConsumer,
@@ -270,7 +271,7 @@ class ValiderBeregningServiceTest {
 
         // Then
         avvik.shouldBeEmpty()
-        verify(exactly = 0) { validerBidragBeregningService.berikAvvikMedBeregning(any(), any(), any()) }
+        verify(exactly = 0) { validerBidragBeregningService.beregnPåNytt(any(), any()) }
     }
 
     @Test

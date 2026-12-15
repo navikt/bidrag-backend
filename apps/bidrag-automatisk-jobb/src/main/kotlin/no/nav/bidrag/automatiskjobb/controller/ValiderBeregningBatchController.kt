@@ -138,15 +138,15 @@ class ValiderBeregningBatchController(
                         it.vedtaksidLøpendeBidrag ?: "",
                         "${it.periode.fom} - ${it.periode.til ?: ""}".trimEnd(),
                         it.løpendeBidrag ?: "",
-                        it.resultatGammel.samværsklasse ?: "",
-                        it.resultatNy.samværsklasse ?: "",
-                        it.resultatGammel.beregnetTotalbidrag ?: "",
-                        it.resultatNy.beregnetTotalbidrag ?: "",
+                        it.resultatVedtak.samværsklasse ?: "",
+                        it.resultatNyBeregning.samværsklasse ?: "",
+                        it.resultatVedtak.beregnetTotalbidrag ?: "",
+                        it.resultatNyBeregning.beregnetTotalbidrag ?: "",
                         it.beregnetTotalbidragDiff ?: "",
-                        it.resultatGammel.evnesprekk ?: "",
-                        it.resultatNy.evnesprekk ?: "",
-                        it.resultatGammel.beregnetBeløp ?: "",
-                        it.resultatNy.beregnetBeløp ?: "",
+                        it.resultatVedtak.evnesprekk ?: "",
+                        it.resultatNyBeregning.evnesprekk ?: "",
+                        it.resultatVedtak.beregnetBeløp ?: "",
+                        it.resultatNyBeregning.beregnetBeløp ?: "",
                         it.beregnetBeløpDiff ?: "",
                         it.beregningFeilmelding ?: "",
                     ).joinToString(";"),
@@ -175,8 +175,8 @@ class ValiderBeregningBatchController(
         vedtaksidLøpendeBidrag = vedtaksidLøpendeBidrag,
         periode = periode,
         løpendeBidrag = løpendeBidrag,
-        resultatGammel = resultatVedtak,
-        resultatNy = resultatNyBeregning,
+        resultatVedtak = resultatVedtak,
+        resultatNyBeregning = resultatNyBeregning,
         beregnetTotalbidragDiff = beregnetTotalbidragDiff,
         beregnetBeløpDiff = beregnetBeløpDiff,
         beregningFeilmelding = beregningFeilmelding,
@@ -185,8 +185,8 @@ class ValiderBeregningBatchController(
     companion object {
         private const val CSV_HEADER =
             "vedtaksid;saksnummer;barnIdent;stonadstype;vedtaksidLopendeBidrag;periode;lopendeBidrag;" +
-                "samvaersklasseGammel;samvaersklasseNy;beregnetTotalbidragGammel;beregnetTotalbidragNy;beregnetTotalbidragDiff;" +
-                "evnesprekkGammel;evnesprekkNy;beregnetBelopGammel;beregnetBelopNy;beregnetBelopDiff;beregningFeilmelding"
+                "samvaersklasseVedtak;samvaersklasseNyBeregning;beregnetTotalbidragVedtak;beregnetTotalbidragNyBeregning;beregnetTotalbidragDiff;" +
+                "evnesprekkVedtak;evnesprekkNyBeregning;beregnetBelopVedtak;beregnetBelopNyBeregning;beregnetBelopDiff;beregningFeilmelding"
     }
 }
 
@@ -216,8 +216,8 @@ data class ValiderBeregningAvvikRapportDto(
     val vedtaksidLøpendeBidrag: Int?,
     val periode: ÅrMånedsperiode,
     val løpendeBidrag: BigDecimal?,
-    val resultatGammel: ValiderBeregningResultatData = ValiderBeregningResultatData(),
-    val resultatNy: ValiderBeregningResultatData = ValiderBeregningResultatData(),
+    val resultatVedtak: ValiderBeregningResultatData = ValiderBeregningResultatData(),
+    val resultatNyBeregning: ValiderBeregningResultatData = ValiderBeregningResultatData(),
     val beregnetTotalbidragDiff: BigDecimal? = null,
     val beregnetBeløpDiff: BigDecimal? = null,
     val beregningFeilmelding: String? = null,

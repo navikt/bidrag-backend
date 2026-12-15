@@ -6,7 +6,6 @@ import no.nav.bidrag.automatiskjobb.consumer.BidragVedtakConsumer
 import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningAvvikData
 import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningResultatData
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.HentLøpendeBidragService
-import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.LøpendeBidragMedBeregning
 import no.nav.bidrag.commons.service.sjablon.SjablonProvider
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
@@ -96,18 +95,18 @@ class ValiderBeregningService(
     }
 
     internal fun validerBidragVedtak(vedtak: VedtakDto): List<ValiderBeregningAvvikData> {
-        val gamleLøpendeGrunnlag = vedtak.grunnlagListe
+        val vedtakLøpendeGrunnlag = vedtak.grunnlagListe
             .filter { it.type == Grunnlagstype.LØPENDE_BIDRAG_PERIODE }
-        if (gamleLøpendeGrunnlag.isEmpty()) {
+        if (vedtakLøpendeGrunnlag.isEmpty()) {
             return emptyList()
         }
 
         val bpIdent = vedtak.stønadsendringListe.first().skyldner
 
-        val gamlePerioder = gamleLøpendeGrunnlag.map { grunnlag ->
+        val vedtakPerioder = vedtakLøpendeGrunnlag.map { grunnlag ->
             val innhold = grunnlag.innholdTilObjekt<LøpendeBidragPeriode>()
             val barn = vedtak.grunnlagListe.hentPersonMedReferanse(grunnlag.gjelderBarnReferanse)!!.personObjekt
-            GammelLøpendePeriode(
+            VedtakLøpendePeriode(
                 grunnlagReferanse = grunnlag.referanse,
                 barnReferanse = grunnlag.gjelderBarnReferanse,
                 periode = innhold.periode,
@@ -121,46 +120,136 @@ class ValiderBeregningService(
         }
 
         val gyldigTidspunkt = (vedtak.vedtakstidspunkt ?: vedtak.opprettetTidspunkt).minusSeconds(1)
-        val beregningsperiode = finnBeregningsperiode(vedtak.grunnlagListe, gamlePerioder)
+        val beregningsperiode = finnBeregningsperiode(vedtak.grunnlagListe, vedtakPerioder)
         val historiskeLøpendeBidrag = hentHistoriskeLøpendeBidrag(
             bpIdent = bpIdent,
-            gamlePerioder = gamlePerioder,
+            vedtakPerioder = vedtakPerioder,
             gyldigTidspunkt = gyldigTidspunkt,
         )
 
-        val nyeLøpendeBidrag = hentLøpendeBidragService.hentLøpendeBidragMedBeregning(
+        val løpendeBidragNyBeregning = hentLøpendeBidragService.hentLøpendeBidragMedBeregning(
             bpIdent = bpIdent,
             løpendeBidrag = historiskeLøpendeBidrag,
             beregningsperiode = beregningsperiode,
             gyldigTidspunkt = gyldigTidspunkt,
         )
 
-        val avvik = finnSamværsavvik(
-            gamlePerioder = gamlePerioder,
-            nyeLøpendeBidrag = nyeLøpendeBidrag,
-            grunnlagListe = vedtak.grunnlagListe,
-        )
+        val nyBeregningPerioder = løpendeBidragNyBeregning.flatMap { bidrag ->
+            bidrag.periodeListe.map { periode ->
+                NyBeregningLøpendePeriode(
+                    periode = periode.periode,
+                    saksnummer = bidrag.sak.verdi,
+                    stønadstype = bidrag.type,
+                    barnIdent = bidrag.kravhaver.verdi,
+                    samværsklasse = periode.beregning?.samværsklasse,
+                    løpendeBeløp = periode.løpendeBeløp,
+                    valutakode = runCatching { Valutakode.valueOf(periode.valutakode) }.getOrDefault(Valutakode.NOK),
+                    vedtaksid = periode.beregning?.vedtaksid ?: periode.periodeVedtaksid,
+                )
+            }
+        }
 
-        return if (avvik.isNotEmpty()) {
-            validerBidragBeregningService.berikAvvikMedBeregning(vedtak, nyeLøpendeBidrag, avvik)
-        } else {
-            avvik
+        val samværsavvik = vedtakPerioder.flatMap { vedtakPeriode ->
+            nyBeregningPerioder
+                .filter { nyPeriode ->
+                    nyPeriode.saksnummer == vedtakPeriode.saksnummer &&
+                        nyPeriode.stønadstype == vedtakPeriode.stønadstype &&
+                        (vedtakPeriode.barnIdent == null || nyPeriode.barnIdent == vedtakPeriode.barnIdent)
+                }
+                .mapNotNull { nyPeriode ->
+                    val periode = snittHalvåpent(vedtakPeriode.periode, nyPeriode.periode) ?: return@mapNotNull null
+                    if (vedtakPeriode.samværsklasse == nyPeriode.samværsklasse) return@mapNotNull null
+                    Triple(periode, vedtakPeriode, nyPeriode)
+                }
+        }
+        if (samværsavvik.isEmpty()) {
+            return emptyList()
+        }
+
+        val delberegningerFordeling = vedtak.grunnlagListe
+            .filter { it.type == Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG }
+            .mapNotNull { grunnlag ->
+                runCatching {
+                    DelberegningFordelingOppslag(
+                        grunnlagsreferanseListe = grunnlag.grunnlagsreferanseListe,
+                        gjelderBarnReferanse = grunnlag.gjelderBarnReferanse,
+                        innhold = grunnlag.innholdTilObjekt<DelberegningBidragTilFordelingLøpendeBidrag>(),
+                    )
+                }.getOrNull()
+            }
+
+        val delberegningerTotalbidrag = vedtak.grunnlagListe
+            .filter { it.type == Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_BEREGNEDE_TOTALBIDRAG }
+            .mapNotNull { grunnlag ->
+                runCatching { grunnlag.innholdTilObjekt<DelberegningBidragspliktigesBeregnedeTotalbidrag>() }.getOrNull()
+            }
+
+        val valutakursGrunnlag = vedtak.grunnlagListe
+            .filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }
+            .mapNotNull { runCatching { it.innholdTilObjekt<ValutakursGrunnlag>() }.getOrNull() }
+
+        val nyBeregningResultat = validerBidragBeregningService.beregnPåNytt(vedtak, løpendeBidragNyBeregning)
+
+        return samværsavvik.map { (periode, vedtakPeriode, nyPeriode) ->
+            val totalbidragVedtak = finnTotalbidragForPeriode(
+                vedtakPeriode = vedtakPeriode,
+                periode = periode,
+                delberegningerFordeling = delberegningerFordeling,
+                delberegningerTotalbidrag = delberegningerTotalbidrag,
+            )
+            val totalbidragNyBeregning = beregnTotalbidrag(
+                nyBeregningPeriode = nyPeriode,
+                barnFødselsdato = vedtakPeriode.barnFødselsdato,
+                periode = periode,
+                valutakursGrunnlag = valutakursGrunnlag,
+            )
+            val totalbidragDiff = if (totalbidragVedtak != null && totalbidragNyBeregning != null) {
+                (totalbidragNyBeregning - totalbidragVedtak).setScale(2, RoundingMode.HALF_UP)
+            } else {
+                null
+            }
+
+            val beregningSammenligning = validerBidragBeregningService.sammenlignPeriode(periode, nyBeregningResultat)
+
+            ValiderBeregningAvvikData(
+                periode = periode,
+                saksnummer = vedtakPeriode.saksnummer,
+                barnIdent = nyPeriode.barnIdent,
+                stønadstype = vedtakPeriode.stønadstype,
+                vedtaksidLøpendeBidrag = nyPeriode.vedtaksid ?: vedtakPeriode.vedtaksid,
+                løpendeBidrag = nyPeriode.løpendeBeløp,
+                resultatVedtak = ValiderBeregningResultatData(
+                    samværsklasse = vedtakPeriode.samværsklasse,
+                    beregnetTotalbidrag = totalbidragVedtak,
+                    evnesprekk = beregningSammenligning.evnesprekkVedtak,
+                    beregnetBeløp = beregningSammenligning.beløpVedtak,
+                ),
+                resultatNyBeregning = ValiderBeregningResultatData(
+                    samværsklasse = nyPeriode.samværsklasse,
+                    beregnetTotalbidrag = totalbidragNyBeregning,
+                    evnesprekk = beregningSammenligning.evnesprekkNyBeregning,
+                    beregnetBeløp = beregningSammenligning.beløpNyBeregning,
+                ),
+                beregnetTotalbidragDiff = totalbidragDiff,
+                beregnetBeløpDiff = beregningSammenligning.beløpDiff,
+                beregningFeilmelding = beregningSammenligning.feilmelding,
+            )
         }
     }
 
     private fun hentHistoriskeLøpendeBidrag(
         bpIdent: Personident,
-        gamlePerioder: List<GammelLøpendePeriode>,
+        vedtakPerioder: List<VedtakLøpendePeriode>,
         gyldigTidspunkt: LocalDateTime,
     ): List<LøpendeBidrag> {
-        val unikeStønader = gamlePerioder
-            .mapNotNull { gammel ->
-                val barnIdent = gammel.barnIdent ?: return@mapNotNull null
+        val unikeStønader = vedtakPerioder
+            .mapNotNull { vedtakPeriode ->
+                val barnIdent = vedtakPeriode.barnIdent ?: return@mapNotNull null
                 Stønadsid(
-                    type = gammel.stønadstype,
+                    type = vedtakPeriode.stønadstype,
                     kravhaver = Personident(barnIdent),
                     skyldner = bpIdent,
-                    sak = Saksnummer(gammel.saksnummer),
+                    sak = Saksnummer(vedtakPeriode.saksnummer),
                 )
             }
             .distinct()
@@ -178,113 +267,15 @@ class ValiderBeregningService(
         }
     }
 
-    internal fun finnSamværsavvik(
-        gamlePerioder: List<GammelLøpendePeriode>,
-        nyeLøpendeBidrag: List<LøpendeBidragMedBeregning>,
-        grunnlagListe: List<GrunnlagDto> = emptyList(),
-    ): List<ValiderBeregningAvvikData> {
-        val nyePerioder = nyeLøpendeBidrag.flatMap { bidrag ->
-            bidrag.periodeListe.map { periode ->
-                NyLøpendePeriode(
-                    periode = periode.periode,
-                    saksnummer = bidrag.sak.verdi,
-                    stønadstype = bidrag.type,
-                    barnIdent = bidrag.kravhaver.verdi,
-                    samværsklasse = periode.beregning?.samværsklasse,
-                    løpendeBeløp = periode.løpendeBeløp,
-                    valutakode = runCatching { Valutakode.valueOf(periode.valutakode) }.getOrDefault(Valutakode.NOK),
-                    vedtaksid = periode.beregning?.vedtaksid ?: periode.periodeVedtaksid,
-                )
-            }
-        }
-
-        val delberegningerFordeling = grunnlagListe
-            .filter { it.type == Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG }
-            .mapNotNull { grunnlag ->
-                runCatching {
-                    DelberegningFordelingOppslag(
-                        grunnlagsreferanseListe = grunnlag.grunnlagsreferanseListe,
-                        gjelderBarnReferanse = grunnlag.gjelderBarnReferanse,
-                        innhold = grunnlag.innholdTilObjekt<DelberegningBidragTilFordelingLøpendeBidrag>(),
-                    )
-                }.getOrNull()
-            }
-
-        val delberegningerTotalbidrag = grunnlagListe
-            .filter { it.type == Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_BEREGNEDE_TOTALBIDRAG }
-            .mapNotNull { grunnlag ->
-                runCatching { grunnlag.innholdTilObjekt<DelberegningBidragspliktigesBeregnedeTotalbidrag>() }.getOrNull()
-            }
-
-        val valutakursGrunnlag = grunnlagListe
-            .filter { it.type == Grunnlagstype.VALUTAKURS_GRUNNLAG }
-            .mapNotNull { runCatching { it.innholdTilObjekt<ValutakursGrunnlag>() }.getOrNull() }
-
-        val avvik = mutableListOf<ValiderBeregningAvvikData>()
-
-        gamlePerioder.forEach { gammel ->
-            val matchendeNye = nyePerioder.filter { ny ->
-                ny.saksnummer == gammel.saksnummer &&
-                    ny.stønadstype == gammel.stønadstype &&
-                    (gammel.barnIdent == null || ny.barnIdent == gammel.barnIdent)
-            }
-
-            matchendeNye.forEach { nyLøpendePeriode ->
-                val periode = snittHalvåpent(gammel.periode, nyLøpendePeriode.periode) ?: return@forEach
-                if (gammel.samværsklasse == nyLøpendePeriode.samværsklasse) return@forEach
-
-                val totalbidragGammel = finnTotalbidragForPeriode(
-                    gammel = gammel,
-                    periode = periode,
-                    delberegningerFordeling = delberegningerFordeling,
-                    delberegningerTotalbidrag = delberegningerTotalbidrag,
-                )
-                val totalbidragNy = beregnTotalbidrag(
-                    nyLøpendePeriode = nyLøpendePeriode,
-                    barnFødselsdato = gammel.barnFødselsdato,
-                    periode = periode,
-                    valutakursGrunnlag = valutakursGrunnlag,
-                )
-                val totalbidragDiff = if (totalbidragGammel != null && totalbidragNy != null) {
-                    (totalbidragNy - totalbidragGammel).setScale(2, RoundingMode.HALF_UP)
-                } else {
-                    null
-                }
-
-                avvik.add(
-                    ValiderBeregningAvvikData(
-                        periode = periode,
-                        saksnummer = gammel.saksnummer,
-                        barnIdent = nyLøpendePeriode.barnIdent,
-                        stønadstype = gammel.stønadstype,
-                        vedtaksidLøpendeBidrag = nyLøpendePeriode.vedtaksid ?: gammel.vedtaksid,
-                        løpendeBidrag = nyLøpendePeriode.løpendeBeløp,
-                        resultatVedtak = ValiderBeregningResultatData(
-                            samværsklasse = gammel.samværsklasse,
-                            beregnetTotalbidrag = totalbidragGammel,
-                        ),
-                        resultatNyBeregning = ValiderBeregningResultatData(
-                            samværsklasse = nyLøpendePeriode.samværsklasse,
-                            beregnetTotalbidrag = totalbidragNy,
-                        ),
-                        beregnetTotalbidragDiff = totalbidragDiff,
-                    ),
-                )
-            }
-        }
-
-        return avvik
-    }
-
     private fun finnTotalbidragForPeriode(
-        gammel: GammelLøpendePeriode,
+        vedtakPeriode: VedtakLøpendePeriode,
         periode: ÅrMånedsperiode,
         delberegningerFordeling: List<DelberegningFordelingOppslag>,
         delberegningerTotalbidrag: List<DelberegningBidragspliktigesBeregnedeTotalbidrag>,
     ): BigDecimal? {
         val delberegningBarn = delberegningerFordeling.firstOrNull { delberegning ->
-            gammel.barnReferanse != null &&
-                delberegning.gjelderBarnReferanse == gammel.barnReferanse &&
+            vedtakPeriode.barnReferanse != null &&
+                delberegning.gjelderBarnReferanse == vedtakPeriode.barnReferanse &&
                 snittHalvåpent(periode, delberegning.innhold.periode) != null
         }
 
@@ -296,25 +287,25 @@ class ValiderBeregningService(
             .filter { snittHalvåpent(periode, it.periode) != null }
             .flatMap { it.beregnetBidragPerBarnListe }
             .firstOrNull { barn ->
-                barn.saksnummer.verdi == gammel.saksnummer &&
-                    (gammel.barnReferanse == null || barn.gjelderBarn == gammel.barnReferanse)
+                barn.saksnummer.verdi == vedtakPeriode.saksnummer &&
+                    (vedtakPeriode.barnReferanse == null || barn.gjelderBarn == vedtakPeriode.barnReferanse)
             }
 
         return delberegningTotalbidragBarn?.let { (it.beregnetBidragNOK ?: it.beregnetBidrag).setScale(2, RoundingMode.HALF_UP) }
     }
 
     private fun beregnTotalbidrag(
-        nyLøpendePeriode: NyLøpendePeriode,
+        nyBeregningPeriode: NyBeregningLøpendePeriode,
         barnFødselsdato: LocalDate?,
         periode: ÅrMånedsperiode,
         valutakursGrunnlag: List<ValutakursGrunnlag>,
     ): BigDecimal? {
-        val samværsfradrag = beregnSamværsfradrag(nyLøpendePeriode.samværsklasse, barnFødselsdato, periode.fom)
-        val valutakurs = finnValutakursTilNok(nyLøpendePeriode.valutakode, periode.fom, valutakursGrunnlag)
-        if (valutakurs == null || (nyLøpendePeriode.samværsklasse != null && samværsfradrag == null)) {
+        val samværsfradrag = beregnSamværsfradrag(nyBeregningPeriode.samværsklasse, barnFødselsdato, periode.fom)
+        val valutakurs = finnValutakursTilNok(nyBeregningPeriode.valutakode, periode.fom, valutakursGrunnlag)
+        if (valutakurs == null || (nyBeregningPeriode.samværsklasse != null && samværsfradrag == null)) {
             return null
         }
-        return nyLøpendePeriode.løpendeBeløp.multiply(valutakurs)
+        return nyBeregningPeriode.løpendeBeløp.multiply(valutakurs)
             .add(samværsfradrag ?: BigDecimal.ZERO)
             .setScale(2, RoundingMode.HALF_UP)
     }
@@ -373,7 +364,7 @@ class ValiderBeregningService(
 
     internal fun finnBeregningsperiode(
         grunnlagListe: List<GrunnlagDto>,
-        gamlePerioder: List<GammelLøpendePeriode>,
+        vedtakPerioder: List<VedtakLøpendePeriode>,
     ): ÅrMånedsperiode {
         val virkningstidspunkter = grunnlagListe
             .filter { it.type == Grunnlagstype.VIRKNINGSTIDSPUNKT }
@@ -385,11 +376,11 @@ class ValiderBeregningService(
             return ÅrMånedsperiode(fom = fom, til = til)
         }
 
-        val fom = gamlePerioder.minOf { it.periode.fom }
-        val til = if (gamlePerioder.any { it.periode.til == null }) {
+        val fom = vedtakPerioder.minOf { it.periode.fom }
+        val til = if (vedtakPerioder.any { it.periode.til == null }) {
             null
         } else {
-            gamlePerioder.maxOf { it.periode.til!! }
+            vedtakPerioder.maxOf { it.periode.til!! }
         }
         return ÅrMånedsperiode(fom = fom, til = til)
     }
@@ -433,7 +424,7 @@ private data class DelberegningFordelingOppslag(
     val innhold: DelberegningBidragTilFordelingLøpendeBidrag,
 )
 
-data class GammelLøpendePeriode(
+data class VedtakLøpendePeriode(
     val grunnlagReferanse: String,
     val barnReferanse: String?,
     val periode: ÅrMånedsperiode,
@@ -445,7 +436,7 @@ data class GammelLøpendePeriode(
     val vedtaksid: Int?,
 )
 
-private data class NyLøpendePeriode(
+private data class NyBeregningLøpendePeriode(
     val periode: ÅrMånedsperiode,
     val saksnummer: String,
     val stønadstype: Stønadstype,

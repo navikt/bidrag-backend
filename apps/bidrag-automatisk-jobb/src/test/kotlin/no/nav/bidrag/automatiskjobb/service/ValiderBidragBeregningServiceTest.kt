@@ -9,8 +9,6 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
-import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningAvvikData
-import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningResultatData
 import no.nav.bidrag.beregn.barnebidrag.BeregnBarnebidragApi
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.LøpendeBidragMedBeregning
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.LøpendeBidragPeriodeMedBeregning
@@ -60,7 +58,7 @@ class ValiderBidragBeregningServiceTest {
     }
 
     @Test
-    fun `skal lese gammel evnesprekk og beløp fra grunnlag, kalle beregnV2 én gang og berike avvik`() {
+    fun `skal lese vedtakets evnesprekk og beløp fra grunnlag, kalle beregnV2 én gang og sammenligne periode`() {
         // Given
         val bpIdent = Personident("11111111111")
         val løpendeBarnIdent = Personident("22222222222")
@@ -73,25 +71,12 @@ class ValiderBidragBeregningServiceTest {
             virkningstidspunkt = LocalDate.of(2025, 1, 1),
             beregnTilDato = null,
             vedtakstidspunkt = vedtakstidspunkt,
-            gammelSamværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
-            gammelBeløp = BigDecimal("4000.00"),
-            gammelEvnesprekk = false,
+            samværsklasseVedtak = Samværsklasse.SAMVÆRSKLASSE_2,
+            beløpVedtak = BigDecimal("4000.00"),
+            evnesprekkVedtak = false,
         )
 
-        val avvikInput = listOf(
-            ValiderBeregningAvvikData(
-                periode = ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 6)),
-                saksnummer = "2300009",
-                barnIdent = løpendeBarnIdent.verdi,
-                stønadstype = Stønadstype.BIDRAG,
-                vedtaksidLøpendeBidrag = 55,
-                løpendeBidrag = BigDecimal("3000.00"),
-                resultatVedtak = ValiderBeregningResultatData(samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2),
-                resultatNyBeregning = ValiderBeregningResultatData(samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1),
-            ),
-        )
-
-        val nyeLøpendeBidrag = listOf(
+        val løpendeBidragNyBeregning = listOf(
             LøpendeBidragMedBeregning(
                 sak = Saksnummer("2300009"),
                 type = Stønadstype.BIDRAG,
@@ -145,22 +130,22 @@ class ValiderBidragBeregningServiceTest {
         )
 
         // When
-        val resultat = service.berikAvvikMedBeregning(vedtak, nyeLøpendeBidrag, avvikInput)
+        val beregningResultat = service.beregnPåNytt(vedtak, løpendeBidragNyBeregning)
+        val sammenligning = service.sammenlignPeriode(
+            periodeSamværsavvik = ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 6)),
+            beregningResultat = beregningResultat,
+        )
 
         // Then
         verify(exactly = 1) { beregnBarnebidragApi.beregnV2(any(), any(), any(), any(), any(), any()) }
         beregningsperiodeSlot.captured shouldBe ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 4))
-        resultat.shouldHaveSize(1)
 
-        val avvik = resultat.first()
-        avvik.beregningFeilmelding.shouldBeNull()
-        avvik.resultatVedtak.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
-        avvik.resultatNyBeregning.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_1
-        avvik.resultatVedtak.evnesprekk shouldBe false
-        avvik.resultatNyBeregning.evnesprekk shouldBe true
-        avvik.resultatVedtak.beregnetBeløp shouldBe BigDecimal("4000.00")
-        avvik.resultatNyBeregning.beregnetBeløp shouldBe BigDecimal("3400.00")
-        avvik.beregnetBeløpDiff shouldBe BigDecimal("-600.00")
+        sammenligning.feilmelding.shouldBeNull()
+        sammenligning.evnesprekkVedtak shouldBe false
+        sammenligning.evnesprekkNyBeregning shouldBe true
+        sammenligning.beløpVedtak shouldBe BigDecimal("4000.00")
+        sammenligning.beløpNyBeregning shouldBe BigDecimal("3400.00")
+        sammenligning.beløpDiff shouldBe BigDecimal("-600.00")
 
         val nyttLøpendeBeregnGrunnlag = fangetLøpendeSlot.captured.single()
         nyttLøpendeBeregnGrunnlag.periode shouldBe ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 4))
@@ -188,15 +173,9 @@ class ValiderBidragBeregningServiceTest {
             virkningstidspunkt = LocalDate.of(2025, 1, 1),
             beregnTilDato = YearMonth.of(2025, 3),
             vedtakstidspunkt = LocalDateTime.of(2025, 3, 1, 12, 0),
-            gammelSamværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
-            gammelBeløp = BigDecimal("3500"),
-            gammelEvnesprekk = false,
-        )
-        val avvikInput = listOf(
-            ValiderBeregningAvvikData(
-                periode = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 3)),
-                saksnummer = "2300009",
-            ),
+            samværsklasseVedtak = Samværsklasse.SAMVÆRSKLASSE_2,
+            beløpVedtak = BigDecimal("3500"),
+            evnesprekkVedtak = false,
         )
 
         val resultatMedEvnesprekk = listOf(
@@ -219,19 +198,21 @@ class ValiderBidragBeregningServiceTest {
         )
 
         // When
-        val resultat = service.berikAvvikMedBeregning(vedtak, emptyList(), avvikInput)
+        val beregningResultat = service.beregnPåNytt(vedtak, emptyList())
+        val sammenligning = service.sammenlignPeriode(
+            periodeSamværsavvik = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 3)),
+            beregningResultat = beregningResultat,
+        )
 
         // Then
-        resultat.shouldHaveSize(1)
-        val avvik = resultat.first()
-        avvik.beregningFeilmelding.shouldBeNull()
-        avvik.resultatVedtak.evnesprekk shouldBe false
-        avvik.resultatNyBeregning.evnesprekk shouldBe true
-        avvik.beregnetBeløpDiff shouldBe BigDecimal("-500.00")
+        sammenligning.feilmelding.shouldBeNull()
+        sammenligning.evnesprekkVedtak shouldBe false
+        sammenligning.evnesprekkNyBeregning shouldBe true
+        sammenligning.beløpDiff shouldBe BigDecimal("-500.00")
     }
 
     @Test
-    fun `skal gi beregnetBeløpDiff 0 når beløp kun har ulik BigDecimal-skala`() {
+    fun `skal gi beløpDiff 0 når beløp kun har ulik BigDecimal-skala`() {
         // Given
         val bpIdent = Personident("11111111111")
         val løpendeBarnIdent = Personident("22222222222")
@@ -243,15 +224,9 @@ class ValiderBidragBeregningServiceTest {
             virkningstidspunkt = LocalDate.of(2025, 1, 1),
             beregnTilDato = YearMonth.of(2025, 3),
             vedtakstidspunkt = LocalDateTime.of(2025, 3, 1, 12, 0),
-            gammelSamværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
-            gammelBeløp = BigDecimal("3500.00"),
-            gammelEvnesprekk = false,
-        )
-        val avvikInput = listOf(
-            ValiderBeregningAvvikData(
-                periode = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 3)),
-                saksnummer = "2300009",
-            ),
+            samværsklasseVedtak = Samværsklasse.SAMVÆRSKLASSE_2,
+            beløpVedtak = BigDecimal("3500.00"),
+            evnesprekkVedtak = false,
         )
 
         every {
@@ -265,19 +240,21 @@ class ValiderBidragBeregningServiceTest {
         )
 
         // When
-        val resultat = service.berikAvvikMedBeregning(vedtak, emptyList(), avvikInput)
+        val beregningResultat = service.beregnPåNytt(vedtak, emptyList())
+        val sammenligning = service.sammenlignPeriode(
+            periodeSamværsavvik = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 3)),
+            beregningResultat = beregningResultat,
+        )
 
         // Then
-        resultat.shouldHaveSize(1)
-        val avvik = resultat.first()
-        avvik.beregningFeilmelding.shouldBeNull()
-        avvik.resultatVedtak.evnesprekk shouldBe false
-        avvik.resultatNyBeregning.evnesprekk shouldBe false
-        avvik.beregnetBeløpDiff shouldBe BigDecimal("0.00")
+        sammenligning.feilmelding.shouldBeNull()
+        sammenligning.evnesprekkVedtak shouldBe false
+        sammenligning.evnesprekkNyBeregning shouldBe false
+        sammenligning.beløpDiff shouldBe BigDecimal("0.00")
     }
 
     @Test
-    fun `skal fange uventet beregningsfeil i beregningFeilmelding på avvik`() {
+    fun `skal fange uventet beregningsfeil i feilmelding`() {
         // Given
         val vedtak = opprettVedtak(
             bpIdent = Personident("11111111111"),
@@ -286,25 +263,22 @@ class ValiderBidragBeregningServiceTest {
             virkningstidspunkt = LocalDate.of(2025, 1, 1),
             beregnTilDato = YearMonth.of(2025, 3),
             vedtakstidspunkt = LocalDateTime.of(2025, 3, 1, 12, 0),
-            gammelSamværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
-        )
-        val avvikInput = listOf(
-            ValiderBeregningAvvikData(
-                periode = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 3)),
-                saksnummer = "2300009",
-            ),
+            samværsklasseVedtak = Samværsklasse.SAMVÆRSKLASSE_2,
         )
         every {
             beregnBarnebidragApi.beregnV2(any(), any(), any(), any(), any(), any())
         } throws IllegalStateException("Mangler inntektsgrunnlag")
 
         // When
-        val resultat = service.berikAvvikMedBeregning(vedtak, emptyList(), avvikInput)
+        val beregningResultat = service.beregnPåNytt(vedtak, emptyList())
+        val sammenligning = service.sammenlignPeriode(
+            periodeSamværsavvik = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 3)),
+            beregningResultat = beregningResultat,
+        )
 
         // Then
-        resultat.shouldHaveSize(1)
-        resultat.first().beregningFeilmelding.shouldNotBeNull()
-        resultat.first().beregningFeilmelding shouldBe "Mangler inntektsgrunnlag"
+        sammenligning.feilmelding.shouldNotBeNull()
+        sammenligning.feilmelding shouldBe "Mangler inntektsgrunnlag"
     }
 
     private fun opprettBeregningResultat(
@@ -357,9 +331,9 @@ class ValiderBidragBeregningServiceTest {
         virkningstidspunkt: LocalDate,
         beregnTilDato: YearMonth?,
         vedtakstidspunkt: LocalDateTime,
-        gammelSamværsklasse: Samværsklasse,
-        gammelBeløp: BigDecimal = BigDecimal("4000"),
-        gammelEvnesprekk: Boolean = false,
+        samværsklasseVedtak: Samværsklasse,
+        beløpVedtak: BigDecimal = BigDecimal("4000"),
+        evnesprekkVedtak: Boolean = false,
     ): VedtakDto {
         val bpRef = "person_bp"
         val bmRef = "person_bm"
@@ -430,7 +404,7 @@ class ValiderBidragBeregningServiceTest {
                             stønadstype = Stønadstype.BIDRAG,
                             løpendeBeløp = BigDecimal("3000.00"),
                             valutakode = Valutakode.NOK,
-                            samværsklasse = gammelSamværsklasse,
+                            samværsklasse = samværsklasseVedtak,
                             beregnetBeløp = BigDecimal("3000.00"),
                             faktiskBeløp = BigDecimal("3000.00"),
                             vedtaksid = 55,
@@ -438,7 +412,7 @@ class ValiderBidragBeregningServiceTest {
                     ),
                 ),
                 GrunnlagDto(
-                    referanse = "delberegning_evne_gammel",
+                    referanse = "delberegning_evne_vedtak",
                     type = Grunnlagstype.DELBEREGNING_ANDEL_AV_BIDRAGSEVNE,
                     gjelderBarnReferanse = søknadsbarnRef,
                     innhold = POJONode(
@@ -447,7 +421,7 @@ class ValiderBidragBeregningServiceTest {
                             andelAvSumBidragTilFordelingFaktor = BigDecimal.ONE,
                             andelAvEvneBeløp = BigDecimal("4000"),
                             bidragEtterFordeling = BigDecimal("4000"),
-                            harBPFullEvne = !gammelEvnesprekk,
+                            harBPFullEvne = !evnesprekkVedtak,
                         ),
                     ),
                 ),
@@ -458,8 +432,8 @@ class ValiderBidragBeregningServiceTest {
                     innhold = POJONode(
                         SluttberegningBarnebidragV2(
                             periode = periode,
-                            beregnetBeløp = gammelBeløp,
-                            resultatBeløp = gammelBeløp,
+                            beregnetBeløp = beløpVedtak,
+                            resultatBeløp = beløpVedtak,
                         ),
                     ),
                 ),
@@ -481,7 +455,7 @@ class ValiderBidragBeregningServiceTest {
                     periodeListe = listOf(
                         VedtakPeriodeDto(
                             periode = periode,
-                            beløp = gammelBeløp,
+                            beløp = beløpVedtak,
                             valutakode = "NOK",
                             resultatkode = "KOSTNADSBEREGNET_BIDRAG",
                             delytelseId = null,
