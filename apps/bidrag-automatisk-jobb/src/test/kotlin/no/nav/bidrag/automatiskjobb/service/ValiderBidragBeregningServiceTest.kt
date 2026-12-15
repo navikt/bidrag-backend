@@ -10,6 +10,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import no.nav.bidrag.beregn.barnebidrag.BeregnBarnebidragApi
+import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.LøpendeBidragMedBeregning
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.LøpendeBidragPeriodeMedBeregning
 import no.nav.bidrag.beregn.core.exception.IkkeFullBidragsevneOgUfullstendigeGrunnlagBeregningException
@@ -32,6 +33,8 @@ import no.nav.bidrag.transport.behandling.beregning.barnebidrag.ResultatPeriode
 import no.nav.bidrag.transport.behandling.beregning.felles.BeregnGrunnlag
 import no.nav.bidrag.transport.behandling.beregning.felles.BidragBeregningResponsDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningAndelAvBidragsevne
+import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBidragTilFordelingLøpendeBidrag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningSumBidragTilFordeling
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.Person
@@ -58,7 +61,7 @@ class ValiderBidragBeregningServiceTest {
     }
 
     @Test
-    fun `skal lese vedtakets evnesprekk og beløp fra grunnlag, kalle beregnV2 én gang og sammenligne periode`() {
+    fun `skal lese vedtakets evnesprekk og beløp fra grunnlag, kalle beregnV2 én gang og finne beregningsavvik`() {
         // Given
         val bpIdent = Personident("11111111111")
         val løpendeBarnIdent = Personident("22222222222")
@@ -131,21 +134,20 @@ class ValiderBidragBeregningServiceTest {
 
         // When
         val beregningResultat = service.beregnPåNytt(vedtak, løpendeBidragNyBeregning)
-        val sammenligning = service.sammenlignPeriode(
-            periodeSamværsavvik = ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 6)),
-            beregningResultat = beregningResultat,
-        )
+        val beregningsAvvik = service.finnBeregningsavvik(beregningResultat)
 
         // Then
         verify(exactly = 1) { beregnBarnebidragApi.beregnV2(any(), any(), any(), any(), any(), any()) }
         beregningsperiodeSlot.captured shouldBe ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 4))
 
-        sammenligning.feilmelding.shouldBeNull()
-        sammenligning.evnesprekkVedtak shouldBe false
-        sammenligning.evnesprekkNyBeregning shouldBe true
-        sammenligning.beløpVedtak shouldBe BigDecimal("4000.00")
-        sammenligning.beløpNyBeregning shouldBe BigDecimal("3400.00")
-        sammenligning.beløpDiff shouldBe BigDecimal("-600.00")
+        beregningsAvvik.shouldHaveSize(1)
+        val avvik = beregningsAvvik.single()
+        avvik.periode shouldBe ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 4))
+        avvik.evnesprekkVedtak shouldBe false
+        avvik.evnesprekkNyBeregning shouldBe true
+        avvik.beløpVedtak shouldBe BigDecimal("4000.00")
+        avvik.beløpNyBeregning shouldBe BigDecimal("3400.00")
+        avvik.beløpDiff shouldBe BigDecimal("-600.00")
 
         val nyttLøpendeBeregnGrunnlag = fangetLøpendeSlot.captured.single()
         nyttLøpendeBeregnGrunnlag.periode shouldBe ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 4))
@@ -199,16 +201,14 @@ class ValiderBidragBeregningServiceTest {
 
         // When
         val beregningResultat = service.beregnPåNytt(vedtak, emptyList())
-        val sammenligning = service.sammenlignPeriode(
-            periodeSamværsavvik = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 3)),
-            beregningResultat = beregningResultat,
-        )
+        val beregningsAvvik = service.finnBeregningsavvik(beregningResultat)
 
         // Then
-        sammenligning.feilmelding.shouldBeNull()
-        sammenligning.evnesprekkVedtak shouldBe false
-        sammenligning.evnesprekkNyBeregning shouldBe true
-        sammenligning.beløpDiff shouldBe BigDecimal("-500.00")
+        beregningsAvvik.shouldHaveSize(1)
+        val avvik = beregningsAvvik.single()
+        avvik.evnesprekkVedtak shouldBe false
+        avvik.evnesprekkNyBeregning shouldBe true
+        avvik.beløpDiff shouldBe BigDecimal("-500.00")
     }
 
     @Test
@@ -241,16 +241,10 @@ class ValiderBidragBeregningServiceTest {
 
         // When
         val beregningResultat = service.beregnPåNytt(vedtak, emptyList())
-        val sammenligning = service.sammenlignPeriode(
-            periodeSamværsavvik = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 3)),
-            beregningResultat = beregningResultat,
-        )
+        val beregningsAvvik = service.finnBeregningsavvik(beregningResultat)
 
         // Then
-        sammenligning.feilmelding.shouldBeNull()
-        sammenligning.evnesprekkVedtak shouldBe false
-        sammenligning.evnesprekkNyBeregning shouldBe false
-        sammenligning.beløpDiff shouldBe BigDecimal("0.00")
+        beregningsAvvik.shouldHaveSize(0)
     }
 
     @Test
@@ -271,14 +265,615 @@ class ValiderBidragBeregningServiceTest {
 
         // When
         val beregningResultat = service.beregnPåNytt(vedtak, emptyList())
-        val sammenligning = service.sammenlignPeriode(
-            periodeSamværsavvik = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 3)),
-            beregningResultat = beregningResultat,
-        )
 
         // Then
-        sammenligning.feilmelding.shouldNotBeNull()
-        sammenligning.feilmelding shouldBe "Mangler inntektsgrunnlag"
+        beregningResultat.feilmelding.shouldNotBeNull()
+        beregningResultat.feilmelding shouldBe "Mangler inntektsgrunnlag"
+    }
+
+    @Test
+    fun `skal finne beregningsavvik per delperiode`() {
+        // Given
+        val bpIdent = Personident("11111111111")
+        val løpendeBarnIdent = Personident("22222222222")
+        val søknadsbarnIdent = Personident("33333333333")
+        val vedtak = opprettVedtak(
+            bpIdent = bpIdent,
+            søknadsbarnIdent = søknadsbarnIdent,
+            løpendeBarnIdent = løpendeBarnIdent,
+            virkningstidspunkt = LocalDate.of(2025, 1, 1),
+            beregnTilDato = YearMonth.of(2025, 4),
+            vedtakstidspunkt = LocalDateTime.of(2025, 3, 15, 10, 0),
+            samværsklasseVedtak = Samværsklasse.SAMVÆRSKLASSE_2,
+            beløpVedtak = BigDecimal("4000.00"),
+            evnesprekkVedtak = false,
+        )
+
+        every {
+            beregnBarnebidragApi.beregnV2(any(), any(), any(), any(), any(), any())
+        } returns listOf(
+            opprettBeregningResultat(
+                barnIdent = søknadsbarnIdent,
+                perioder = listOf(
+                    ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 2)) to BigDecimal("4000"),
+                    ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 4)) to BigDecimal("3400"),
+                ),
+                evnesprekkPerioder = listOf(
+                    ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 2)) to false,
+                    ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 4)) to true,
+                ),
+            ),
+        )
+
+        // When
+        val beregningResultat = service.beregnPåNytt(vedtak, emptyList())
+        val beregningsAvvik = service.finnBeregningsavvik(beregningResultat)
+
+        // Then
+        beregningsAvvik.shouldHaveSize(1)
+        val avvik = beregningsAvvik.first()
+        avvik.periode shouldBe ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 4))
+        avvik.evnesprekkVedtak shouldBe false
+        avvik.evnesprekkNyBeregning shouldBe true
+        avvik.beløpVedtak shouldBe BigDecimal("4000.00")
+        avvik.beløpNyBeregning shouldBe BigDecimal("3400.00")
+        avvik.beløpDiff shouldBe BigDecimal("-600.00")
+    }
+
+    @Test
+    fun `skal beregne beløpavvik separat for hvert søknadsbarn`() {
+        // Given
+        val beregningsperiode = ÅrMånedsperiode(
+            YearMonth.of(2026, 1),
+            YearMonth.of(2026, 3),
+        )
+        val beregningResultat = ValiderBidragBeregningService.NyBeregningResultat(
+            beregningsperiode = beregningsperiode,
+            søknadsbarnReferanser = listOf("barn-1", "barn-2"),
+            sluttberegningPerBarnVedtak = mapOf(
+                "barn-1" to listOf(
+                    ValiderBidragBeregningService.PeriodeBeløp(
+                        beregningsperiode,
+                        BigDecimal("4000"),
+                    ),
+                ),
+                "barn-2" to listOf(
+                    ValiderBidragBeregningService.PeriodeBeløp(
+                        beregningsperiode,
+                        BigDecimal("3000"),
+                    ),
+                ),
+            ),
+            sluttberegningPerBarnNyBeregning = mapOf(
+                "barn-1" to listOf(
+                    ValiderBidragBeregningService.PeriodeBeløp(
+                        beregningsperiode,
+                        BigDecimal("3800"),
+                    ),
+                ),
+                "barn-2" to listOf(
+                    ValiderBidragBeregningService.PeriodeBeløp(
+                        beregningsperiode,
+                        BigDecimal("3000"),
+                    ),
+                ),
+            ),
+        )
+
+        // When
+        val beregningsAvvik = service.finnBeregningsavvik(beregningResultat)
+
+        // Then
+        beregningsAvvik.shouldHaveSize(1)
+        val avvikBarn1 = beregningsAvvik.single { it.søknadsbarnReferanse == "barn-1" }
+        avvikBarn1.beløpVedtak shouldBe BigDecimal("4000.00")
+        avvikBarn1.beløpNyBeregning shouldBe BigDecimal("3800.00")
+        avvikBarn1.beløpDiff shouldBe BigDecimal("-200.00")
+    }
+
+    @Test
+    fun `skal splitte beregningsavvik ved alle periodebrudd`() {
+        // Given
+        val beregningsperiode = ÅrMånedsperiode(
+            YearMonth.of(2026, 1),
+            YearMonth.of(2027, 1),
+        )
+        val beregningResultat = ValiderBidragBeregningService.NyBeregningResultat(
+            beregningsperiode = beregningsperiode,
+            søknadsbarnReferanser = listOf("søknadsbarn"),
+            sluttberegningPerBarnVedtak = mapOf(
+                "søknadsbarn" to listOf(
+                    ValiderBidragBeregningService.PeriodeBeløp(
+                        ÅrMånedsperiode(YearMonth.of(2026, 1), YearMonth.of(2026, 7)),
+                        BigDecimal("4000"),
+                    ),
+                    ValiderBidragBeregningService.PeriodeBeløp(
+                        ÅrMånedsperiode(YearMonth.of(2026, 7), YearMonth.of(2027, 1)),
+                        BigDecimal("4000"),
+                    ),
+                ),
+            ),
+            sluttberegningPerBarnNyBeregning = mapOf(
+                "søknadsbarn" to listOf(
+                    ValiderBidragBeregningService.PeriodeBeløp(
+                        ÅrMånedsperiode(YearMonth.of(2026, 1), YearMonth.of(2026, 2)),
+                        BigDecimal("4000"),
+                    ),
+                    ValiderBidragBeregningService.PeriodeBeløp(
+                        ÅrMånedsperiode(YearMonth.of(2026, 2), YearMonth.of(2026, 10)),
+                        BigDecimal("3400"),
+                    ),
+                    ValiderBidragBeregningService.PeriodeBeløp(
+                        ÅrMånedsperiode(YearMonth.of(2026, 10), YearMonth.of(2027, 1)),
+                        BigDecimal("3400"),
+                    ),
+                ),
+            ),
+        )
+
+        // When
+        val beregningsAvvik = service.finnBeregningsavvik(beregningResultat)
+
+        // Then
+        beregningsAvvik.map { it.periode } shouldBe listOf(
+            ÅrMånedsperiode(YearMonth.of(2026, 2), YearMonth.of(2026, 7)),
+            ÅrMånedsperiode(YearMonth.of(2026, 7), YearMonth.of(2026, 10)),
+            ÅrMånedsperiode(YearMonth.of(2026, 10), YearMonth.of(2027, 1)),
+        )
+        beregningsAvvik.map { it.beløpDiff } shouldBe listOf(
+            BigDecimal("-600.00"),
+            BigDecimal("-600.00"),
+            BigDecimal("-600.00"),
+        )
+    }
+
+    @Test
+    fun `skal hente løpende bidrag og evnesprekk fra _2A i vedtak og koble direkte mot ny beregningsperiode`() {
+        // Given
+        val bpRef = "person_bp"
+        val søknadsbarnRef = "person_soknadsbarn"
+        val løpendeBarnRef = "person_lopende_barn"
+        val periode = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 4))
+        val p2A = BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX
+
+        val vedtakSluttberegning = GrunnlagDto(
+            referanse = "sluttberegning_vedtak",
+            type = Grunnlagstype.SLUTTBEREGNING_BARNEBIDRAG,
+            gjelderBarnReferanse = søknadsbarnRef,
+            grunnlagsreferanseListe = listOf("sum_fordeling$p2A", "sum_fordeling_2B", "evne$p2A"),
+            innhold = POJONode(
+                SluttberegningBarnebidragV2(
+                    periode = periode,
+                    beregnetBeløp = BigDecimal("4000"),
+                    resultatBeløp = BigDecimal("4000"),
+                ),
+            ),
+        )
+        val vedtakGrunnlag = listOf(
+            GrunnlagDto(
+                referanse = løpendeBarnRef,
+                type = Grunnlagstype.PERSON_BARN_BIDRAGSPLIKTIG,
+                innhold = POJONode(Person(ident = Personident("22222222222"), fødselsdato = LocalDate.of(2019, 3, 1))),
+            ),
+            GrunnlagDto(
+                referanse = "lopende_vedtak$p2A",
+                type = Grunnlagstype.LØPENDE_BIDRAG_PERIODE,
+                gjelderReferanse = bpRef,
+                gjelderBarnReferanse = løpendeBarnRef,
+                innhold = POJONode(
+                    LøpendeBidragPeriode(
+                        periode = periode,
+                        saksnummer = Saksnummer("2300009"),
+                        stønadstype = Stønadstype.BIDRAG,
+                        løpendeBeløp = BigDecimal("3000.00"),
+                        valutakode = Valutakode.NOK,
+                        samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
+                        beregnetBeløp = BigDecimal("3000.00"),
+                        faktiskBeløp = BigDecimal("3000.00"),
+                        vedtaksid = 55,
+                    ),
+                ),
+            ),
+            GrunnlagDto(
+                referanse = "fordeling_lopende_vedtak$p2A",
+                type = Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG,
+                gjelderReferanse = bpRef,
+                gjelderBarnReferanse = løpendeBarnRef,
+                grunnlagsreferanseListe = listOf("lopende_vedtak$p2A"),
+                innhold = POJONode(
+                    DelberegningBidragTilFordelingLøpendeBidrag(
+                        periode = periode,
+                        valutakode = Valutakode.NOK,
+                        reduksjonUnderholdskostnad = BigDecimal.ZERO,
+                        samværsfradrag = BigDecimal("1200.00"),
+                        bidragTilFordeling = BigDecimal("4200.00"),
+                        bidragTilFordelingNOK = BigDecimal("4200.00"),
+                    ),
+                ),
+            ),
+            GrunnlagDto(
+                referanse = "sum_fordeling$p2A",
+                type = Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
+                gjelderReferanse = bpRef,
+                grunnlagsreferanseListe = listOf("fordeling_lopende_vedtak$p2A"),
+                innhold = POJONode(
+                    DelberegningSumBidragTilFordeling(
+                        periode = periode,
+                        sumBidragTilFordeling = BigDecimal("8200.00"),
+                    ),
+                ),
+            ),
+            GrunnlagDto(
+                referanse = "lopende_vedtak_2B",
+                type = Grunnlagstype.LØPENDE_BIDRAG_PERIODE,
+                gjelderReferanse = bpRef,
+                gjelderBarnReferanse = løpendeBarnRef,
+                innhold = POJONode(
+                    LøpendeBidragPeriode(
+                        periode = periode,
+                        saksnummer = Saksnummer("2300009"),
+                        stønadstype = Stønadstype.BIDRAG,
+                        løpendeBeløp = BigDecimal("3000.00"),
+                        valutakode = Valutakode.NOK,
+                        samværsklasse = Samværsklasse.SAMVÆRSKLASSE_4,
+                        beregnetBeløp = BigDecimal("3000.00"),
+                        faktiskBeløp = BigDecimal("3000.00"),
+                        vedtaksid = 55,
+                    ),
+                ),
+            ),
+            GrunnlagDto(
+                referanse = "fordeling_lopende_2B",
+                type = Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG,
+                gjelderReferanse = bpRef,
+                gjelderBarnReferanse = løpendeBarnRef,
+                grunnlagsreferanseListe = listOf("lopende_vedtak_2B"),
+                innhold = POJONode(
+                    DelberegningBidragTilFordelingLøpendeBidrag(
+                        periode = periode,
+                        valutakode = Valutakode.NOK,
+                        reduksjonUnderholdskostnad = BigDecimal.ZERO,
+                        samværsfradrag = BigDecimal("2000.00"),
+                        bidragTilFordeling = BigDecimal("5000.00"),
+                        bidragTilFordelingNOK = BigDecimal("5000.00"),
+                    ),
+                ),
+            ),
+            GrunnlagDto(
+                referanse = "sum_fordeling_2B",
+                type = Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
+                gjelderReferanse = bpRef,
+                grunnlagsreferanseListe = listOf("fordeling_lopende_2B"),
+                innhold = POJONode(
+                    DelberegningSumBidragTilFordeling(
+                        periode = periode,
+                        sumBidragTilFordeling = BigDecimal("9000.00"),
+                    ),
+                ),
+            ),
+            GrunnlagDto(
+                referanse = "evne$p2A",
+                type = Grunnlagstype.DELBEREGNING_ANDEL_AV_BIDRAGSEVNE,
+                gjelderBarnReferanse = søknadsbarnRef,
+                innhold = POJONode(
+                    DelberegningAndelAvBidragsevne(
+                        periode = periode,
+                        andelAvSumBidragTilFordelingFaktor = BigDecimal.ONE,
+                        andelAvEvneBeløp = BigDecimal("4000"),
+                        bidragEtterFordeling = BigDecimal("4000"),
+                        harBPFullEvne = true,
+                    ),
+                ),
+            ),
+            GrunnlagDto(
+                referanse = "evne_2B",
+                type = Grunnlagstype.DELBEREGNING_ANDEL_AV_BIDRAGSEVNE,
+                gjelderBarnReferanse = søknadsbarnRef,
+                innhold = POJONode(
+                    DelberegningAndelAvBidragsevne(
+                        periode = periode,
+                        andelAvSumBidragTilFordelingFaktor = BigDecimal.ONE,
+                        andelAvEvneBeløp = BigDecimal("4000"),
+                        bidragEtterFordeling = BigDecimal("4000"),
+                        harBPFullEvne = false,
+                    ),
+                ),
+            ),
+            vedtakSluttberegning,
+        )
+
+        val nySluttberegning = GrunnlagDto(
+            referanse = "sluttberegning_ny",
+            type = Grunnlagstype.SLUTTBEREGNING_BARNEBIDRAG,
+            gjelderBarnReferanse = søknadsbarnRef,
+            grunnlagsreferanseListe = listOf("sum_fordeling_ny", "evne_ny"),
+            innhold = POJONode(
+                SluttberegningBarnebidragV2(
+                    periode = periode,
+                    beregnetBeløp = BigDecimal("3400"),
+                    resultatBeløp = BigDecimal("3400"),
+                ),
+            ),
+        )
+        val nyGrunnlag = listOf(
+            GrunnlagDto(
+                referanse = "lopende_ny",
+                type = Grunnlagstype.LØPENDE_BIDRAG_PERIODE,
+                gjelderReferanse = bpRef,
+                gjelderBarnReferanse = løpendeBarnRef,
+                innhold = POJONode(
+                    LøpendeBidragPeriode(
+                        periode = periode,
+                        saksnummer = Saksnummer("2300009"),
+                        stønadstype = Stønadstype.BIDRAG,
+                        løpendeBeløp = BigDecimal("3000.00"),
+                        valutakode = Valutakode.NOK,
+                        samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1,
+                        beregnetBeløp = BigDecimal("3000.00"),
+                        faktiskBeløp = BigDecimal("3000.00"),
+                        vedtaksid = 55,
+                    ),
+                ),
+            ),
+            GrunnlagDto(
+                referanse = "fordeling_lopende_ny",
+                type = Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG,
+                gjelderReferanse = bpRef,
+                gjelderBarnReferanse = løpendeBarnRef,
+                grunnlagsreferanseListe = listOf("lopende_ny"),
+                innhold = POJONode(
+                    DelberegningBidragTilFordelingLøpendeBidrag(
+                        periode = periode,
+                        valutakode = Valutakode.NOK,
+                        reduksjonUnderholdskostnad = BigDecimal.ZERO,
+                        samværsfradrag = BigDecimal("500.00"),
+                        bidragTilFordeling = BigDecimal("3500.00"),
+                        bidragTilFordelingNOK = BigDecimal("3500.00"),
+                    ),
+                ),
+            ),
+            GrunnlagDto(
+                referanse = "sum_fordeling_ny",
+                type = Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
+                gjelderReferanse = bpRef,
+                grunnlagsreferanseListe = listOf("fordeling_lopende_ny"),
+                innhold = POJONode(
+                    DelberegningSumBidragTilFordeling(
+                        periode = periode,
+                        sumBidragTilFordeling = BigDecimal("7500.00"),
+                    ),
+                ),
+            ),
+            GrunnlagDto(
+                referanse = "evne_ny",
+                type = Grunnlagstype.DELBEREGNING_ANDEL_AV_BIDRAGSEVNE,
+                gjelderBarnReferanse = søknadsbarnRef,
+                innhold = POJONode(
+                    DelberegningAndelAvBidragsevne(
+                        periode = periode,
+                        andelAvSumBidragTilFordelingFaktor = BigDecimal.ONE,
+                        andelAvEvneBeløp = BigDecimal("3400"),
+                        bidragEtterFordeling = BigDecimal("3400"),
+                        harBPFullEvne = false,
+                    ),
+                ),
+            ),
+            nySluttberegning,
+        )
+
+        val beregningResultat = ValiderBidragBeregningService.NyBeregningResultat(
+            beregningsperiode = periode,
+            søknadsbarnReferanser = listOf(søknadsbarnRef),
+            vedtakGrunnlagListe = vedtakGrunnlag,
+            nyGrunnlagListe = nyGrunnlag,
+            sluttberegningPerBarnVedtak = mapOf(
+                søknadsbarnRef to listOf(
+                    ValiderBidragBeregningService.PeriodeBeløp(periode, BigDecimal("4000"), vedtakSluttberegning),
+                ),
+            ),
+            sluttberegningPerBarnNyBeregning = mapOf(
+                søknadsbarnRef to listOf(
+                    ValiderBidragBeregningService.PeriodeBeløp(periode, BigDecimal("3400"), nySluttberegning),
+                ),
+            ),
+        )
+
+        // When
+        val beregningsAvvik = service.finnBeregningsavvik(beregningResultat)
+
+        // Then
+        beregningsAvvik.shouldHaveSize(1)
+        val avvik = beregningsAvvik.single()
+        avvik.periode shouldBe periode
+        avvik.evnesprekkVedtak shouldBe false
+        avvik.evnesprekkNyBeregning shouldBe true
+        avvik.beløpVedtak shouldBe BigDecimal("4000.00")
+        avvik.beløpNyBeregning shouldBe BigDecimal("3400.00")
+        avvik.beløpDiff shouldBe BigDecimal("-600.00")
+        avvik.vedtaksidLøpendeBidrag shouldBe 55
+        avvik.løpendeBidrag shouldBe BigDecimal("3000.00")
+        avvik.samværsklasseVedtak shouldBe Samværsklasse.SAMVÆRSKLASSE_2
+        avvik.samværsklasseNyBeregning shouldBe Samværsklasse.SAMVÆRSKLASSE_1
+        avvik.beregnetTotalbidragVedtak shouldBe BigDecimal("4200.00")
+        avvik.beregnetTotalbidragNyBeregning shouldBe BigDecimal("3500.00")
+        avvik.beregnetTotalbidragDiff shouldBe BigDecimal("-700.00")
+    }
+
+    @Test
+    fun `skal splitte ved delperiodebrudd i sum bidrag til fordeling og rapportere samværsklasseavvik selv uten beløpsendring`() {
+        // Given
+        val bpRef = "person_bp"
+        val søknadsbarnRef = "person_soknadsbarn"
+        val løpendeBarnRef = "person_lopende_barn"
+        val helPeriode = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 4))
+        val førsteDel = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 2))
+        val andreDel = ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 4))
+        val p2A = BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX
+
+        val vedtakGrunnlag = listOf(
+            GrunnlagDto(
+                referanse = løpendeBarnRef,
+                type = Grunnlagstype.PERSON_BARN_BIDRAGSPLIKTIG,
+                innhold = POJONode(Person(ident = Personident("22222222222"), fødselsdato = LocalDate.of(2019, 3, 1))),
+            ),
+            GrunnlagDto(
+                referanse = "lopende_vedtak$p2A",
+                type = Grunnlagstype.LØPENDE_BIDRAG_PERIODE,
+                gjelderReferanse = bpRef,
+                gjelderBarnReferanse = løpendeBarnRef,
+                innhold = POJONode(
+                    LøpendeBidragPeriode(
+                        periode = helPeriode,
+                        saksnummer = Saksnummer("2300009"),
+                        stønadstype = Stønadstype.BIDRAG,
+                        løpendeBeløp = BigDecimal("3000.00"),
+                        valutakode = Valutakode.NOK,
+                        samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
+                        beregnetBeløp = BigDecimal("3000.00"),
+                        faktiskBeløp = BigDecimal("3000.00"),
+                        vedtaksid = 55,
+                    ),
+                ),
+            ),
+            GrunnlagDto(
+                referanse = "fordeling_vedtak$p2A",
+                type = Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG,
+                gjelderReferanse = bpRef,
+                gjelderBarnReferanse = løpendeBarnRef,
+                grunnlagsreferanseListe = listOf("lopende_vedtak$p2A"),
+                innhold = POJONode(
+                    DelberegningBidragTilFordelingLøpendeBidrag(
+                        periode = helPeriode,
+                        valutakode = Valutakode.NOK,
+                        reduksjonUnderholdskostnad = BigDecimal.ZERO,
+                        samværsfradrag = BigDecimal("1200.00"),
+                        bidragTilFordeling = BigDecimal("4200.00"),
+                        bidragTilFordelingNOK = BigDecimal("4200.00"),
+                    ),
+                ),
+            ),
+            GrunnlagDto(
+                referanse = "sum_vedtak$p2A",
+                type = Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
+                gjelderReferanse = bpRef,
+                grunnlagsreferanseListe = listOf("fordeling_vedtak$p2A"),
+                innhold = POJONode(DelberegningSumBidragTilFordeling(periode = helPeriode, sumBidragTilFordeling = BigDecimal("8200.00"))),
+            ),
+        )
+
+        val nyGrunnlag = listOf(
+            GrunnlagDto(
+                referanse = "lopende_ny_1",
+                type = Grunnlagstype.LØPENDE_BIDRAG_PERIODE,
+                gjelderReferanse = bpRef,
+                gjelderBarnReferanse = løpendeBarnRef,
+                innhold = POJONode(
+                    LøpendeBidragPeriode(
+                        periode = førsteDel,
+                        saksnummer = Saksnummer("2300009"),
+                        stønadstype = Stønadstype.BIDRAG,
+                        løpendeBeløp = BigDecimal("3000.00"),
+                        valutakode = Valutakode.NOK,
+                        samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
+                        beregnetBeløp = BigDecimal("3000.00"),
+                        faktiskBeløp = BigDecimal("3000.00"),
+                        vedtaksid = 55,
+                    ),
+                ),
+            ),
+            GrunnlagDto(
+                referanse = "fordeling_ny_1",
+                type = Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG,
+                gjelderReferanse = bpRef,
+                gjelderBarnReferanse = løpendeBarnRef,
+                grunnlagsreferanseListe = listOf("lopende_ny_1"),
+                innhold = POJONode(
+                    DelberegningBidragTilFordelingLøpendeBidrag(
+                        periode = førsteDel,
+                        valutakode = Valutakode.NOK,
+                        reduksjonUnderholdskostnad = BigDecimal.ZERO,
+                        samværsfradrag = BigDecimal("1200.00"),
+                        bidragTilFordeling = BigDecimal("4200.00"),
+                        bidragTilFordelingNOK = BigDecimal("4200.00"),
+                    ),
+                ),
+            ),
+            GrunnlagDto(
+                referanse = "sum_ny_1",
+                type = Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
+                gjelderReferanse = bpRef,
+                grunnlagsreferanseListe = listOf("fordeling_ny_1"),
+                innhold = POJONode(DelberegningSumBidragTilFordeling(periode = førsteDel, sumBidragTilFordeling = BigDecimal("8200.00"))),
+            ),
+            GrunnlagDto(
+                referanse = "lopende_ny_2",
+                type = Grunnlagstype.LØPENDE_BIDRAG_PERIODE,
+                gjelderReferanse = bpRef,
+                gjelderBarnReferanse = løpendeBarnRef,
+                innhold = POJONode(
+                    LøpendeBidragPeriode(
+                        periode = andreDel,
+                        saksnummer = Saksnummer("2300009"),
+                        stønadstype = Stønadstype.BIDRAG,
+                        løpendeBeløp = BigDecimal("3000.00"),
+                        valutakode = Valutakode.NOK,
+                        samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1,
+                        beregnetBeløp = BigDecimal("3000.00"),
+                        faktiskBeløp = BigDecimal("3000.00"),
+                        vedtaksid = 55,
+                    ),
+                ),
+            ),
+            GrunnlagDto(
+                referanse = "fordeling_ny_2",
+                type = Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG,
+                gjelderReferanse = bpRef,
+                gjelderBarnReferanse = løpendeBarnRef,
+                grunnlagsreferanseListe = listOf("lopende_ny_2"),
+                innhold = POJONode(
+                    DelberegningBidragTilFordelingLøpendeBidrag(
+                        periode = andreDel,
+                        valutakode = Valutakode.NOK,
+                        reduksjonUnderholdskostnad = BigDecimal.ZERO,
+                        samværsfradrag = BigDecimal("500.00"),
+                        bidragTilFordeling = BigDecimal("3500.00"),
+                        bidragTilFordelingNOK = BigDecimal("3500.00"),
+                    ),
+                ),
+            ),
+            GrunnlagDto(
+                referanse = "sum_ny_2",
+                type = Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
+                gjelderReferanse = bpRef,
+                grunnlagsreferanseListe = listOf("fordeling_ny_2"),
+                innhold = POJONode(DelberegningSumBidragTilFordeling(periode = andreDel, sumBidragTilFordeling = BigDecimal("7500.00"))),
+            ),
+        )
+
+        val beregningResultat = ValiderBidragBeregningService.NyBeregningResultat(
+            beregningsperiode = helPeriode,
+            søknadsbarnReferanser = listOf(søknadsbarnRef),
+            vedtakGrunnlagListe = vedtakGrunnlag,
+            nyGrunnlagListe = nyGrunnlag,
+            sluttberegningPerBarnVedtak = mapOf(
+                søknadsbarnRef to listOf(ValiderBidragBeregningService.PeriodeBeløp(helPeriode, BigDecimal("4000"))),
+            ),
+            sluttberegningPerBarnNyBeregning = mapOf(
+                søknadsbarnRef to listOf(ValiderBidragBeregningService.PeriodeBeløp(helPeriode, BigDecimal("4000"))),
+            ),
+        )
+
+        // When
+        val beregningsAvvik = service.finnBeregningsavvik(beregningResultat)
+
+        // Then
+        beregningsAvvik.shouldHaveSize(1)
+        val avvik = beregningsAvvik.single()
+        avvik.periode shouldBe andreDel
+        avvik.beløpDiff shouldBe BigDecimal("0.00")
+        avvik.samværsklasseVedtak shouldBe Samværsklasse.SAMVÆRSKLASSE_2
+        avvik.samværsklasseNyBeregning shouldBe Samværsklasse.SAMVÆRSKLASSE_1
+        avvik.beregnetTotalbidragDiff shouldBe BigDecimal("-700.00")
     }
 
     private fun opprettBeregningResultat(

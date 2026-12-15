@@ -7,16 +7,12 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.mockkObject
-import io.mockk.unmockkObject
 import io.mockk.verify
 import no.nav.bidrag.automatiskjobb.consumer.BidragBeløpshistorikkConsumer
 import no.nav.bidrag.automatiskjobb.consumer.BidragVedtakConsumer
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.HentLøpendeBidragService
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.LøpendeBidragMedBeregning
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.LøpendeBidragPeriodeMedBeregning
-import no.nav.bidrag.commons.service.sjablon.Samværsfradrag
-import no.nav.bidrag.commons.service.sjablon.SjablonProvider
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
@@ -43,7 +39,6 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.VirkningstidspunktGrun
 import no.nav.bidrag.transport.behandling.vedtak.response.StønadsendringDto
 import no.nav.bidrag.transport.behandling.vedtak.response.VedtakDto
 import no.nav.bidrag.transport.behandling.vedtak.response.VedtakPeriodeDto
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
@@ -61,25 +56,8 @@ class ValiderBeregningServiceTest {
 
     @BeforeEach
     fun setup() {
-        mockkObject(SjablonProvider)
-        every { SjablonProvider.hentSjablonSamværsfradrag() } returns listOf(
-            Samværsfradrag(
-                samvaersklasse = "01",
-                alderTom = 5,
-                datoFom = LocalDate.of(2024, 7, 1),
-                datoTom = LocalDate.of(2025, 6, 30),
-                belopFradrag = BigDecimal("500.00"),
-            ),
-            Samværsfradrag(
-                samvaersklasse = "02",
-                alderTom = 5,
-                datoFom = LocalDate.of(2024, 7, 1),
-                datoTom = LocalDate.of(2025, 6, 30),
-                belopFradrag = BigDecimal("1200.00"),
-            ),
-        )
         every { validerBidragBeregningService.beregnPåNytt(any(), any()) } returns ValiderBidragBeregningService.NyBeregningResultat()
-        every { validerBidragBeregningService.sammenlignPeriode(any(), any()) } returns ValiderBidragBeregningService.PeriodeBeregningSammenligning()
+        every { validerBidragBeregningService.finnBeregningsavvik(any()) } returns emptyList()
         service = ValiderBeregningService(
             bidragVedtakConsumer = bidragVedtakConsumer,
             bidragBeløpshistorikkConsumer = bidragBeløpshistorikkConsumer,
@@ -87,11 +65,6 @@ class ValiderBeregningServiceTest {
             validerBidragBeregningService = validerBidragBeregningService,
             persistenceService = persistenceService,
         )
-    }
-
-    @AfterEach
-    fun teardown() {
-        unmockkObject(SjablonProvider)
     }
 
     @Test
@@ -187,14 +160,42 @@ class ValiderBeregningServiceTest {
             ),
         )
 
+        val nyBeregningResultat = ValiderBidragBeregningService.NyBeregningResultat(
+            beregningsperiode = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 6)),
+            søknadsbarnIdentPerReferanse = mapOf("person_søknadsbarn" to søknadsbarnIdent.verdi),
+        )
+        every {
+            validerBidragBeregningService.beregnPåNytt(vedtak, any())
+        } returns nyBeregningResultat
+        every {
+            validerBidragBeregningService.finnBeregningsavvik(nyBeregningResultat)
+        } returns listOf(
+            ValiderBidragBeregningService.Beregningsavvik(
+                periode = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 6)),
+                søknadsbarnReferanse = "person_søknadsbarn",
+                evnesprekkVedtak = false,
+                evnesprekkNyBeregning = false,
+                beløpVedtak = BigDecimal("2500.00"),
+                beløpNyBeregning = BigDecimal("2500.00"),
+                beløpDiff = BigDecimal("0.00"),
+                vedtaksidLøpendeBidrag = 55,
+                løpendeBidrag = BigDecimal("3000.00"),
+                samværsklasseVedtak = Samværsklasse.SAMVÆRSKLASSE_2,
+                samværsklasseNyBeregning = Samværsklasse.SAMVÆRSKLASSE_1,
+                beregnetTotalbidragVedtak = BigDecimal("4200.00"),
+                beregnetTotalbidragNyBeregning = BigDecimal("3500.00"),
+                beregnetTotalbidragDiff = BigDecimal("-700.00"),
+            ),
+        )
+
         // When
         val avvik = service.validerBidragVedtak(vedtak)
 
         // Then
         avvik.shouldHaveSize(1)
         val rad = avvik.first()
-        rad.saksnummer shouldBe "2300009"
-        rad.barnIdent shouldBe løpendeBarnIdent.verdi
+        rad.saksnummer shouldBe "2400001"
+        rad.barnIdent shouldBe søknadsbarnIdent.verdi
         rad.stønadstype shouldBe Stønadstype.BIDRAG
         rad.vedtaksidLøpendeBidrag shouldBe 55
         rad.periode shouldBe ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 6))
@@ -266,12 +267,56 @@ class ValiderBeregningServiceTest {
             ),
         )
 
+        every {
+            validerBidragBeregningService.beregnPåNytt(vedtak, any())
+        } returns ValiderBidragBeregningService.NyBeregningResultat(
+            beregningsperiode = ÅrMånedsperiode(YearMonth.of(2025, 1), null),
+            nyGrunnlagListe = listOf(
+                GrunnlagDto(
+                    referanse = "lopende_bidrag_ny_1",
+                    type = Grunnlagstype.LØPENDE_BIDRAG_PERIODE,
+                    gjelderReferanse = "person_bp",
+                    gjelderBarnReferanse = "person_barn_bp",
+                    innhold = POJONode(
+                        LøpendeBidragPeriode(
+                            periode = ÅrMånedsperiode(YearMonth.of(2025, 1), null),
+                            saksnummer = Saksnummer("2300009"),
+                            stønadstype = Stønadstype.BIDRAG,
+                            løpendeBeløp = BigDecimal("3000.00"),
+                            valutakode = Valutakode.NOK,
+                            samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
+                            beregnetBeløp = BigDecimal("3000.00"),
+                            faktiskBeløp = BigDecimal("3000.00"),
+                            vedtaksid = 55,
+                        ),
+                    ),
+                ),
+                GrunnlagDto(
+                    referanse = "delberegning_bidrag_til_fordeling_ny_1",
+                    type = Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG,
+                    gjelderReferanse = "person_bp",
+                    gjelderBarnReferanse = "person_barn_bp",
+                    grunnlagsreferanseListe = listOf("lopende_bidrag_ny_1"),
+                    innhold = POJONode(
+                        DelberegningBidragTilFordelingLøpendeBidrag(
+                            periode = ÅrMånedsperiode(YearMonth.of(2025, 1), null),
+                            valutakode = Valutakode.NOK,
+                            reduksjonUnderholdskostnad = BigDecimal.ZERO,
+                            samværsfradrag = BigDecimal("1200.00"),
+                            bidragTilFordeling = BigDecimal("4200.00"),
+                            bidragTilFordelingNOK = BigDecimal("4200.00"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
         // When
         val avvik = service.validerBidragVedtak(vedtak)
 
         // Then
         avvik.shouldBeEmpty()
-        verify(exactly = 0) { validerBidragBeregningService.beregnPåNytt(any(), any()) }
+        verify(exactly = 1) { validerBidragBeregningService.beregnPåNytt(vedtak, any()) }
     }
 
     @Test
@@ -326,12 +371,39 @@ class ValiderBeregningServiceTest {
             ),
         )
 
+        val nyBeregningResultat = ValiderBidragBeregningService.NyBeregningResultat(
+            beregningsperiode = ÅrMånedsperiode(YearMonth.of(2025, 1), null),
+            søknadsbarnIdentPerReferanse = mapOf("person_søknadsbarn" to søknadsbarnIdent.verdi),
+        )
+        every {
+            validerBidragBeregningService.beregnPåNytt(vedtak, any())
+        } returns nyBeregningResultat
+        every {
+            validerBidragBeregningService.finnBeregningsavvik(nyBeregningResultat)
+        } returns listOf(
+            ValiderBidragBeregningService.Beregningsavvik(
+                periode = ÅrMånedsperiode(YearMonth.of(2025, 1), null),
+                søknadsbarnReferanse = "person_søknadsbarn",
+                evnesprekkVedtak = false,
+                evnesprekkNyBeregning = false,
+                vedtaksidLøpendeBidrag = 77,
+                løpendeBidrag = BigDecimal("3000.00"),
+                samværsklasseVedtak = Samværsklasse.SAMVÆRSKLASSE_2,
+                samværsklasseNyBeregning = null,
+                beregnetTotalbidragVedtak = BigDecimal("4200.00"),
+                beregnetTotalbidragNyBeregning = BigDecimal("3000.00"),
+                beregnetTotalbidragDiff = BigDecimal("-1200.00"),
+            ),
+        )
+
         // When
         val avvik = service.validerBidragVedtak(vedtak)
 
         // Then
         avvik.shouldHaveSize(1)
         val rad = avvik.first()
+        rad.saksnummer shouldBe "2400003"
+        rad.barnIdent shouldBe søknadsbarnIdent.verdi
         rad.periode.til.shouldBeNull()
         rad.vedtaksidLøpendeBidrag shouldBe 77
         rad.resultatVedtak.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
@@ -339,6 +411,185 @@ class ValiderBeregningServiceTest {
         rad.resultatVedtak.beregnetTotalbidrag shouldBe BigDecimal("4200.00")
         rad.resultatNyBeregning.beregnetTotalbidrag shouldBe BigDecimal("3000.00")
         rad.beregnetTotalbidragDiff shouldBe BigDecimal("-1200.00")
+    }
+
+    @Test
+    fun `skal fange generelt beregningsavvik for vedtak uten løpende bidrag`() {
+        // Given
+        val bpIdent = Personident("11111111111")
+        val søknadsbarnIdent = Personident("33333333333")
+        val vedtak = VedtakDto(
+            vedtaksid = 103,
+            kilde = Vedtakskilde.MANUELT,
+            type = Vedtakstype.FASTSETTELSE,
+            opprettetAv = "Z999999",
+            opprettetAvNavn = "Test",
+            kildeapplikasjon = "bidrag-behandling",
+            vedtakstidspunkt = LocalDateTime.of(2025, 3, 1, 12, 0),
+            enhetsnummer = Enhetsnummer("4806"),
+            innkrevingUtsattTilDato = null,
+            fastsattILand = null,
+            opprettetTidspunkt = LocalDateTime.of(2025, 3, 1, 12, 0),
+            unikReferanse = null,
+            grunnlagListe = emptyList(),
+            stønadsendringListe = listOf(
+                StønadsendringDto(
+                    type = Stønadstype.BIDRAG,
+                    sak = Saksnummer("2400004"),
+                    skyldner = bpIdent,
+                    kravhaver = søknadsbarnIdent,
+                    mottaker = Personident("44444444444"),
+                    førsteIndeksreguleringsår = 2026,
+                    innkreving = Innkrevingstype.MED_INNKREVING,
+                    beslutning = Beslutningstype.ENDRING,
+                    omgjørVedtakId = null,
+                    eksternReferanse = null,
+                    grunnlagReferanseListe = emptyList(),
+                    periodeListe = listOf(
+                        VedtakPeriodeDto(
+                            periode = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 4)),
+                            beløp = BigDecimal("4000.00"),
+                            valutakode = "NOK",
+                            resultatkode = "KOSTNADSBEREGNET_BIDRAG",
+                            delytelseId = "1",
+                            grunnlagReferanseListe = emptyList(),
+                        ),
+                    ),
+                    sisteVedtaksid = null,
+                ),
+            ),
+            engangsbeløpListe = emptyList(),
+            behandlingsreferanseListe = emptyList(),
+        )
+
+        val nyResultat = ValiderBidragBeregningService.NyBeregningResultat(
+            beregningsperiode = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 4)),
+            søknadsbarnIdentPerReferanse = mapOf("søknadsbarn" to søknadsbarnIdent.verdi),
+        )
+        every { validerBidragBeregningService.beregnPåNytt(vedtak, emptyList()) } returns nyResultat
+        every { validerBidragBeregningService.finnBeregningsavvik(nyResultat) } returns listOf(
+            ValiderBidragBeregningService.Beregningsavvik(
+                periode = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 4)),
+                søknadsbarnReferanse = "søknadsbarn",
+                evnesprekkVedtak = false,
+                evnesprekkNyBeregning = true,
+                beløpVedtak = BigDecimal("4000.00"),
+                beløpNyBeregning = BigDecimal("3400.00"),
+                beløpDiff = BigDecimal("-600.00"),
+            ),
+        )
+
+        // When
+        val avvik = service.validerBidragVedtak(vedtak)
+
+        // Then
+        avvik.shouldHaveSize(1)
+        val rad = avvik.first()
+        rad.saksnummer shouldBe "2400004"
+        rad.barnIdent shouldBe søknadsbarnIdent.verdi
+        rad.stønadstype shouldBe Stønadstype.BIDRAG
+        rad.resultatVedtak.samværsklasse.shouldBeNull()
+        rad.resultatVedtak.evnesprekk shouldBe false
+        rad.resultatNyBeregning.evnesprekk shouldBe true
+        rad.resultatVedtak.beregnetBeløp shouldBe BigDecimal("4000.00")
+        rad.resultatNyBeregning.beregnetBeløp shouldBe BigDecimal("3400.00")
+        rad.beregnetBeløpDiff shouldBe BigDecimal("-600.00")
+        verify(exactly = 0) { hentLøpendeBidragService.hentLøpendeBidragMedBeregning(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `skal mappe saksnummer og barnIdent per søknadsbarn ved flere søknadsbarn`() {
+        // Given
+        val bpIdent = Personident("11111111111")
+        val barn1Ident = Personident("33333333333")
+        val barn2Ident = Personident("55555555555")
+        val periode = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 4))
+        val vedtak = VedtakDto(
+            vedtaksid = 104,
+            kilde = Vedtakskilde.MANUELT,
+            type = Vedtakstype.FASTSETTELSE,
+            opprettetAv = "Z999999",
+            opprettetAvNavn = "Test",
+            kildeapplikasjon = "bidrag-behandling",
+            vedtakstidspunkt = LocalDateTime.of(2025, 3, 1, 12, 0),
+            enhetsnummer = Enhetsnummer("4806"),
+            innkrevingUtsattTilDato = null,
+            fastsattILand = null,
+            opprettetTidspunkt = LocalDateTime.of(2025, 3, 1, 12, 0),
+            unikReferanse = null,
+            grunnlagListe = emptyList(),
+            stønadsendringListe = listOf(
+                StønadsendringDto(
+                    type = Stønadstype.BIDRAG,
+                    sak = Saksnummer("2400010"),
+                    skyldner = bpIdent,
+                    kravhaver = barn1Ident,
+                    mottaker = Personident("44444444444"),
+                    førsteIndeksreguleringsår = 2026,
+                    innkreving = Innkrevingstype.MED_INNKREVING,
+                    beslutning = Beslutningstype.ENDRING,
+                    omgjørVedtakId = null,
+                    eksternReferanse = null,
+                    grunnlagReferanseListe = emptyList(),
+                    periodeListe = emptyList(),
+                    sisteVedtaksid = null,
+                ),
+                StønadsendringDto(
+                    type = Stønadstype.BIDRAG,
+                    sak = Saksnummer("2400011"),
+                    skyldner = bpIdent,
+                    kravhaver = barn2Ident,
+                    mottaker = Personident("44444444444"),
+                    førsteIndeksreguleringsår = 2026,
+                    innkreving = Innkrevingstype.MED_INNKREVING,
+                    beslutning = Beslutningstype.ENDRING,
+                    omgjørVedtakId = null,
+                    eksternReferanse = null,
+                    grunnlagReferanseListe = emptyList(),
+                    periodeListe = emptyList(),
+                    sisteVedtaksid = null,
+                ),
+            ),
+            engangsbeløpListe = emptyList(),
+            behandlingsreferanseListe = emptyList(),
+        )
+
+        val nyResultat = ValiderBidragBeregningService.NyBeregningResultat(
+            beregningsperiode = periode,
+            søknadsbarnIdentPerReferanse = mapOf(
+                "barn_1" to barn1Ident.verdi,
+                "barn_2" to barn2Ident.verdi,
+            ),
+        )
+        every { validerBidragBeregningService.beregnPåNytt(vedtak, emptyList()) } returns nyResultat
+        every { validerBidragBeregningService.finnBeregningsavvik(nyResultat) } returns listOf(
+            ValiderBidragBeregningService.Beregningsavvik(
+                periode = periode,
+                søknadsbarnReferanse = "barn_2",
+                evnesprekkVedtak = false,
+                evnesprekkNyBeregning = true,
+                beløpDiff = BigDecimal("-300.00"),
+            ),
+            ValiderBidragBeregningService.Beregningsavvik(
+                periode = periode,
+                søknadsbarnReferanse = "barn_1",
+                evnesprekkVedtak = false,
+                evnesprekkNyBeregning = true,
+                beløpDiff = BigDecimal("-600.00"),
+            ),
+        )
+
+        // When
+        val avvik = service.validerBidragVedtak(vedtak)
+
+        // Then
+        avvik.shouldHaveSize(2)
+        avvik[0].saksnummer shouldBe "2400010"
+        avvik[0].barnIdent shouldBe barn1Ident.verdi
+        avvik[0].beregnetBeløpDiff shouldBe BigDecimal("-600.00")
+        avvik[1].saksnummer shouldBe "2400011"
+        avvik[1].barnIdent shouldBe barn2Ident.verdi
+        avvik[1].beregnetBeløpDiff shouldBe BigDecimal("-300.00")
     }
 
     @Test
