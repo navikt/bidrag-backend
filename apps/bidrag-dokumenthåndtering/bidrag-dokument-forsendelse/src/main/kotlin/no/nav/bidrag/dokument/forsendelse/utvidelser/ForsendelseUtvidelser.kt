@@ -2,6 +2,7 @@ package no.nav.bidrag.dokument.forsendelse.utvidelser
 
 import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.commons.util.IdentIkkeKjentIPdlException
+import no.nav.bidrag.commons.util.KanoniskPersonidentitetException
 import no.nav.bidrag.commons.util.sammePersonSom
 import no.nav.bidrag.dokument.forsendelse.consumer.dto.BehandlingDto
 import no.nav.bidrag.dokument.forsendelse.model.ifTrue
@@ -24,7 +25,6 @@ import no.nav.bidrag.transport.behandling.vedtak.response.hentStønadsendringFor
 import no.nav.bidrag.transport.behandling.vedtak.response.søknadGjelderRevurdering
 import no.nav.bidrag.transport.dokument.OpprettEttersendingsoppgaveVedleggDto
 import no.nav.bidrag.transport.dokument.OpprettEttersendingsppgaveDto
-import org.springframework.web.client.HttpClientErrorException
 
 val Forsendelse.dokumentDato get() = dokumenter.hoveddokument?.dokumentDato
 val Forsendelse.erNotat get() = forsendelseType == ForsendelseType.NOTAT
@@ -83,13 +83,15 @@ fun Forsendelse.validerKanDistribuere(mottakerErGjelder: () -> Boolean = { gjeld
 }
 
 /**
- * Gir usann når valideringen avviser forsendelsen. En teknisk feil i identoppslaget kastes videre, slik at kalleren kan prøve
- * på nytt i stedet for å behandle forsendelsen som ikke klar for distribusjon.
+ * Gir usann når forsendelsen ikke kan distribueres, også ved andre feil i sjekken. En teknisk feil i identoppslaget kastes
+ * videre, slik at kalleren kan prøve på nytt i stedet for å behandle forsendelsen som ikke klar for distribusjon.
  */
 fun Forsendelse.kanDistribueres(identConsumer: IdentConsumer? = null): Boolean = try {
     validerKanDistribuere { mottakerErGjelder(identConsumer) }
     true
-} catch (_: HttpClientErrorException) {
+} catch (e: KanoniskPersonidentitetException) {
+    throw e
+} catch (_: Exception) {
     false
 }
 
