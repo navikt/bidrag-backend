@@ -9,6 +9,7 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
+import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.ResponseBody
 import org.springframework.web.bind.annotation.RestControllerAdvice
@@ -57,6 +58,18 @@ class HttpStatusRestControllerAdvice {
         .status(exception.statusCode)
         .header(HttpHeaders.WARNING, "Http client says: " + exception.message)
         .build<Any>()
+
+    /** Meldingen tar bare med feltene og reglene, ikke verdiene, fordi verdiene kan være mange identer. */
+    @ResponseBody
+    @ExceptionHandler
+    fun handleMethodArgumentNotValidException(exception: MethodArgumentNotValidException): ResponseEntity<*> {
+        val melding = exception.bindingResult.fieldErrors.joinToString("; ") { "${it.field}: ${it.defaultMessage}" }
+        logger.warn { "Ugyldig forespørsel: $melding" }
+        return ResponseEntity
+            .status(HttpStatus.BAD_REQUEST)
+            .header(HttpHeaders.WARNING, "Ugyldig forespørsel: $melding")
+            .build<Any>()
+    }
 
     @ResponseBody
     @ExceptionHandler

@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonInclude
 import com.github.tomakehurst.wiremock.client.WireMock
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.mockk.every
 import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.constraints.NotNull
@@ -23,6 +25,7 @@ import no.nav.bidrag.transport.person.HentePersonidenterBulkRequest
 import no.nav.bidrag.transport.person.HentePersonidenterRequest
 import no.nav.bidrag.transport.person.HusstandsmedlemmerDto
 import no.nav.bidrag.transport.person.Identgruppe
+import no.nav.bidrag.transport.person.MAKS_IDENTER_I_BULK_FORESPØRSEL
 import no.nav.bidrag.transport.person.MotpartBarnRelasjon
 import no.nav.bidrag.transport.person.MotpartBarnRelasjonDto
 import no.nav.bidrag.transport.person.NavnFødselDødDto
@@ -508,6 +511,24 @@ internal class PersonControllerTest : AbstractControllerTest() {
             HttpEntity(HentePersonidenterBulkRequest(identer), HttpHeaders().apply { contentType = MediaType.APPLICATION_JSON }),
             object : ParameterizedTypeReference<Map<String, List<PersonidentDto>>>() {},
         )
+
+        @Test
+        fun `skal avvise en forespørsel med flere identer enn grensen uten å kalle PDL`() {
+            val forMange = (1..MAKS_IDENTER_I_BULK_FORESPØRSEL + 1).map { it.toString().padStart(11, '0') }.toSet()
+
+            val respons =
+                httpHeaderTestRestTemplate.exchange(
+                    "${baseURL()}/personidenter/bulk",
+                    HttpMethod.POST,
+                    HttpEntity(HentePersonidenterBulkRequest(forMange), HttpHeaders().apply { contentType = MediaType.APPLICATION_JSON }),
+                    String::class.java,
+                )
+
+            respons.statusCode shouldBe HttpStatus.BAD_REQUEST
+            val advarsel = respons.headers.getFirst(HttpHeaders.WARNING)!!
+            advarsel shouldContain "identer"
+            advarsel shouldNotContain forMange.first()
+        }
 
         @Test
         fun `skal hente identene til flere personer og utelate identer som PDL ikke kjenner`() {

@@ -100,7 +100,7 @@ fun registrerAllePersonstubber(wireMockServer: WireMockServer) {
     personstubmaler.forEach { filsti ->
         wireMockServer.addStubMapping(StubMapping.buildFrom(lesOgErstattIdenterITestfil(filsti)))
     }
-    // Som standard har personen bare identen det spørres med. Tester som trenger flere identer, legger til en stub med høyere prioritet.
+    // Som standard har personen bare identen det spørres med, også i bulk. Tester som trenger flere identer, legger til en stub med høyere prioritet.
     wireMockServer.stubFor(
         WireMock
             .post(WireMock.urlEqualTo("/bidrag-person/personidenter"))
@@ -109,6 +109,19 @@ fun registrerAllePersonstubber(wireMockServer: WireMockServer) {
                 WireMock
                     .okJson("""[{"ident":"{{jsonPath request.body '$.ident'}}","historisk":false,"gruppe":"FOLKEREGISTERIDENT"}]""")
                     .withTransformers("response-template"),
+            ),
+    )
+    wireMockServer.stubFor(
+        WireMock
+            .post(WireMock.urlEqualTo("/bidrag-person/personidenter/bulk"))
+            .atPriority(10)
+            .willReturn(
+                WireMock
+                    .okJson(
+                        "{ {{#each (jsonPath request.body '$.identer') as |ident|}}\"{{ident}}\":" +
+                            "[{\"ident\":\"{{ident}}\",\"historisk\":false,\"gruppe\":\"FOLKEREGISTERIDENT\"}]" +
+                            "{{#unless @last}},{{/unless}}{{/each}} }",
+                    ).withTransformers("response-template"),
             ),
     )
 }
