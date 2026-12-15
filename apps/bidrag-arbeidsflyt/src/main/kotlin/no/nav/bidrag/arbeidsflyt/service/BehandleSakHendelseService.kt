@@ -14,6 +14,7 @@ import no.nav.bidrag.arbeidsflyt.persistence.repository.SakRepository
 import no.nav.bidrag.domene.enums.sak.Tilgangstype
 import no.nav.bidrag.transport.felles.Sporingsdata
 import no.nav.bidrag.transport.sak.SakHendelse
+import no.nav.bidrag.transport.sak.SakKafkaHendelsestype
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
@@ -39,12 +40,21 @@ class BehandleSakHendelseService(
     fun behandleHendelse(hendelse: SakHendelse): SakHendelseResultat {
         val saksnummer = hendelse.saksnummer.verdi
         val eierfogd = sakConsumer.hentSakUtenCache(saksnummer).eierfogd.verdi
-        return if (UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE.isEnabled) {
+        val resultat = if (UnleashFeatures.SAKSHENDELSER.isEnabled) {
             flyttOppgaverTilEierfogd(saksnummer, eierfogd, hendelse.sporing)
             SakHendelseResultat.FERDIG
         } else {
             lagreEierfogdUtenFlytting(saksnummer, eierfogd, hendelse.sporing)
         }
+        if (hendelse.hendelsestype == SakKafkaHendelsestype.OPPRETTELSE) {
+            check(resultat == SakHendelseResultat.FERDIG) { "Opprettelse av oppgave i sak $saksnummer venter på flytting" }
+            bidragOppgaveConsumer.opprettSøknadsoppgave(
+                saksnummer = saksnummer,
+                brukerident = hendelse.sporing?.brukerident,
+                enhetsnummer = hendelse.sporing?.enhetsnummer,
+            )
+        }
+        return resultat
     }
 
     private fun flyttOppgaverTilEierfogd(saksnummer: String, eierfogd: String, sporing: Sporingsdata?) {

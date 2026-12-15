@@ -6,6 +6,7 @@ import no.nav.bidrag.oppgave.consumer.oppgaveapi.OppgaveClient
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.OppgaveProperties
 import no.nav.bidrag.oppgave.consumer.organisasjon.OrganisasjonClient
 import no.nav.bidrag.oppgave.consumer.sak.BidragSakConsumer
+import no.nav.bidrag.oppgave.service.SøknadsoppgaveService
 import no.nav.bidrag.oppgave.service.FlyttOppgaverService
 import no.nav.bidrag.texas.NaisTokenService
 import org.springframework.beans.factory.annotation.Value
@@ -15,7 +16,7 @@ import org.springframework.web.client.RestClient
 import java.time.Clock
 
 @Configuration
-class OppgaveFlyttingConfig {
+class OppgaveM2MConfig {
     @Bean
     internal fun flyttOppgaverService(
         oppgaveProperties: OppgaveProperties,
@@ -31,6 +32,18 @@ class OppgaveFlyttingConfig {
         OrganisasjonClient(maskinKlient(RestClient.builder(), organisasjonUrl, organisasjonAudience, tokenService)),
         Clock.systemDefaultZone(),
         meterRegistry,
+    )
+
+    @Bean
+    internal fun søknadsoppgaveService(
+        oppgaveProperties: OppgaveProperties,
+        tokenService: NaisTokenService,
+        @Value("\${app.sak.url:http://bidrag-sak}") sakUrl: String,
+        @Value("\${app.sak.audience:}") sakAudience: String,
+    ): SøknadsoppgaveService = SøknadsoppgaveService(
+        BidragSakConsumer(maskinKlient(RestClient.builder(), sakUrl, sakAudience, tokenService)),
+        OppgaveClient(maskinKlient(RestClient.builder(), oppgaveProperties.url, oppgaveProperties.audience, tokenService)),
+        Clock.systemDefaultZone(),
     )
 
     internal fun maskinKlient(builder: RestClient.Builder, url: String, audience: String, tokenService: NaisTokenService): RestClient = builder

@@ -16,8 +16,8 @@ import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext
 
 @Configuration
-@Import(Flyttetilgang::class)
-class SecurityConfig(environment: Environment, private val flyttetilgang: Flyttetilgang) {
+@Import(OppgaveTilgang::class)
+class SecurityConfig(environment: Environment, private val oppgaveTilgang: OppgaveTilgang) {
 
     private val mdcFilter = MdcFilter(
         appName = environment.getRequiredProperty("spring.application.name"),
@@ -38,7 +38,13 @@ class SecurityConfig(environment: Environment, private val flyttetilgang: Flytte
                 authorize(
                     "/api/oppgaver/enhetsbytte",
                     AuthorizationManager<RequestAuthorizationContext> { authentication, _ ->
-                        AuthorizationDecision(flyttetilgang.harTilgang(authentication.get()))
+                        AuthorizationDecision(oppgaveTilgang.harTilgang(authentication.get()))
+                    },
+                )
+                authorize(
+                    "/api/oppgaver/soknadsoppgave",
+                    AuthorizationManager<RequestAuthorizationContext> { authentication, _ ->
+                        AuthorizationDecision(oppgaveTilgang.harTilgang(authentication.get()))
                     },
                 )
                 authorize(
@@ -47,7 +53,7 @@ class SecurityConfig(environment: Environment, private val flyttetilgang: Flytte
                         val caller = authentication.get()
                         AuthorizationDecision(
                             caller.isAuthenticated && caller !is AnonymousAuthenticationToken &&
-                                !flyttetilgang.erFlytteklient(caller),
+                                !oppgaveTilgang.erOppgaveklient(caller),
                         )
                     },
                 )
