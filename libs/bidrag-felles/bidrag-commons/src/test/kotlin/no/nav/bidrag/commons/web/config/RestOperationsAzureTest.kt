@@ -2,18 +2,59 @@ package no.nav.bidrag.commons.web.config
 
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
+import io.micrometer.observation.ObservationRegistry
+import io.mockk.every
+import io.mockk.mockk
 import no.nav.bidrag.commons.util.CustomJacksonHttpMessageConverter
+import no.nav.bidrag.commons.web.interceptor.ConsumerIdClientInterceptor
+import no.nav.bidrag.commons.web.interceptor.MdcValuesPropagatingClientInterceptor
+import no.nav.bidrag.commons.web.interceptor.ServiceUserAuthTokenInterceptor
 import org.junit.jupiter.api.Test
 import org.springframework.core.ParameterizedTypeReference
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpInputMessage
+import org.springframework.http.HttpRequest
+import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
+import org.springframework.http.client.ClientHttpRequestExecution
+import org.springframework.http.client.ClientHttpResponse
 import org.springframework.http.converter.GenericHttpMessageConverter
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.lang.reflect.Method
 
 class RestOperationsAzureTest {
+    @Test
+    fun `azureServiceRestClient skal bruke serviceinterceptoren etter felles interceptorene`() {
+        val mdcInterceptor = mockk<MdcValuesPropagatingClientInterceptor>()
+        every { mdcInterceptor.intercept(any(), any(), any()) } answers {
+            val request = firstArg<HttpRequest>()
+            request.headers.add("Nav-Call-Id", "test-kall")
+            thirdArg<ClientHttpRequestExecution>().execute(request, secondArg())
+        }
+        val response = mockk<ClientHttpResponse>(relaxed = true)
+        every { response.statusCode } returns HttpStatus.NO_CONTENT
+        every { response.headers } returns HttpHeaders()
+        val serviceInterceptor = mockk<ServiceUserAuthTokenInterceptor>()
+        every { serviceInterceptor.intercept(any(), any(), any()) } answers {
+            val request = firstArg<HttpRequest>()
+            request.headers.getFirst("Nav-Consumer-Id") shouldBe "test-app"
+            request.headers.getFirst("Nav-Call-Id") shouldBe "test-kall"
+            response
+        }
+        val client = RestOperationsAzure().azureServiceRestClient(
+            ConsumerIdClientInterceptor("test-app", ""),
+            mdcInterceptor,
+            serviceInterceptor,
+            ObservationRegistry.NOOP,
+            null,
+            15,
+            15,
+        )
+
+        client.get().uri("https://tjeneste.example").retrieve().toBodilessEntity().statusCode shouldBe HttpStatus.NO_CONTENT
+    }
+
     @Suppress("UNCHECKED_CAST")
     @Test
     fun `custom jackson converter deserializes generic list response`() {

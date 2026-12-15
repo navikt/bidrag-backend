@@ -15,6 +15,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Scope
+import org.springframework.http.client.ClientHttpRequestInterceptor
 import org.springframework.http.client.observation.ClientRequestObservationConvention
 import org.springframework.http.converter.ByteArrayHttpMessageConverter
 import org.springframework.http.converter.FormHttpMessageConverter
@@ -42,6 +43,44 @@ class RestOperationsAzure {
         observationConvention: ClientRequestObservationConvention?,
         @Value($$"${bidrag.rest.connect.timeout.seconds:15}") connectTimeoutSeconds: Long,
         @Value($$"${bidrag.rest.read.timeout.seconds:15}") readTimeoutSeconds: Long,
+    ): RestClient = byggRestClient(
+        consumerIdClientInterceptor,
+        mdcValuesPropagatingClientInterceptor,
+        bearerTokenClientInterceptor,
+        observationRegistry,
+        observationConvention,
+        connectTimeoutSeconds,
+        readTimeoutSeconds,
+    )
+
+    @Bean("azureServiceRestClient")
+    @Scope("prototype")
+    fun azureServiceRestClient(
+        consumerIdClientInterceptor: ConsumerIdClientInterceptor,
+        mdcValuesPropagatingClientInterceptor: MdcValuesPropagatingClientInterceptor,
+        serviceUserAuthTokenInterceptor: ServiceUserAuthTokenInterceptor,
+        observationRegistry: ObservationRegistry,
+        observationConvention: ClientRequestObservationConvention?,
+        @Value($$"${bidrag.rest.connect.timeout.seconds:15}") connectTimeoutSeconds: Long,
+        @Value($$"${bidrag.rest.read.timeout.seconds:15}") readTimeoutSeconds: Long,
+    ): RestClient = byggRestClient(
+        consumerIdClientInterceptor,
+        mdcValuesPropagatingClientInterceptor,
+        serviceUserAuthTokenInterceptor,
+        observationRegistry,
+        observationConvention,
+        connectTimeoutSeconds,
+        readTimeoutSeconds,
+    )
+
+    private fun byggRestClient(
+        consumerIdClientInterceptor: ConsumerIdClientInterceptor,
+        mdcValuesPropagatingClientInterceptor: MdcValuesPropagatingClientInterceptor,
+        tokenInterceptor: ClientHttpRequestInterceptor,
+        observationRegistry: ObservationRegistry,
+        observationConvention: ClientRequestObservationConvention?,
+        connectTimeoutSeconds: Long,
+        readTimeoutSeconds: Long,
     ): RestClient = RestClient.builder()
         .requestFactory(
             ClientHttpRequestFactoryBuilder.detect().build(
@@ -51,7 +90,7 @@ class RestOperationsAzure {
             ),
         ).requestInterceptor(consumerIdClientInterceptor)
         .requestInterceptor(mdcValuesPropagatingClientInterceptor)
-        .requestInterceptor(bearerTokenClientInterceptor)
+        .requestInterceptor(tokenInterceptor)
         .configureMessageConverters { it.withJsonConverter(CustomJacksonHttpMessageConverter(commonObjectmapper)) }
         .observationRegistry(observationRegistry)
         .also { builder -> observationConvention?.let(builder::observationConvention) }
@@ -68,6 +107,7 @@ class RestOperationsAzure {
         .messageConverters(createMessageConverters())
         .build()
 
+    @Deprecated("Bruk RestClient med @Qualifier(\"azureServiceRestClient\") i stedet.")
     @Bean("azureService")
     @Scope("prototype")
     fun restOperationsServiceJwtBearer(
