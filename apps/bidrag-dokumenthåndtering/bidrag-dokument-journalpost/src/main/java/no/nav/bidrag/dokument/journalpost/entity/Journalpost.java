@@ -49,7 +49,7 @@ import no.nav.bidrag.transport.dokument.ConstantsKt;
 import no.nav.bidrag.transport.dokument.HendelseType;
 import no.nav.bidrag.transport.dokument.JournalpostHendelse;
 import no.nav.bidrag.transport.dokument.JournalpostStatus;
-import no.nav.bidrag.transport.dokument.Sporingsdata;
+import no.nav.bidrag.transport.felles.Sporingsdata;
 import no.nav.bidrag.dokument.journalpost.dto.AktorIntern;
 import no.nav.bidrag.dokument.journalpost.dto.AvsenderMottaker;
 import no.nav.bidrag.dokument.journalpost.dto.AvvikshendelseIntern;

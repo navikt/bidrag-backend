@@ -24,6 +24,15 @@ spring:
     bisys:
       url: jdbc:h2:mem:;MODE=DB2;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;
 no.nav.security.jwt:
+  client.registration.bidrag-sak:
+    resource-url: http://localhost
+    token-endpoint-url: http://localhost:${mock-oauth2-server.port:1234}/aad/token
+    grant-type: client_credentials
+    scope: api://test/.default
+    authentication:
+      client-id: ${AZURE_APP_CLIENT_ID}
+      client-secret: ${AZURE_APP_CLIENT_SECRET}
+      client-auth-method: client_secret_basic
   issuer.aad:
     discovery_url: http://localhost:${mock-oauth2-server.port:0}/aad/.well-known/openid-configuration
     accepted_audience: ${AZURE_APP_CLIENT_ID}, api://${AZURE_APP_CLIENT_ID}

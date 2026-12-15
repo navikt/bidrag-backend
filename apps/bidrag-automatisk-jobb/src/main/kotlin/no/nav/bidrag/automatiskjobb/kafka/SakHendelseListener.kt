@@ -30,7 +30,7 @@ class SakHendelseListener(
         secureLogger.info { "Leser hendelse fra topic: $topic, offset: $offset, partition: $partition, groupId: $groupId" }
         try {
             val sakHendelse = commonObjectmapper.readValue(hendelse, SakHendelse::class.java)
-            secureLogger.info { "Behandler sakhendelse $sakHendelse" }
+            secureLogger.info { "Behandler sakhendelse for sak ${sakHendelse.saksnummer}, hendelsestype ${sakHendelse.hendelsestype}" }
             sakService.behandleSakHendelse(sakHendelse, Instant.ofEpochMilli(timestamp))
         } catch (e: Exception) {
             secureLogger.error(e) { "Det skjedde en feil ved behandling av sakhendelse" }

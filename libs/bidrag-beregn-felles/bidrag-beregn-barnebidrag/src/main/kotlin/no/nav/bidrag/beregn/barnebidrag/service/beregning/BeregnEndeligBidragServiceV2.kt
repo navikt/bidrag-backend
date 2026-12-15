@@ -93,6 +93,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         grunnlagPrivatAvtaleListe: List<BeregnGrunnlagJustert>,
         grunnlagValutakursListe: List<GrunnlagDto> = emptyList(),
         vedtaksmåned: YearMonth? = null,
+        grunnlagOpprinneligBeregningListe: List<GrunnlagDto> = emptyList(),
     ): List<BeregnGrunnlagJustert> {
         // Søknadsbarn: Kaller delberegning Bidragspliktiges andel delt bosted
         val grunnlagMedDeltBostedListe = grunnlagSøknadsbarnListe.map { beregnGrunnlag ->
@@ -136,6 +137,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                 virkningFraPeriode = beregnGrunnlag.virkningFraPeriode,
                 forholdsmessigFordelingHjemmel = forholdsmessigFordelingHjemmel,
                 erRevurderingsbarn = !beregnGrunnlag.erDelAvOpprinneligBehandling,
+                grunnlagOpprinneligBeregningListe = grunnlagOpprinneligBeregningListe,
             )
             beregnGrunnlag.utvidMedNyeGrunnlag(sluttberegningBarnebidrag)
         }
@@ -1094,6 +1096,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         virkningFraPeriode: YearMonth? = null,
         forholdsmessigFordelingHjemmel: ForholdsmessigFordelingHjemmelGrunnlag? = null,
         erRevurderingsbarn: Boolean = false,
+        grunnlagOpprinneligBeregningListe: List<GrunnlagDto> = emptyList(),
     ): List<GrunnlagDto> {
         // Mapper ut grunnlag som skal brukes for sluttberegning barnebidrag
         val sluttberegningBarnebidragPeriodeGrunnlag = EndeligBidragMapperV2.mapSluttberegningBarnebidragGrunnlag(
@@ -1102,11 +1105,17 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             erRevurderingsbarn && forholdsmessigFordelingHjemmel?.erAlleOpprinneligeBarnBegrensetRevurdering == true,
         ).copy(forholdsmessigFordelingHjemmelGrunnlag = forholdsmessigFordelingHjemmel)
 
+        val sumBidragTilFordelingOpprinneligBeregningListe = grunnlagOpprinneligBeregningListe
+            .filtrerOgKonverterBasertPåEgenReferanse<DelberegningSumBidragTilFordeling>(
+                Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
+            )
+
         // Lager liste over bruddperioder
         val bruddPeriodeListe = lagBruddPeriodeListeSluttberegningBarnebidrag(
             grunnlagListe = sluttberegningBarnebidragPeriodeGrunnlag,
             beregningsperiode = mottattGrunnlag.periode,
             virkningFraPeriode = virkningFraPeriode,
+            opprinneligBeregningPeriodeListe = sumBidragTilFordelingOpprinneligBeregningListe.map { it.innhold.periode },
         )
 
         val sluttberegningBarnebidragBeregningResultatListe = mutableListOf<SluttberegningBarnebidragV2PeriodeResultat>()
@@ -1118,10 +1127,19 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                     sluttberegningBarnebidragBeregnetPeriodeGrunnlag = sluttberegningBarnebidragPeriodeGrunnlag,
                     bruddPeriode = bruddPeriode,
                 )
+            val resultat = EndeligBidragBeregningV2.beregnSluttberegningBarnebidrag(sluttberegningBarnebidragBeregningGrunnlag)
+            val sumBidragTilFordelingOpprinneligReferanse = sumBidragTilFordelingOpprinneligBeregningListe
+                .firstOrNull { it.innhold.periode.inneholder(bruddPeriode) }
+                ?.referanse
+            val resultatMedOpprinneligReferanse = if (sumBidragTilFordelingOpprinneligReferanse != null) {
+                resultat.copy(grunnlagsreferanseListe = resultat.grunnlagsreferanseListe + sumBidragTilFordelingOpprinneligReferanse)
+            } else {
+                resultat
+            }
             sluttberegningBarnebidragBeregningResultatListe.add(
                 SluttberegningBarnebidragV2PeriodeResultat(
                     periode = bruddPeriode,
-                    resultat = EndeligBidragBeregningV2.beregnSluttberegningBarnebidrag(sluttberegningBarnebidragBeregningGrunnlag),
+                    resultat = resultatMedOpprinneligReferanse,
                 ),
             )
         }
@@ -2047,6 +2065,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         grunnlagListe: SluttberegningBarnebidragV2PeriodeGrunnlag,
         beregningsperiode: ÅrMånedsperiode,
         virkningFraPeriode: YearMonth? = null,
+        opprinneligBeregningPeriodeListe: List<ÅrMånedsperiode> = emptyList(),
     ): List<ÅrMånedsperiode> {
         val periodeListe = sequenceOf(grunnlagListe.beregningsperiode)
             .plus(
@@ -2072,6 +2091,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                     .flatMap { it.bruddperioder() },
             )
             .plus(virkningFraPeriode?.let { sequenceOf(ÅrMånedsperiode(it, null)) } ?: emptySequence())
+            .plus(opprinneligBeregningPeriodeListe.asSequence())
 
         return lagBruddPeriodeListe(periodeListe, beregningsperiode)
     }

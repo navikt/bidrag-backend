@@ -4,6 +4,7 @@ import no.nav.bidrag.bbm.bo.Gebyrsøknad
 import no.nav.bidrag.bbm.bo.Innkrevingssøknad
 import no.nav.bidrag.bbm.bo.ÅpenSøknad
 import no.nav.bidrag.bbm.persistence.bisys.entity.Søknad
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.CrudRepository
 import java.time.LocalDate
@@ -13,6 +14,11 @@ interface SøknadRepository : CrudRepository<Søknad, String> {
         "select s from Søknad s where s.søknadsid = :søknadsid",
     )
     fun finnSøknad(søknadsid: Long): Søknad?
+
+    @Query(
+        "select s from Søknad s where s.søknadsid in :søknadsider",
+    )
+    fun finnSøknader(søknadsider: Collection<Long>): List<Søknad>
 
     @Query(
         "select s from Søknad s where s.behandlingsid = :behandlingsid and s.søknadsgruppekode in ('BI', 'OB', '18') order by s.søknadsid",
@@ -31,6 +37,25 @@ interface SøknadRepository : CrudRepository<Søknad, String> {
             "where s.saksnummer in :saksnummerListe and s.søknadsgruppekode in ('BI', 'OB', '18') and kss.lukketStatus = '0'",
     )
     fun finnÅpneSøknader(saksnummerListe: List<String>): List<ÅpenSøknad>
+
+    @Modifying(flushAutomatically = true)
+    @Query(
+        """
+        update Søknad s set s.behandlerenhet = :tilEnhet
+        where s.blankettid in (select b.blankettid from Blankett b where b.saksnummer = :saksnummer)
+          and s.behandlerenhet in :fraEnheter
+          and exists (
+              select sl.søknadslinjeid from Søknadslinje sl
+              join KodeSøknadStatus kss on sl.søknadStatuskode = kss.kode
+              where sl.søknadsid = s.søknadsid and kss.lukketStatus = '0'
+          )
+        """,
+    )
+    fun flyttÅpenSøknadForEnhetsbytte(
+        saksnummer: String,
+        fraEnheter: Set<String>,
+        tilEnhet: String,
+    ): Int
 
     @Query(
         "select new no.nav.bidrag.bbm.bo.Gebyrsøknad(s.søknadsid, sl.rolleid, sl.engangsbeløpReferanse)" +

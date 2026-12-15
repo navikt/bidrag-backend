@@ -11,11 +11,21 @@ replicas:
 env:
   APP_OPPGAVE_URL: https://oppgave.prod-fss-pub.nais.io
   APP_OPPGAVE_AUDIENCE: api://prod-fss.oppgavehandtering.oppgave/.default
+  APP_ORGANISASJON_URL: https://bidrag-organisasjon.prod-fss-pub.nais.io/bidrag-organisasjon
+  APP_ORGANISASJON_AUDIENCE: api://prod-fss.bidrag.bidrag-organisasjon/.default
+  APP_SAK_URL: https://bidrag-sak.prod-fss-pub.nais.io
+  APP_SAK_AUDIENCE: api://prod-fss.bidrag.bidrag-sak/.default
   APP_TILGANGSKONTROLL_URL: http://bidrag-tilgangskontroll
   APP_TILGANGSKONTROLL_AUDIENCE: api://prod-gcp.bidrag.bidrag-tilgangskontroll/.default
 
 inbound:
   rules:
+    - application: bidrag-arbeidsflyt
+      namespace: bidrag
+      cluster: prod-gcp
+      permissions:
+        roles:
+          - "flytt-oppgaver"
     - application: bidrag-frontend
       namespace: bidrag
       cluster: prod-gcp
@@ -25,3 +35,5 @@ outbound:
     - application: bidrag-tilgangskontroll
   external:
     - oppgave.prod-fss-pub.nais.io
+    - bidrag-organisasjon.prod-fss-pub.nais.io
+    - bidrag-sak.prod-fss-pub.nais.io

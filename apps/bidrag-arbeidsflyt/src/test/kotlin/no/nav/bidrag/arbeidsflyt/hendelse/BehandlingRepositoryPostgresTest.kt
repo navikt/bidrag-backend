@@ -2,7 +2,9 @@ package no.nav.bidrag.arbeidsflyt.hendelse
 
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import no.nav.bidrag.arbeidsflyt.persistence.entity.Sak
 import no.nav.bidrag.arbeidsflyt.persistence.repository.BehandlingRepository
+import no.nav.bidrag.arbeidsflyt.persistence.repository.SakRepository
 import no.nav.bidrag.arbeidsflyt.service.BehandleBehandlingHendelseService
 import no.nav.bidrag.arbeidsflyt.utils.opprettSakForBehandling
 import no.nav.bidrag.domene.enums.behandling.Behandlingstatus
@@ -15,7 +17,7 @@ import no.nav.bidrag.transport.behandling.hendelse.BehandlingHendelse
 import no.nav.bidrag.transport.behandling.hendelse.BehandlingHendelseBarn
 import no.nav.bidrag.transport.behandling.hendelse.BehandlingHendelseType
 import no.nav.bidrag.transport.behandling.hendelse.BehandlingStatusType
-import no.nav.bidrag.transport.dokument.Sporingsdata
+import no.nav.bidrag.transport.felles.Sporingsdata
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.test.context.DynamicPropertyRegistry
@@ -56,6 +58,25 @@ internal class BehandlingRepositoryPostgresTest : AbstractBehandleHendelseTest()
 
     @Autowired
     lateinit var behandlingRepository: BehandlingRepository
+
+    @Autowired
+    lateinit var sakRepository: SakRepository
+
+    @Test
+    fun `skal lagre og tømme fra-enheter som SQL-array`() {
+        val saksnummer = "7654321"
+        sakRepository.save(
+            Sak(saksnummer = saksnummer, eierfogd = "4806", flytterFraEierfogder = setOf("4812", "4833")),
+        )
+
+        val lagretSak = sakRepository.findBySaksnummer(saksnummer)
+        lagretSak.shouldNotBeNull()
+        lagretSak.flytterFraEierfogder shouldBe setOf("4812", "4833")
+
+        sakRepository.save(lagretSak.copy(flytterFraEierfogder = emptySet()))
+
+        sakRepository.findBySaksnummer(saksnummer)!!.flytterFraEierfogder shouldBe emptySet()
+    }
 
     @Test
     fun `skal ikke hente avsluttet behandling selv om barn fortsatt er under behandling`() {

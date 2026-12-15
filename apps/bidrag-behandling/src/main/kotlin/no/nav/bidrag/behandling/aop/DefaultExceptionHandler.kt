@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.ResponseBody
 import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
+import org.springframework.web.server.ResponseStatusException
 import java.net.SocketException
 
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -97,6 +98,12 @@ class DefaultExceptionHandler {
         LOGGER.info { "Klient lukket tilkoblingen før responsen var ferdig sendt: ${exception.message}" }
         return ResponseEntity.status(HttpStatus.NO_CONTENT).build<Any>()
     }
+
+    @ResponseBody
+    @ExceptionHandler(ResponseStatusException::class)
+    fun handleResponseStatusException(exception: ResponseStatusException): ResponseEntity<*> = ResponseEntity
+        .status(exception.statusCode)
+        .body(exception.reason)
 
     @ResponseBody
     @ExceptionHandler(Exception::class)

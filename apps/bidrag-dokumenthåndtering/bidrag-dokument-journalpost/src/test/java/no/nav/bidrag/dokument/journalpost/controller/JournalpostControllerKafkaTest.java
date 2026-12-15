@@ -26,7 +26,7 @@ import no.nav.bidrag.dokument.journalpost.service.TokenInformationService;
 import no.nav.bidrag.dokument.journalpost.utils.CustomHeader;
 import no.nav.bidrag.transport.dokument.BehandleAvvikshendelseResponse;
 import no.nav.bidrag.transport.dokument.JournalpostHendelse;
-import no.nav.bidrag.transport.dokument.Sporingsdata;
+import no.nav.bidrag.transport.felles.Sporingsdata;
 import no.nav.security.token.support.spring.test.EnableMockOAuth2Server;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

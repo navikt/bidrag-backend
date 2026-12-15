@@ -599,7 +599,7 @@ class VedtakGrunnlagMapper(
                     periode =
                     ÅrMånedsperiode(
                         beregnFraDato,
-                        beregningTilDato,
+                        maxOfNullable(beregnFraDato, beregningTilDato),
                     ),
                     opphørsdato = opphørsdato,
                     stønadstype = stonadstype ?: Stønadstype.BIDRAG,

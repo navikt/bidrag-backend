@@ -74,11 +74,23 @@ class Vedtaksfiltrering {
     }
 
     /**
-     * Finner alle manuelle vedtak for en stønad
-     * @param vedtak samling vedtak for stønad som sendes inn til metoden
+     * Finner alle manuelle vedtak per stønad
+     * @param vedtak samling vedtak som sendes inn til metoden
      * @return Alle manuelle vedtak
      */
-    fun finneAlleManuelleVedtak(vedtak: Collection<VedtakForStønad>): List<VedtakForStønad> {
+    fun finneAlleManuelleVedtak(vedtak: Collection<VedtakForStønad>): List<VedtakForStønad> = vedtak
+        .groupBy {
+            Stønadsid(
+                type = it.stønadsendring.type,
+                kravhaver = it.stønadsendring.kravhaver,
+                skyldner = it.stønadsendring.skyldner,
+                sak = it.stønadsendring.sak,
+            )
+        }
+        .values
+        .flatMap { finneAlleManuelleVedtakForStønad(it) }
+
+    private fun finneAlleManuelleVedtakForStønad(vedtak: Collection<VedtakForStønad>): List<VedtakForStønad> {
         val iterator =
             Vedtaksiterator(
                 vedtak.filter { it.filtrereBortIrrelevanteVedtak() }
@@ -136,7 +148,7 @@ class Vedtaksfiltrering {
                 antallUtelatte++
             }
             if (antallUtelatte > 0) vedtak.copy(stønadsendring = vedtak.stønadsendring.copy(omgjørVedtakId = omgjortVedtaksid)) else vedtak
-        }
+        }.distinctBy { it.vedtaksid }
     }
 
     private fun VedtakForStønad.erOpprettetAvBatchEllerAldersjusteringIndeksregulering(): Boolean = kilde == Vedtakskilde.AUTOMATISK || type == Vedtakstype.INDEKSREGULERING || type == Vedtakstype.ALDERSJUSTERING

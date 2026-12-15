@@ -14,6 +14,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkClass
 import io.mockk.mockkConstructor
+import io.mockk.mockkObject
 import io.mockk.spyk
 import io.mockk.unmockkConstructor
 import io.mockk.verify

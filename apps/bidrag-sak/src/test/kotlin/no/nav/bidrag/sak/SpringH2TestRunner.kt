@@ -71,7 +71,10 @@ class SpringH2TestRunner {
 
     protected fun localhost(uri: String): String = UriComponentsBuilder.fromUriString(LOCALHOST + getPort()).pathSegment(uri).toUriString()
 
-    protected fun lokalTestToken(roller: List<String> = emptyList()): String {
+    protected fun lokalTestToken(
+        roller: List<String> = emptyList(),
+        idtyp: String? = null,
+    ): String {
         val iss = mockOAuth2Server.issuerUrl("aad")
         val newIssuer = iss.newBuilder().host("localhost").build()
         return mockOAuth2Server
@@ -83,7 +86,12 @@ class SpringH2TestRunner {
                     subject = "aud-localhost",
                     typeHeader = JOSEObjectType.JWT.type,
                     audience = listOf("aud-localhost"),
-                    claims = mapOf("iss" to newIssuer.toString(), "NAVident" to "AB12345", "roles" to roller),
+                    claims = buildMap {
+                        put("iss", newIssuer.toString())
+                        put("NAVident", "AB12345")
+                        put("roles", roller)
+                        idtyp?.let { put("idtyp", it) }
+                    },
                     3600,
                 ),
             ).serialize()

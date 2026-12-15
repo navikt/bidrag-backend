@@ -165,7 +165,7 @@ class ValiderBeregning(
     }
 
     fun Behandling.tilSærbidragAvslagskode(): Resultatkode? {
-        if (avslag != null || utgift == null || utgift?.utgiftsposter?.isEmpty() == true) return avslag
+        if (avslag != null || utgift == null || utgift?.utgiftsposter?.isEmpty() == true || (lesemodusVedtak != null && lesemodusVedtak?.resultatkodeSærbidrag?.erAvslag() == true)) return avslag
         val resultatkodeVedtak = lesemodusVedtak?.resultatkodeSærbidrag
         if (resultatkodeVedtak?.erAvslag() == true) return resultatkodeVedtak
         val delberegningUtgift = tilGrunnlagUtgift().innholdTilObjekt<DelberegningUtgift>()

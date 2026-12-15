@@ -7,7 +7,7 @@ enum class UnleashFeatures(
     val featureName: String,
     defaultValue: Boolean,
 ) {
-    DEBUG_LOGGING("debug_logging", false),
+    FLYTT_SAKSDATA_VED_ENHETSBYTTE("arbeidsflyt.flytt_saksdata_ved_enhetsbytte", false),
     ;
 
     private var defaultValue = false

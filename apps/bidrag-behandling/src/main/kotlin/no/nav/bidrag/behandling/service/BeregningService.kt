@@ -389,7 +389,7 @@ class BeregningService(
                 byggGrunnlagForSimuleringPrivatAvtale(behandling, grunnlagslisteSøknadsbarn.toSet())
             }
         return BidragsberegningOrkestratorRequestV2(
-            skalHensyntaLøpendeBidrag = UnleashFeatures.BEHANDLE_BARNEBIDRAG_FLERE_BARN_LØPENDE_BIDRAG.isEnabled,
+            skalHensyntaLøpendeBidrag = true,
             beregningsperiode = beregningsperiode,
             // I en klage eller omgjøring slutter beregningsperioden ved det opprinnelige vedtaket, og da brukes siste måned av perioden
             vedtaksmåned = if (behandling.erKlageEllerOmgjøring) null else YearMonth.now(),

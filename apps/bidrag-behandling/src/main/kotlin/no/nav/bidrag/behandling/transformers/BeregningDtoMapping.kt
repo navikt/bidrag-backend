@@ -1797,7 +1797,14 @@ fun List<GrunnlagDto>.byggGrunnlagForholdsmessigFordeling(
         ).filter {
             it.referanse.endsWith(BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX)
         }
-    val sumBidragTilBeregningSjekkMotEvnesprekk = sumBidragTilFordelingGrunnlagslisteEvnesprekk.finnFørsteSomOverlapper(periode)
+    val sumBidragTilBeregningSjekkMotEvnesprekk =
+        finnOgKonverterGrunnlagSomErReferertFraGrunnlagsreferanseListe<DelberegningSumBidragTilFordeling>(
+            Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
+            sluttberegning.grunnlagsreferanseListe,
+        ).filter {
+            it.referanse.endsWith(BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX)
+        }.finnFørsteSomOverlapper(periode)
+            ?: sumBidragTilFordelingGrunnlagslisteEvnesprekk.finnFørsteSomOverlapper(periode)
 
     val sumBidragTilBeregning =
         // Hvis lista er lengre enn 1 så betyr det at det er opprettet FF og at det finnes en bidrag til fordeling for sjekk mot beløpshistorikk og en annen del for endelig beregning av R-barn og søknadsbarn
@@ -1838,14 +1845,15 @@ fun List<GrunnlagDto>.byggGrunnlagForholdsmessigFordeling(
         delberegningEvneRevurderingsbarn = finnDelberegningEvneRevurderingsbarn(grunnlagsreferanseListe),
     )
 }
+
 internal fun List<InnholdMedReferanse<DelberegningSumBidragTilFordeling>>.finnFørsteSomOverlapper(
     periode: ÅrMånedsperiode,
 ): InnholdMedReferanse<DelberegningSumBidragTilFordeling>? = sortedByDescending { it.innhold.periode }.firstOrNull {
     val bidragTilFordelingPeriode = it.innhold.periode
-    // TODO: Erstatt dette med overlapper når den er fikset
     (bidragTilFordelingPeriode.til == null || periode.fom < bidragTilFordelingPeriode.til) &&
         (periode.til == null || bidragTilFordelingPeriode.fom < periode.til)
 }
+
 private fun List<GrunnlagDto>.byggForholdsmessigFordelingBeregningSumFordeling(
     fraGrunnlag: InnholdMedReferanse<DelberegningSumBidragTilFordeling>,
 ): ForholdsmessigFordelingBidragTilFordeling {
