@@ -462,6 +462,12 @@ enum class Resultatkode(
         fun Resultatkode.erAvvisning(): Boolean = erType(ResultatkodeType.AVVISNING)
 
         fun Resultatkode.erOpphør(): Boolean = erType(ResultatkodeType.OPPHØR)
+        fun Resultatkode.erManuellVedtak(): Boolean = listOf(
+            INNVILGET_VEDTAK,
+            VEDTAK_INNKREVING_AV_SÆRBIDRAG,
+            UTENLANDSK_AVGJØRELSE,
+            STADSFESTELSE,
+        ).contains(this)
 
         fun Resultatkode.erAvslag(): Boolean = erType(ResultatkodeType.AVSLAG) ||
             erType(ResultatkodeType.DIREKTE_AVSLAG)

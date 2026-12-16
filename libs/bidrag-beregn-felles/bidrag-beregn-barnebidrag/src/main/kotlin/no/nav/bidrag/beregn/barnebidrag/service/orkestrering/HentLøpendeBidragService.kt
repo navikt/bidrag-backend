@@ -13,6 +13,7 @@ import no.nav.bidrag.beregn.vedtak.Vedtaksfiltrering
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.beregning.Resultatkode.Companion.erAvslag
+import no.nav.bidrag.domene.enums.beregning.Resultatkode.Companion.erManuellVedtak
 import no.nav.bidrag.domene.enums.beregning.Resultatkode.Companion.erOpphør
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
@@ -168,6 +169,12 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
             val stønadsid = bidrag.tilStønadsid(bpIdent)
             bidrag.periodeListe.mapNotNull { manuelleVedtakData.finnManueltVedtakFor(stønadsid, it) }
         }.distinctBy { it.tilVedtakStønadsid(bpIdent) }
+            .filter {
+                val erManuellVedtak = it.stønadsendring.periodeListe.all {
+                    Resultatkode.fraKode(it.resultatkode)?.erManuellVedtak() == false
+                }
+                erManuellVedtak
+            }
 
         return relevanteManuelleVedtak.hentBeregningerPerVedtak(bpIdent, manuelleVedtakData).also {
             secureLogger.info { "Hentede beregningsdata i manuelle vedtak: $it" }
@@ -188,10 +195,11 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
             val vedtakDto = vedtakService.hentVedtak(vedtak.vedtaksid)
             val harSluttberegning = vedtakDto?.grunnlagListe?.any { it.type.name.startsWith("SLUTTBEREGNING_", ignoreCase = true) } ?: false
             if (!harSluttberegning && vedtak.kildeapplikasjon == "bisys") {
-                secureLogger.info { "Vedtak $vedtak fra Bisys har ingen sluttberegning, henter beregning fra BBM" }
+                secureLogger.info { "Vedtak $vedtak fra Bisys har ingen sluttberegning eller er manuell vedtak uten grunnlag, henter beregning fra BBM" }
                 vedtakFraBBM.add(vedtak)
                 return@mapNotNull null
             }
+
             vedtak.tilVedtakStønadsid(bpIdent) to finnAlleBeregningerIBidragVedtak(
                 vedtakForStønad = vedtak,
                 bpIdent = bpIdent,
