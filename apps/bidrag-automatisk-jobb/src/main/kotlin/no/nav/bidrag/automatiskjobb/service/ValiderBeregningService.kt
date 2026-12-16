@@ -21,6 +21,7 @@ import no.nav.bidrag.transport.behandling.belopshistorikk.response.StønadDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.VirkningstidspunktGrunnlag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.erRevurderingsbarn
 import no.nav.bidrag.transport.behandling.felles.grunnlag.hentPersonMedReferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
 import no.nav.bidrag.transport.behandling.felles.grunnlag.personObjekt
@@ -138,6 +139,7 @@ class ValiderBeregningService(
                     periode = resultat.periode,
                     saksnummer = stønadsendring.sak.verdi,
                     barnIdent = barnIdent,
+                    erRevurderingsbarn = resultat.erRevurderingsbarn,
                     stønadstype = stønadsendring.type,
                     gjeldendeVedtak = ValiderBeregningResultatData(
                         løpendeBidragAndreBarn = resultat.løpendeBidragVedtak.map { it.tilLøpendeBidragAndreBarnData() },

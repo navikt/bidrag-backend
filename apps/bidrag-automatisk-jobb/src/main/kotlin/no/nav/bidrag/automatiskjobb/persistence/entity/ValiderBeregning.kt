@@ -77,6 +77,7 @@ data class ValiderBeregningResultatData(
 data class ValiderBeregningAvvikData(
     val periode: ÅrMånedsperiode,
     val saksnummer: String,
+    val erRevurderingsbarn: Boolean = false,
     val barnIdent: String? = null,
     val stønadstype: Stønadstype? = null,
     @JsonAlias("resultatVedtak")

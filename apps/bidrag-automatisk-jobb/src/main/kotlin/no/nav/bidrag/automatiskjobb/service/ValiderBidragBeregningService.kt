@@ -34,6 +34,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutakursGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.VirkningstidspunktGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.bidragsmottaker
 import no.nav.bidrag.transport.behandling.felles.grunnlag.erPerson
+import no.nav.bidrag.transport.behandling.felles.grunnlag.erRevurderingsbarn
 import no.nav.bidrag.transport.behandling.felles.grunnlag.filtrerOgKonverterBasertPåEgenReferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.finnGyldigeGrunnlagForBarn
 import no.nav.bidrag.transport.behandling.felles.grunnlag.finnOgKonverterGrunnlagSomErReferertAv
@@ -256,6 +257,7 @@ class ValiderBidragBeregningService(
 
                     Beregningsavvik(
                         periode = bruddperiode,
+                        erRevurderingsbarn = beregningResultat.vedtakGrunnlagListe.hentPersonMedReferanse(barnRef)?.erRevurderingsbarn == true,
                         søknadsbarnReferanse = barnRef,
                         evnesprekkVedtak = evnesprekkVedtak,
                         evnesprekkNyBeregning = evnesprekkNyBeregning,
@@ -855,6 +857,7 @@ class ValiderBidragBeregningService(
     data class Beregningsavvik(
         val periode: ÅrMånedsperiode,
         val søknadsbarnReferanse: String,
+        val erRevurderingsbarn: Boolean,
         val evnesprekkVedtak: Boolean,
         val evnesprekkNyBeregning: Boolean,
         val bpEvneVedtak: BigDecimal? = null,
