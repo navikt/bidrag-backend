@@ -33,7 +33,9 @@ import no.nav.bidrag.sak.repository.BidragssakRepository
 import no.nav.bidrag.sak.repository.HendelseRepository
 import no.nav.bidrag.sak.repository.findByIdOrThrow
 import no.nav.bidrag.sak.util.TransactionHelper
+import no.nav.bidrag.transport.person.Identgruppe
 import no.nav.bidrag.transport.person.PersonDto
+import no.nav.bidrag.transport.person.PersonidentDto
 import no.nav.bidrag.transport.sak.OppdaterRollerISakRequest
 import no.nav.bidrag.transport.sak.OppdaterSakRequest
 import no.nav.bidrag.transport.sak.OpprettMidlertidligTilgangRequest
@@ -99,6 +101,7 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
             stubPerson(fnrBA3, LocalDate.now().minusYears(10))
 
             every { identConsumer.hentAlleIdenter(any()) }.answers { listOf(firstArg()) }
+            every { identConsumer.hentPersonidenter(any()) }.answers { listOf(PersonidentDto(firstArg(), false, Identgruppe.FOLKEREGISTERIDENT)) }
             every { identConsumer.hentGjeldendeIdent(any()) }.answers { firstArg() }
 
             // Sak 1: BA1/BA2 myndige -> har RM. BA3 umyndig -> kan være uten RM.
@@ -837,6 +840,35 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
         }
 
         @Test
+        fun `returnerer eksisterende sak når BP og BM er lagret med tidligere ident`() {
+            val bpTidligere = genererPersonident()
+            val bpNy = genererPersonident()
+            val bmTidligere = genererPersonident()
+            val bmNy = genererPersonident()
+            val ba = genererPersonident()
+
+            listOf(bpTidligere, bpNy, bmTidligere, bmNy).forEach { stubPerson(it, LocalDate.now().minusYears(30)) }
+            stubPerson(ba, LocalDate.now().minusYears(3))
+
+            fun forespørsel(
+                bm: Personident,
+                bp: Personident,
+            ) = OpprettSakRequest(
+                eierfogd = Enhetsnummer("1701"),
+                kategori = Sakskategori.NASJONAL,
+                konvensjon = Konvensjon.NI,
+                roller = setOf(RolleDto(bm, Rolletype.BIDRAGSMOTTAKER), RolleDto(bp, Rolletype.BIDRAGSPLIKTIG), RolleDto(ba, Rolletype.BARN)),
+            )
+            val eksisterendeSak = bidragssakService.opprettSak(forespørsel(bmTidligere, bpTidligere))
+
+            stubPersonidenter(historiske = mapOf(bpNy to bpTidligere, bmNy to bmTidligere))
+
+            val nySak = bidragssakService.opprettSak(forespørsel(bmNy, bpNy))
+
+            nySak.saksnummer shouldBe eksisterendeSak.saksnummer
+        }
+
+        @Test
         fun `test på at det opprettes ny sak hvis eksisterende sak er uten BM`() {
             val bp = genererPersonident()
             val ba = genererPersonident()
@@ -894,6 +926,7 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
         fun setUp() {
             clearMocks(identConsumer)
             every { identConsumer.hentAlleIdenter(any()) }.answers { listOf(firstArg()) }
+            every { identConsumer.hentPersonidenter(any()) }.answers { listOf(PersonidentDto(firstArg(), false, Identgruppe.FOLKEREGISTERIDENT)) }
             every { identConsumer.hentGjeldendeIdent(any()) }.answers { firstArg() }
             every { identConsumer.hentPersonInformasjon(any()) } returns null
         }
@@ -1012,6 +1045,7 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
         fun setUp() {
             clearMocks(identConsumer)
             every { identConsumer.hentAlleIdenter(any()) }.answers { listOf(firstArg()) }
+            every { identConsumer.hentPersonidenter(any()) }.answers { listOf(PersonidentDto(firstArg(), false, Identgruppe.FOLKEREGISTERIDENT)) }
             every { identConsumer.hentGjeldendeIdent(any()) }.answers { firstArg() }
             every { identConsumer.hentPersonInformasjon(any()) } returns null
         }
@@ -1209,6 +1243,13 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
             val ident = firstArg<String>()
             val gjeldendeIdent = gjeldendeFor[ident] ?: ident
             listOfNotNull(gjeldendeIdent, ident.takeIf { it != gjeldendeIdent }, historiskFor[ident]).distinct()
+        }
+        every { identConsumer.hentPersonidenter(any()) } answers {
+            val ident = firstArg<String>()
+            val gjeldendeIdent = gjeldendeFor[ident] ?: ident
+            listOfNotNull(gjeldendeIdent, ident.takeIf { it != gjeldendeIdent }, historiskFor[ident])
+                .distinct()
+                .map { PersonidentDto(it, it != gjeldendeIdent, Identgruppe.FOLKEREGISTERIDENT) }
         }
     }
 

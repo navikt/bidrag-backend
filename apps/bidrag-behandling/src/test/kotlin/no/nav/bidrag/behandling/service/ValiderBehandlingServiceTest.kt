@@ -34,6 +34,7 @@ import no.nav.bidrag.behandling.utils.testdata.testdataBarn2
 import no.nav.bidrag.commons.unleash.UnleashFeaturesProvider
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.rolle.Rolletype
+import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
@@ -116,8 +117,80 @@ class ValiderBehandlingServiceTest {
         expection.validerInneholderMelding("Bidragspliktig har løpende bidrag i utenlandsk valuta")
     }
 
+    @Test
+    fun `skal ikke validere SÆRBIDRAG når BP har utenlandssak og løpende bidrag i NOK`() {
+        // Given
+        disableUnleashFeature(UnleashFeatures.FATTE_VEDTAK_SÆRBIDRAG_UTENLANDSK_VALUTA)
+        every { bidragSakConsumer.hentSakerPerson(any()) } returns
+            listOf(opprettSakForBehandling(oppretteBehandling()).copy(kategori = Sakskategori.UTLAND))
+
+        // When
+        val begrunnelse =
+            validerBehandlingService.kanBehandlesINyLøsning(
+                opprettKanBehandlesINyLøsningRequest(),
+            )
+
+        // Then
+        begrunnelse shouldBe "Bidragspliktig har løpende bidrag i utenlandsk valuta"
+    }
+
+    @Test
+    fun `skal validere SÆRBIDRAG når BP har utenlandssak uten løpende bidrag`() {
+        // Given
+        disableUnleashFeature(UnleashFeatures.FATTE_VEDTAK_SÆRBIDRAG_UTENLANDSK_VALUTA)
+        every { bidragSakConsumer.hentSakerPerson(any()) } returns
+            listOf(opprettSakForBehandling(oppretteBehandling()).copy(kategori = Sakskategori.UTLAND))
+        every { bidragStønadConsumer.hentLøpendeBidrag(any()) } returns
+            LøpendeBidragssakerResponse(bidragssakerListe = emptyList())
+
+        // When
+        val begrunnelse =
+            validerBehandlingService.kanBehandlesINyLøsning(
+                opprettKanBehandlesINyLøsningRequest(),
+            )
+
+        // Then
+        begrunnelse shouldBe null
+    }
+
     @Nested
     inner class BidragValideringMVP1 {
+        @Test
+        fun `skal ikke validere BIDRAG når BP har utenlandssak og løpende bidrag i NOK`() {
+            // Given
+            disableUnleashFeature(UnleashFeatures.FATTE_VEDTAK_BARNEBIDRAG_UTENLANDSK_VALUTA)
+            every { bidragSakConsumer.hentSakerPerson(any()) } returns
+                listOf(opprettSakForBehandling(oppretteBehandling()).copy(kategori = Sakskategori.UTLAND))
+
+            // When
+            val begrunnelse =
+                validerBehandlingService.kanBehandlesINyLøsning(
+                    opprettBidragKanBehandlesINyLøsningRequest(),
+                )
+
+            // Then
+            begrunnelse shouldBe "Kan ikke fatte vedtak hvor BP har løpende bidrag med utenlandsk valuta"
+        }
+
+        @Test
+        fun `skal validere BIDRAG når BP har utenlandssak uten løpende bidrag`() {
+            // Given
+            disableUnleashFeature(UnleashFeatures.FATTE_VEDTAK_BARNEBIDRAG_UTENLANDSK_VALUTA)
+            every { bidragSakConsumer.hentSakerPerson(any()) } returns
+                listOf(opprettSakForBehandling(oppretteBehandling()).copy(kategori = Sakskategori.UTLAND))
+            every { bidragStønadConsumer.hentLøpendeBidrag(any()) } returns
+                LøpendeBidragssakerResponse(bidragssakerListe = emptyList())
+
+            // When
+            val begrunnelse =
+                validerBehandlingService.kanBehandlesINyLøsning(
+                    opprettBidragKanBehandlesINyLøsningRequest(),
+                )
+
+            // Then
+            begrunnelse shouldBe null
+        }
+
         @Test
         fun `skal validere gyldig BIDRAG`() {
             every { bidragStønadConsumer.hentAlleStønaderForBidragspliktig(any()) } returns

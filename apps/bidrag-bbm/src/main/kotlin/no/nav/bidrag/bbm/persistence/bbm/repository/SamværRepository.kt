@@ -8,12 +8,12 @@ import java.time.LocalDate
 
 interface SamværRepository : CrudRepository<Samvær, SamværId> {
     @Query(
-        "select sm from Samvær sm where sm.saksnummer = :saksnummer and sm.personidentBarn = :personidentBarn " +
+        "select sm from Samvær sm where sm.saksnummer = :saksnummer and sm.personidentBarn in :personidenterBarn " +
             "and sm.datoSøknad = :datoSøknad and sm.soknadstype in :søknadstyper order by sm.datoFom desc fetch first 1 row only",
     )
     fun finnSisteSamvær(
         saksnummer: String,
-        personidentBarn: String,
+        personidenterBarn: Collection<String>,
         datoSøknad: LocalDate,
         søknadstyper: List<String>,
     ): Samvær?
@@ -25,12 +25,12 @@ interface SamværRepository : CrudRepository<Samvær, SamværId> {
     fun finnAlleSamværForSaksnummer(saksnummer: String): List<Samvær>
 
     @Query(
-        "select sm from Samvær sm where sm.saksnummer = :saksnummer and sm.personidentBarn = :personidentBarn " +
+        "select sm from Samvær sm where sm.saksnummer = :saksnummer and sm.personidentBarn in :personidenterBarn " +
             "and sm.datoSøknad = :datoSøknad and sm.soknadstype in :søknadstyper order by sm.datoFom",
     )
     fun finnAlleSamvær(
         saksnummer: String,
-        personidentBarn: String,
+        personidenterBarn: Collection<String>,
         datoSøknad: LocalDate,
         søknadstyper: List<String>,
     ): List<Samvær>

@@ -6,10 +6,13 @@ import no.nav.bidrag.transport.dokument.forsendelse.OppdaterEttersendingsoppgave
 import org.springframework.http.HttpStatus
 import org.springframework.web.client.HttpClientErrorException
 
-fun OppdaterEttersendingsoppgaveRequest.valider(forsendelse: Forsendelse) {
+fun OppdaterEttersendingsoppgaveRequest.valider(
+    forsendelse: Forsendelse,
+    mottakerErGjelder: Boolean = forsendelse.gjelderIdent == forsendelse.mottaker?.ident,
+) {
     val feilliste = mutableListOf<String>()
 
-    if (forsendelse.gjelderIdent != forsendelse.mottaker?.ident) {
+    if (!mottakerErGjelder) {
         feilliste.add("Kan ikke opprette ettersendingsoppgave hvis gjelder er ulik mottaker")
     }
     if (ettersendelseForJournalpostId.isNotNullOrEmpty() && skjemaId.isNullOrEmpty()) {
