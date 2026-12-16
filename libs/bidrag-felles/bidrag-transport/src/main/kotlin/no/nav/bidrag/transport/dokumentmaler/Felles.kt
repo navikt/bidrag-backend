@@ -402,6 +402,8 @@ data class DokumentmalForholdsmessigFordelingBidragTilFordeling(
     val sumBidragTilFordelingPrivatAvtale: BigDecimal,
     val sumBidragSomIkkeKanFordeles: BigDecimal,
     val sumPrioriterteBidragTilFordeling: BigDecimal,
+    /** Summen evnen til BP vurderes mot i en begrenset revurdering. Null når den er lik sumBidragTilFordeling. */
+    val sumBidragTilEvnevurdering: BigDecimal? = null,
     val finnesBarnMedLøpendeBidragSomIkkeErSøknadsbarn: Boolean,
     val bidragTilFordelingAlle: List<DokumentmalForholdsmessigFordelingBidragTilFordelingBarn> = emptyList(),
 )

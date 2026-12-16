@@ -322,6 +322,12 @@ enum class Resultatkode(
         ResultatkodeType.BARNEBIDRAG,
     ),
 
+    // Perioden har ingen hjemmel til å endre bidraget, så det løpende bidraget videreføres
+    UENDRET_BIDRAG(
+        listOf(BisysResultatkode("UEB")),
+        ResultatkodeType.BARNEBIDRAG,
+    ),
+
     INNVILGET_VEDTAK(
         listOf(BisysResultatkode("IV")),
         ResultatkodeType.BARNEBIDRAG,

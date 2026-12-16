@@ -17,6 +17,7 @@ import jakarta.persistence.ManyToOne
 import jakarta.persistence.OneToMany
 import no.nav.bidrag.behandling.database.datamodell.extensions.ÅrsakConverter
 import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordelingRolle
+import no.nav.bidrag.behandling.database.datamodell.json.VarsletHjemmel
 import no.nav.bidrag.behandling.dto.grunnlag.PersonStønad
 import no.nav.bidrag.behandling.oppdateringAvBoforholdFeilet
 import no.nav.bidrag.behandling.service.forholdsmessigfordeling.tilFFBarnDetaljer
@@ -128,6 +129,10 @@ open class Rolle(
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "jsonb", name = "forholdsmessig_fordeling")
     open var forholdsmessigFordeling: ForholdsmessigFordelingRolle? = null,
+    // Hjemler saksbehandler har varslet partene om, utover hjemmelen som følger av søknadstypen
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "jsonb", name = "varslet_hjemmel")
+    open var varsletHjemmelListe: List<VarsletHjemmel> = emptyList(),
 ) {
     var harGebyrsøknad
         get() = harGebyrsøknadColumn || gebyr?.gebyrSøknader?.isNotEmpty() == true
@@ -363,6 +368,7 @@ open class Rolle(
         innkrevesFraDato = this.innkrevesFraDato,
         stønadstype = this.stønadstype,
         forholdsmessigFordeling = this.forholdsmessigFordeling,
+        varsletHjemmelListe = this.varsletHjemmelListe.toList(),
     )
 }
 

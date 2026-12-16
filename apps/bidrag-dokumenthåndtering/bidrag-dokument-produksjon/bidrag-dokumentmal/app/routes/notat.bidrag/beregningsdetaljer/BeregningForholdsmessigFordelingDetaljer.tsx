@@ -14,6 +14,28 @@ import Person from "~/components/Person";
 import { BeregningBarn } from "~/types/commonTypes";
 import { BeregnetBidragBarnDto } from "~/types/Api";
 
+// I en begrenset revurdering vurderes evnen mot sumBidragTilEvnevurdering, der bidrag som bare kan endres etter forskotteringsloven § 3
+// er redusert til forskuddet. Ellers vurderes evnen mot total andel av U.
+const tekstEvneMotBidrag = (
+  evne: number,
+  sumFordeling: {
+    sumBidragTilFordeling: number;
+    sumBidragTilEvnevurdering?: number;
+  },
+  harNokEvne: boolean,
+) => {
+  const tilstrekkelig = harNokEvne
+    ? "er tilstrekkelig"
+    : "er ikke tilstrekkelig";
+  if (sumFordeling.sumBidragTilEvnevurdering != null) {
+    const fordeles = harNokEvne
+      ? ""
+      : ` Evnen fordeles etter total andel av U på ${formatterBeløpForBeregning(sumFordeling.sumBidragTilFordeling)}.`;
+    return `Evnen på ${formatterBeløpForBeregning(evne)} ${tilstrekkelig} for å dekke bidragene på ${formatterBeløpForBeregning(sumFordeling.sumBidragTilEvnevurdering)}, når bidrag som bare kan endres etter forskotteringsloven § 3 er redusert til forskuddet.${fordeles}`;
+  }
+  return `Evnen på ${formatterBeløpForBeregning(evne)} ${tilstrekkelig} for å dekke total andel av U på ${formatterBeløpForBeregning(sumFordeling.sumBidragTilFordeling)}.`;
+};
+
 export const BeregningForholdsmessigFordeling = () => {
   const {
     sluttberegning,
@@ -131,7 +153,10 @@ export const BeregningForholdsmessigFordelingRevurdering = () => {
       delberegningBidragsevne.bidragsevne,
       delberegningBidragsevne.sumInntekt25Prosent,
   );
-  const erNokEvne = evne >= beregningFordelingAvBidrag.sumBidragTilFordeling;
+  const erNokEvne =
+    evne >=
+    (beregningFordelingAvBidrag.sumBidragTilEvnevurdering ??
+      beregningFordelingAvBidrag.sumBidragTilFordeling);
 
   function renderFFBeregning() {
     if (!kanFatteVedtakForRevurderingsbarn) {
@@ -162,12 +187,8 @@ export const BeregningForholdsmessigFordelingRevurdering = () => {
                 />
             )}
             <p className="mt-2">
-              Evnen på {formatterBeløpForBeregning(evne)} er tilstrekkelig for å
-              dekke total andel av U på{" "}
-              {formatterBeløpForBeregning(
-                  beregningFordelingAvBidrag.sumBidragTilFordeling,
-              )}
-              . Det vil derfor ikke fattes vedtak for revurderingsbarn.
+              {tekstEvneMotBidrag(evne, beregningFordelingAvBidrag, true)} Det
+              vil derfor ikke fattes vedtak for revurderingsbarn.
             </p>
           </>
       );
@@ -194,8 +215,8 @@ export const BeregningForholdsmessigFordelingRevurdering = () => {
           />
           <p className="mt-2">
             {!erNokEvne
-                ? `Evnen på ${formatterBeløpForBeregning(evne)} er ikke tilstrekkelig for å dekke total andel av U på ${formatterBeløpForBeregning(beregningFordelingAvBidrag.sumBidragTilFordeling)}.${erSistePeriode ? " Det anbefales derfor å fatte vedtak for revurderingsbarn." : ""}`
-                : `Evnen på ${formatterBeløpForBeregning(evne)} er tilstrekkelig for å dekke total andel av U på ${formatterBeløpForBeregning(beregningFordelingAvBidrag.sumBidragTilFordeling)}.${erSistePeriode ? " Det anbefales derfor å ikke fatte vedtak for revurderingsbarn." : ""}`}
+                ? `${tekstEvneMotBidrag(evne, beregningFordelingAvBidrag, false)}${erSistePeriode ? " Det anbefales derfor å fatte vedtak for revurderingsbarn." : ""}`
+                : `${tekstEvneMotBidrag(evne, beregningFordelingAvBidrag, true)}${erSistePeriode ? " Det anbefales derfor å ikke fatte vedtak for revurderingsbarn." : ""}`}
           </p>
         </div>
     );
@@ -378,9 +399,7 @@ export const BeregningForholdsmessigFordelingSøknadsbarn = () => {
                 />
             )}
             <p className="mt-2">
-              Evnen på {formatterBeløpForBeregning(evne)} er tilstrekkelig for å
-              dekke total andel av U på{" "}
-              {formatterBeløpForBeregning(sumFordeling.sumBidragTilFordeling)}
+              {tekstEvneMotBidrag(evne, sumFordeling, true)}
             </p>
           </>
       );

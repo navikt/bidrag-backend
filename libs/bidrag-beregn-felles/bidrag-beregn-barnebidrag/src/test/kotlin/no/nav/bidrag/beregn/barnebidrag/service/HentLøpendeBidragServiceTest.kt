@@ -12,8 +12,12 @@ import no.nav.bidrag.beregn.barnebidrag.service.external.BeregningVedtakConsumer
 import no.nav.bidrag.beregn.barnebidrag.service.external.VedtakService
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.HentLøpendeBidragService
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.LøpendeBidragOgBeregninger
+import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.OmgjøringAvStønad
+import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.delVedBeregningsbrudd
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.filtrerVedtakMotBeregningsperiode
+import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.finnBeregningForPeriode
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.tilBeregnGrunnlag
+import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.tilOmgjorteVedtak
 import no.nav.bidrag.beregn.barnebidrag.testdata.hentVedtak3
 import no.nav.bidrag.beregn.barnebidrag.testdata.hentVedtak5
 import no.nav.bidrag.beregn.barnebidrag.testdata.opprettBeregningResponsBBM
@@ -501,6 +505,404 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
             { assertThat(resultat).hasSize(1) },
             { assertThat(resultat[0].stønadsendring.periodeListe[0].periode.fom).isEqualTo(YearMonth.of(2024, 7)) },
         )
+    }
+
+    private fun vedtakForStønad(
+        vedtaksid: Int,
+        periodeFom: YearMonth,
+        resultatkode: String = "KBB",
+        omgjørVedtakId: Int? = null,
+        periodeTil: YearMonth? = null,
+    ): VedtakForStønad {
+        val vedtak = opprettVedtakForStønadBidragsberegning(
+            skyldner = personIdentBidragspliktig,
+            kravhaver = personIdentSøknadsbarn1,
+            mottaker = personIdentBidragsmottaker,
+            sak = saksnummer,
+            beregnetBeløp = BigDecimal.valueOf(5000),
+        )
+        return vedtak.copy(
+            vedtaksid = vedtaksid,
+            stønadsendring = vedtak.stønadsendring.copy(
+                omgjørVedtakId = omgjørVedtakId,
+                periodeListe = vedtak.stønadsendring.periodeListe.map {
+                    it.copy(periode = ÅrMånedsperiode(periodeFom, periodeTil), resultatkode = resultatkode)
+                },
+            ),
+        )
+    }
+
+    private fun omgjøringSøknadsbarn1(omgjøring: Pair<Int, Int>) = mapOf(
+        OmgjøringAvStønad(Stønadstype.BIDRAG, Personident(personIdentSøknadsbarn1), Saksnummer(saksnummer), omgjøring.first) to omgjøring.second,
+    )
+
+    private fun stønadsidSøknadsbarn1() = Stønadsid(
+        type = Stønadstype.BIDRAG,
+        kravhaver = Personident(personIdentSøknadsbarn1),
+        skyldner = Personident(personIdentBidragspliktig),
+        sak = Saksnummer(saksnummer),
+    )
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `filtrerVedtakMotBeregningsperiode skal ta med vedtaket før et vedtak med uendret bidrag`() {
+        val beregningsperiode = ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2025, 6))
+        val stønadOgVedtakListe = mapOf(
+            stønadsidSøknadsbarn1() to listOf(
+                vedtakForStønad(vedtaksid = 3, periodeFom = YearMonth.of(2024, 7), resultatkode = "UEB"),
+                vedtakForStønad(vedtaksid = 2, periodeFom = YearMonth.of(2023, 1)),
+                vedtakForStønad(vedtaksid = 1, periodeFom = YearMonth.of(2022, 1)),
+            ),
+        )
+
+        val resultat = stønadOgVedtakListe.filtrerVedtakMotBeregningsperiode(beregningsperiode)
+
+        resultat.map { it.vedtaksid } shouldBe listOf(3, 2)
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `filtrerVedtakMotBeregningsperiode skal ta med vedtaket før det omgjorte vedtaket når omgjøringen har uendret bidrag`() {
+        val beregningsperiode = ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2025, 6))
+        val stønadOgVedtakListe = mapOf(
+            stønadsidSøknadsbarn1() to listOf(
+                vedtakForStønad(vedtaksid = 4, periodeFom = YearMonth.of(2024, 7), resultatkode = "UEB", omgjørVedtakId = 3),
+                vedtakForStønad(vedtaksid = 3, periodeFom = YearMonth.of(2024, 7)),
+                vedtakForStønad(vedtaksid = 2, periodeFom = YearMonth.of(2023, 1)),
+                vedtakForStønad(vedtaksid = 1, periodeFom = YearMonth.of(2022, 1)),
+            ),
+        )
+
+        val resultat = stønadOgVedtakListe.filtrerVedtakMotBeregningsperiode(beregningsperiode)
+
+        resultat.map { it.vedtaksid } shouldBe listOf(4, 3, 2)
+    }
+
+    private fun beregning(
+        vedtaksid: Int,
+        periodeFom: YearMonth,
+        samværsklasse: Samværsklasse?,
+        uendretBidrag: Boolean = false,
+        periodeTil: YearMonth? = null,
+    ) = BidragBeregningResponsDto.BidragBeregning(
+        periode = ÅrMånedsperiode(periodeFom, periodeTil),
+        saksnummer = saksnummer,
+        personidentBarn = Personident(personIdentSøknadsbarn1),
+        datoSøknad = LocalDate.now(),
+        beregnetBeløp = BigDecimal.valueOf(5000),
+        faktiskBeløp = BigDecimal.valueOf(5000),
+        beløpSamvær = BigDecimal.ZERO,
+        stønadstype = Stønadstype.BIDRAG,
+        samværsklasse = samværsklasse,
+        vedtaksid = vedtaksid,
+        erVedtakKildeBBM = false,
+        uendretBidrag = uendretBidrag,
+    )
+
+    private fun løpendeBidragSøknadsbarn1() = LøpendeBidrag(
+        sak = Saksnummer(saksnummer),
+        type = Stønadstype.BIDRAG,
+        kravhaver = Personident(personIdentSøknadsbarn1),
+        mottaker = Personident(personIdentBidragsmottaker),
+        periodeListe = emptyList(),
+    )
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `finnBeregningForPeriode skal hente beregningen fra vedtaket før når perioden har uendret bidrag`() {
+        val løpendeBidragOgBeregninger = LøpendeBidragOgBeregninger(
+            beregnetBeløpListe = BidragBeregningResponsDto(
+                listOf(
+                    beregning(vedtaksid = 3, periodeFom = YearMonth.of(2024, 1), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_3),
+                    beregning(vedtaksid = 3, periodeFom = YearMonth.of(2024, 7), samværsklasse = null, uendretBidrag = true),
+                    beregning(vedtaksid = 2, periodeFom = YearMonth.of(2023, 1), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2),
+                    beregning(vedtaksid = 1, periodeFom = YearMonth.of(2022, 1), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1),
+                ),
+            ),
+            løpendeBidragListe = emptyList(),
+        )
+
+        val uendretPeriode = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 7))
+        val beregnetPeriode = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 1))
+
+        assertSoftly {
+            uendretPeriode?.vedtaksid shouldBe 2
+            uendretPeriode?.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
+            beregnetPeriode?.vedtaksid shouldBe 3
+        }
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `finnBeregningForPeriode skal bruke beregningen i det nyeste vedtaket når et eldre vedtak har en periode med senere fra-dato`() {
+        val løpendeBidragOgBeregninger = LøpendeBidragOgBeregninger(
+            beregnetBeløpListe = BidragBeregningResponsDto(
+                listOf(
+                    beregning(vedtaksid = 3, periodeFom = YearMonth.of(2024, 7), samværsklasse = null, uendretBidrag = true),
+                    beregning(vedtaksid = 2, periodeFom = YearMonth.of(2024, 4), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2),
+                    beregning(vedtaksid = 3, periodeFom = YearMonth.of(2024, 1), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_3),
+                    beregning(vedtaksid = 2, periodeFom = YearMonth.of(2023, 1), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1),
+                ),
+            ),
+            løpendeBidragListe = emptyList(),
+            vedtakstidspunkt = mapOf(3 to LocalDateTime.parse("2024-08-01T00:00:00"), 2 to LocalDateTime.parse("2023-01-01T00:00:00")),
+        )
+
+        val beregnetPeriode = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 5))
+        val uendretPeriode = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 7))
+
+        assertSoftly {
+            // Mai har en egen beregning i vedtak 3, som erstatter vedtak 2 fra januar
+            beregnetPeriode?.vedtaksid shouldBe 3
+            // Juli har uendret bidrag i vedtak 3, og beregningen hentes fra vedtak 2
+            uendretPeriode?.vedtaksid shouldBe 2
+            uendretPeriode?.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
+        }
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `finnBeregningForPeriode skal bruke beregningen i et eldre vedtak etter slutten av et tidsavgrenset nyere vedtak`() {
+        val løpendeBidragOgBeregninger = LøpendeBidragOgBeregninger(
+            beregnetBeløpListe = BidragBeregningResponsDto(
+                listOf(
+                    beregning(vedtaksid = 2, periodeFom = YearMonth.of(2024, 5), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2),
+                    beregning(
+                        vedtaksid = 3,
+                        periodeFom = YearMonth.of(2024, 3),
+                        samværsklasse = Samværsklasse.SAMVÆRSKLASSE_3,
+                        periodeTil = YearMonth.of(2024, 7),
+                    ),
+                    beregning(
+                        vedtaksid = 3,
+                        periodeFom = YearMonth.of(2024, 1),
+                        samværsklasse = null,
+                        uendretBidrag = true,
+                        periodeTil = YearMonth.of(2024, 3),
+                    ),
+                ),
+            ),
+            løpendeBidragListe = emptyList(),
+            vedtakstidspunkt = mapOf(3 to LocalDateTime.parse("2024-08-01T00:00:00"), 2 to LocalDateTime.parse("2023-01-01T00:00:00")),
+        )
+
+        val iPeriodenTilNyereVedtak = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 6))
+        val etterNyereVedtak = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 7))
+
+        assertSoftly {
+            // Juni har en egen beregning i vedtak 3, som erstatter vedtak 2
+            iPeriodenTilNyereVedtak?.vedtaksid shouldBe 3
+            // Vedtak 3 slutter i juli, og da gjelder beregningen i vedtak 2 fra mai
+            etterNyereVedtak?.vedtaksid shouldBe 2
+        }
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `finnBeregningForPeriode skal bruke en beregning som dekker måneden framfor en utløpt periode med senere fra-dato`() {
+        val løpendeBidragOgBeregninger = LøpendeBidragOgBeregninger(
+            beregnetBeløpListe = BidragBeregningResponsDto(
+                listOf(
+                    beregning(
+                        vedtaksid = 3,
+                        periodeFom = YearMonth.of(2024, 3),
+                        samværsklasse = Samværsklasse.SAMVÆRSKLASSE_3,
+                        periodeTil = YearMonth.of(2024, 7),
+                    ),
+                    beregning(
+                        vedtaksid = 3,
+                        periodeFom = YearMonth.of(2024, 1),
+                        samværsklasse = null,
+                        uendretBidrag = true,
+                        periodeTil = YearMonth.of(2024, 3),
+                    ),
+                    beregning(vedtaksid = 2, periodeFom = YearMonth.of(2023, 1), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2),
+                ),
+            ),
+            løpendeBidragListe = emptyList(),
+            vedtakstidspunkt = mapOf(3 to LocalDateTime.parse("2024-08-01T00:00:00"), 2 to LocalDateTime.parse("2023-01-01T00:00:00")),
+        )
+
+        val beregning = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 7))
+
+        // Vedtak 3 slutter i juli, og da gjelder den åpne beregningen i vedtak 2
+        beregning?.vedtaksid shouldBe 2
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `delVedBeregningsbrudd skal dele en periode med uendret bidrag der beregningen i vedtaket før skifter`() {
+        val løpendeBidragOgBeregninger = LøpendeBidragOgBeregninger(
+            beregnetBeløpListe = BidragBeregningResponsDto(
+                listOf(
+                    beregning(
+                        vedtaksid = 4,
+                        periodeFom = YearMonth.of(2024, 1),
+                        samværsklasse = null,
+                        uendretBidrag = true,
+                        periodeTil = YearMonth.of(2025, 1),
+                    ),
+                    beregning(vedtaksid = 2, periodeFom = YearMonth.of(2024, 7), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2),
+                    beregning(
+                        vedtaksid = 2,
+                        periodeFom = YearMonth.of(2023, 1),
+                        samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1,
+                        periodeTil = YearMonth.of(2024, 7),
+                    ),
+                ),
+            ),
+            løpendeBidragListe = emptyList(),
+        )
+        val helårsperiode = ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2025, 1))
+
+        val delperioder = løpendeBidragOgBeregninger.delVedBeregningsbrudd(løpendeBidragSøknadsbarn1(), helårsperiode)
+
+        assertSoftly {
+            delperioder shouldBe listOf(
+                ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2024, 7)),
+                ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2025, 1)),
+            )
+            delperioder.map { løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), it.fom)?.samværsklasse } shouldBe
+                listOf(Samværsklasse.SAMVÆRSKLASSE_1, Samværsklasse.SAMVÆRSKLASSE_2)
+            // En periode uten uendret bidrag deles ikke
+            løpendeBidragOgBeregninger.delVedBeregningsbrudd(
+                løpendeBidragSøknadsbarn1(),
+                ÅrMånedsperiode(YearMonth.of(2023, 1), YearMonth.of(2024, 1)),
+            ) shouldHaveSize 1
+        }
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `delVedBeregningsbrudd skal dele en periode med uendret bidrag der en tidsavgrenset beregning i vedtaket før slutter`() {
+        val løpendeBidragOgBeregninger = LøpendeBidragOgBeregninger(
+            beregnetBeløpListe = BidragBeregningResponsDto(
+                listOf(
+                    beregning(
+                        vedtaksid = 4,
+                        periodeFom = YearMonth.of(2024, 1),
+                        samværsklasse = null,
+                        uendretBidrag = true,
+                        periodeTil = YearMonth.of(2025, 1),
+                    ),
+                    beregning(
+                        vedtaksid = 3,
+                        periodeFom = YearMonth.of(2024, 3),
+                        samværsklasse = Samværsklasse.SAMVÆRSKLASSE_3,
+                        periodeTil = YearMonth.of(2024, 7),
+                    ),
+                    beregning(vedtaksid = 2, periodeFom = YearMonth.of(2023, 1), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2),
+                ),
+            ),
+            løpendeBidragListe = emptyList(),
+        )
+
+        val delperioder = løpendeBidragOgBeregninger.delVedBeregningsbrudd(
+            løpendeBidragSøknadsbarn1(),
+            ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2025, 1)),
+        )
+
+        assertSoftly {
+            delperioder shouldBe listOf(
+                ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2024, 3)),
+                ÅrMånedsperiode(YearMonth.of(2024, 3), YearMonth.of(2024, 7)),
+                ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2025, 1)),
+            )
+            delperioder.map { løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), it.fom)?.vedtaksid } shouldBe
+                listOf(2, 3, 2)
+        }
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `filtrerVedtakMotBeregningsperiode skal fortsette forbi et vedtak som er utløpt ved starten av beregningsperioden`() {
+        val vedtak = listOf(
+            vedtakForStønad(vedtaksid = 4, periodeFom = YearMonth.of(2024, 1), resultatkode = "UEB"),
+            vedtakForStønad(vedtaksid = 3, periodeFom = YearMonth.of(2024, 3), periodeTil = YearMonth.of(2024, 7)),
+            vedtakForStønad(vedtaksid = 2, periodeFom = YearMonth.of(2023, 1)),
+            vedtakForStønad(vedtaksid = 1, periodeFom = YearMonth.of(2022, 1)),
+        )
+
+        val resultat = mapOf(stønadsidSøknadsbarn1() to vedtak)
+            .filtrerVedtakMotBeregningsperiode(ÅrMånedsperiode(YearMonth.of(2024, 7), null))
+
+        // Vedtak 3 slutter i juli og dekker ikke starten av beregningsperioden. Vedtak 2 gjør det, og søket stopper der.
+        resultat.map { it.vedtaksid } shouldBe listOf(4, 3, 2)
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `tilOmgjorteVedtak skal holde omgjøringene fra hverandre når ett vedtak omgjør ulike vedtak for ulike barn`() {
+        val omgjøringBarn1 = vedtakForStønad(vedtaksid = 4, periodeFom = YearMonth.of(2024, 7), omgjørVedtakId = 3)
+        val omgjøringBarn2 = vedtakForStønad(vedtaksid = 4, periodeFom = YearMonth.of(2024, 7), omgjørVedtakId = 2).let {
+            it.copy(stønadsendring = it.stønadsendring.copy(kravhaver = Personident(personIdentSøknadsbarn2)))
+        }
+
+        val omgjorteVedtak = listOf(omgjøringBarn1, omgjøringBarn2).tilOmgjorteVedtak()
+
+        assertSoftly {
+            omgjorteVedtak[OmgjøringAvStønad(Stønadstype.BIDRAG, Personident(personIdentSøknadsbarn1), Saksnummer(saksnummer), 4)] shouldBe 3
+            omgjorteVedtak[OmgjøringAvStønad(Stønadstype.BIDRAG, Personident(personIdentSøknadsbarn2), Saksnummer(saksnummer), 4)] shouldBe 2
+        }
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `finnBeregningForPeriode skal hente beregningen fra vedtaket før det omgjorte vedtaket når omgjøringen har uendret bidrag`() {
+        val løpendeBidragOgBeregninger = LøpendeBidragOgBeregninger(
+            beregnetBeløpListe = BidragBeregningResponsDto(
+                listOf(
+                    beregning(vedtaksid = 4, periodeFom = YearMonth.of(2024, 7), samværsklasse = null, uendretBidrag = true),
+                    beregning(vedtaksid = 3, periodeFom = YearMonth.of(2024, 7), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_3),
+                    beregning(vedtaksid = 2, periodeFom = YearMonth.of(2023, 1), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2),
+                ),
+            ),
+            løpendeBidragListe = emptyList(),
+            omgjorteVedtak = omgjøringSøknadsbarn1(4 to 3),
+        )
+
+        val beregning = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 7))
+
+        beregning?.vedtaksid shouldBe 2
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `finnBeregningForPeriode skal ikke bruke det omgjorte vedtaket når det har en periode med senere fra-dato enn omgjøringen med uendret bidrag`() {
+        val løpendeBidragOgBeregninger = LøpendeBidragOgBeregninger(
+            beregnetBeløpListe = BidragBeregningResponsDto(
+                listOf(
+                    beregning(vedtaksid = 3, periodeFom = YearMonth.of(2024, 7), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_3),
+                    beregning(vedtaksid = 4, periodeFom = YearMonth.of(2024, 1), samværsklasse = null, uendretBidrag = true),
+                    beregning(vedtaksid = 2, periodeFom = YearMonth.of(2023, 1), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2),
+                ),
+            ),
+            løpendeBidragListe = emptyList(),
+            omgjorteVedtak = omgjøringSøknadsbarn1(4 to 3),
+        )
+
+        val beregning = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 8))
+
+        beregning?.vedtaksid shouldBe 2
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `finnBeregningForPeriode skal ikke gi beregningen fra det omgjorte vedtaket når det ikke finnes et vedtak før`() {
+        val løpendeBidragOgBeregninger = LøpendeBidragOgBeregninger(
+            beregnetBeløpListe = BidragBeregningResponsDto(
+                listOf(
+                    beregning(vedtaksid = 4, periodeFom = YearMonth.of(2024, 7), samværsklasse = null, uendretBidrag = true),
+                    beregning(vedtaksid = 3, periodeFom = YearMonth.of(2024, 7), samværsklasse = Samværsklasse.SAMVÆRSKLASSE_3),
+                ),
+            ),
+            løpendeBidragListe = emptyList(),
+            omgjorteVedtak = omgjøringSøknadsbarn1(4 to 3),
+        )
+
+        val beregning = løpendeBidragOgBeregninger.finnBeregningForPeriode(løpendeBidragSøknadsbarn1(), YearMonth.of(2024, 7))
+
+        beregning shouldBe null
     }
 
     @Test

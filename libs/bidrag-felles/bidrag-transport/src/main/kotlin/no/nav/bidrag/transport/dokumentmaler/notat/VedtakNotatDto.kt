@@ -9,6 +9,7 @@ import no.nav.bidrag.domene.enums.barnetilsyn.Skolealder
 import no.nav.bidrag.domene.enums.barnetilsyn.Tilsynstype
 import no.nav.bidrag.domene.enums.behandling.Behandlingstema
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
+import no.nav.bidrag.domene.enums.behandling.HjemmelEgetTiltak
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.beregning.Resultatkode.Companion.erAvvisning
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
@@ -374,6 +375,20 @@ data class NotatVirkningstidspunktDto(
     val barn: List<NotatVirkningstidspunktBarnDto>,
 )
 
+data class NotatVarsletHjemmelDto(
+    val hjemmel: HjemmelEgetTiltak,
+    @Schema(type = "string", example = "2025-12")
+    @JsonFormat(pattern = "yyyy-MM")
+    val gjelderFra: YearMonth,
+) {
+    val hjemmelVisningsnavn get() =
+        when (hjemmel) {
+            HjemmelEgetTiltak.FORSKOTTERINGSLOVEN_PARAGRAF_3 -> "Forskotteringsloven § 3"
+            HjemmelEgetTiltak.BARNELOVA_PARAGRAF_70_SJETTE_LEDD -> "Barnelova § 70 sjette ledd (barnetillegg)"
+            HjemmelEgetTiltak.BARNELOVA_PARAGRAF_75_ANDRE_LEDD -> "Barnelova § 75 andre ledd (forholdsmessig fordeling)"
+        }
+}
+
 data class NotatVirkningstidspunktBarnDto(
     val rolle: DokumentmalPersonDto,
     val stønadstype: Stønadstype?,
@@ -404,6 +419,8 @@ data class NotatVirkningstidspunktBarnDto(
     val begrunnelseVurderingAvSkolegang: NotatBegrunnelseDto? = null,
     @Deprecated("Bruk begrunnelse", replaceWith = ReplaceWith("begrunnelse"))
     val notat: NotatBegrunnelseDto = begrunnelse,
+    @Schema(description = "Hjemler partene er varslet om for barnet, når Nav har tatt opp bidraget på eget initiativ")
+    val varsletHjemmel: List<NotatVarsletHjemmelDto> = emptyList(),
 ) {
     @get:Schema(name = "behandlingstypeVisningsnavn")
     val behandlingstypeVisningsnavn get() = behandlingstype?.visningsnavn?.intern
@@ -494,6 +511,8 @@ data class NotatGebyrDetaljerDto(
     val beløpGebyrsats: BigDecimal,
     @Schema(deprecated = true)
     val rolle: DokumentmalPersonDto,
+    @Schema(description = "Gebyr er ikke beregnet ilagt fordi bidraget er tatt opp etter forskotteringsloven og ikke fastsettes for første gang")
+    val ikkeFørstegangsfastsettelse: Boolean = false,
 ) {
     val erManueltOverstyrt get() = beregnetIlagtGebyr != endeligIlagtGebyr
     val gebyrResultatVisningsnavn get() =

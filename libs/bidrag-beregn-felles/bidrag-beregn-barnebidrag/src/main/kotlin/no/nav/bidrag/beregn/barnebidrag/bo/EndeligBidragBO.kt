@@ -24,6 +24,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.Grunnlagsreferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutaPar
+import no.nav.bidrag.transport.behandling.felles.grunnlag.VarsletHjemmelGrunnlag
 import java.math.BigDecimal
 import java.util.Collections.emptyList
 
@@ -196,6 +197,8 @@ data class BidragTilFordelingPeriodeGrunnlag(
     val samværsfradragDelberegningPeriodeGrunnlagListe: List<SamværsfradragDelberegningPeriodeGrunnlag>,
     val bidragspliktigesAndelDeltBostedDelberegningPeriodeGrunnlagListe: List<BidragspliktigesAndelDeltBostedDelberegningPeriodeGrunnlag>,
     val bostatusPeriodeGrunnlagListe: List<BostatusPeriodeGrunnlag>,
+    val begrensetRevurderingPeriodeGrunnlag: BegrensetRevurderingV2PeriodeGrunnlag? = null,
+    val forholdsmessigFordelingHjemmelGrunnlag: ForholdsmessigFordelingHjemmelGrunnlag? = null,
 )
 
 data class BidragTilFordelingPeriodeResultat(val periode: ÅrMånedsperiode, val resultat: BidragTilFordelingBeregningResultat)
@@ -207,7 +210,17 @@ data class BidragTilFordelingBeregningGrunnlag(
     val samværsfradragBeregningGrunnlag: SamværsfradragDelberegningBeregningGrunnlag,
     val bidragspliktigesAndelDeltBostedBeregningGrunnlag: BidragspliktigesAndelDeltBostedDelberegningBeregningGrunnlag?,
     val søknadsbarnetBorHosBpGrunnlag: SøknadsbarnetBorHosBpGrunnlag,
+    /** Satt når forskotteringsloven § 3 er eneste hjemmel til å endre bidraget i perioden */
+    val forskuddBeregningGrunnlag: ForskuddBeregningGrunnlag? = null,
+    /** Satt når en begrenset revurdering ikke har hjemmel til å endre bidraget i perioden */
+    val løpendeBidragUtenHjemmelBeregningGrunnlag: LøpendeBidragUtenHjemmelBeregningGrunnlag? = null,
 )
+
+/** @param løpendeBidrag bidraget som løper for barnet fra før, og som løper videre uendret. Null når det ikke løper noe bidrag. */
+data class LøpendeBidragUtenHjemmelBeregningGrunnlag(val referanse: String?, val løpendeBidrag: BigDecimal?)
+
+/** @param løpendeBidrag bidraget som løper for barnet fra før. Er det høyere enn forskuddet, løper det videre uendret. */
+data class ForskuddBeregningGrunnlag(val referanse: String, val løpendeForskudd: BigDecimal, val løpendeBidrag: BigDecimal? = null)
 
 data class BidragTilFordelingBeregningResultat(
     val uMinusNettoBarnetilleggBM: BigDecimal,
@@ -217,6 +230,10 @@ data class BidragTilFordelingBeregningResultat(
     val bruttoBidragEtterBarnetilleggBM: BigDecimal,
     val erBidragJustertForNettoBarnetilleggBM: Boolean,
     val erAvslag: Boolean,
+    val erBegrensetTilForskudd: Boolean = false,
+    val erLøpendeBidragVidereført: Boolean = false,
+    /** Beløpet barnet teller med når det vurderes om BP har evne til å dekke bidragene. Null når det er lik bidragTilFordeling. */
+    val bidragTilEvnevurdering: BigDecimal? = null,
     val grunnlagsreferanseListe: List<String> = emptyList(),
 )
 
@@ -225,6 +242,8 @@ data class BidragTilFordelingDelberegningPeriodeGrunnlag(val referanse: String, 
 data class BidragTilFordelingDelberegningBeregningGrunnlag(
     val referanse: String,
     val bidragTilFordeling: BigDecimal,
+    /** Beløpet barnet teller med når det vurderes om BP har evne til å dekke bidragene. Null når det er lik bidragTilFordeling. */
+    val bidragTilEvnevurdering: BigDecimal? = null,
 )
 
 data class SumBidragTilFordelingPeriodeGrunnlag(
@@ -246,6 +265,7 @@ data class SumBidragTilFordelingBeregningResultat(
     val sumBidragTilFordeling: BigDecimal,
     val sumPrioriterteBidragTilFordeling: BigDecimal,
     val erKompletteGrunnlagForAlleLøpendeBidrag: Boolean,
+    val sumBidragTilEvnevurdering: BigDecimal? = null,
     val grunnlagsreferanseListe: List<String> = emptyList(),
 )
 
@@ -258,6 +278,7 @@ data class SumBidragTilFordelingDelberegningBeregningGrunnlag(
     val referanse: String,
     val sumBidragTilFordeling: BigDecimal,
     val sumPrioriterteBidragTilFordeling: BigDecimal,
+    val sumBidragTilEvnevurdering: BigDecimal? = null,
 )
 
 data class LøpendeBidragPeriodeGrunnlag(val referanse: String, val løpendeBidragPeriode: LøpendeBidragPeriode)
@@ -442,7 +463,49 @@ data class SluttberegningBarnebidragV2PeriodeGrunnlag(
     val bostatusPeriodeGrunnlagListe: List<BostatusPeriodeGrunnlag>,
     val bidragspliktigesAndelDeltBostedDelberegningPeriodeGrunnlagListe: List<BidragspliktigesAndelDeltBostedDelberegningPeriodeGrunnlag>,
     val underholdskostnadDelberegningPeriodeGrunnlagListe: List<UnderholdskostnadDelberegningPeriodeGrunnlag> = emptyList(),
+    val begrensetRevurderingPeriodeGrunnlag: BegrensetRevurderingV2PeriodeGrunnlag? = null,
+    val forholdsmessigFordelingHjemmelGrunnlag: ForholdsmessigFordelingHjemmelGrunnlag? = null,
 )
+
+/** Grunnlag som avgjør hvilke hjemler en begrenset revurdering har i hver periode. */
+data class BegrensetRevurderingV2PeriodeGrunnlag(
+    val beløpshistorikkForskuddPeriodeGrunnlag: BeløpshistorikkPeriodeGrunnlag?,
+    val beløpshistorikkBidragPeriodeGrunnlag: BeløpshistorikkPeriodeGrunnlag?,
+    val nettoBarnetilleggBPDelberegningPeriodeGrunnlagListe: List<NettoBarnetilleggDelberegningPeriodeGrunnlag>,
+    val varsletHjemmelPeriodeGrunnlagListe: List<VarsletHjemmelPeriodeGrunnlag>,
+)
+
+data class VarsletHjemmelPeriodeGrunnlag(val referanse: String, val varsletHjemmel: VarsletHjemmelGrunnlag)
+
+/**
+ * Det som avgjør om barnelova § 75 andre ledd (forholdsmessig fordeling) gir hjemmel til å endre bidraget, når minst ett av barna er tatt opp
+ * som begrenset revurdering. § 75 er ikke i seg selv en hjemmel til å ta opp et bidrag.
+ */
+data class ForholdsmessigFordelingHjemmelGrunnlag(
+    /** BP har ikke evne til å dekke bidragene for alle barna på vedtakstidspunktet, når bidrag med forskuddet som eneste hjemmel er redusert til forskuddet */
+    val erEvnesprekkPåVedtakstidspunkt: Boolean,
+    val betalerBidragForFlereBarnPåVedtakstidspunkt: Boolean,
+    /** Ett element per barn som er del av opprinnelig behandling. Null for barn som ikke er tatt opp som begrenset revurdering. */
+    val begrensetRevurderingOpprinneligeBarnListe: List<BegrensetRevurderingV2PeriodeGrunnlag?>,
+) {
+    val erAlleOpprinneligeBarnBegrensetRevurdering get() = begrensetRevurderingOpprinneligeBarnListe.none { it == null }
+}
+
+data class BegrensetRevurderingBeregningGrunnlag(
+    val løpendeForskudd: BigDecimal?,
+    val løpendeBidrag: BigDecimal?,
+    /** Partene er varslet om barnelova § 70 sjette ledd for perioden, og BP mottar barnetillegg i perioden */
+    val harHjemmelBarnetillegg: Boolean,
+    /** Partene er varslet om barnelova § 75 andre ledd for perioden, og vilkårene for forholdsmessig fordeling er oppfylt */
+    val harHjemmelForholdsmessigFordeling: Boolean = false,
+    val referanseListe: List<String> = emptyList(),
+) {
+    /** Forskotteringsloven § 3 gir bare hjemmel når det løper forskudd for barnet */
+    val harHjemmelForskudd get() = løpendeForskudd != null && løpendeForskudd > BigDecimal.ZERO
+
+    /** Forskotteringsloven § 3 er eneste hjemmel i perioden */
+    val erBegrensetTilForskudd get() = harHjemmelForskudd && !harHjemmelBarnetillegg && !harHjemmelForholdsmessigFordeling
+}
 
 data class SluttberegningBarnebidragV2PeriodeResultat(val periode: ÅrMånedsperiode, val resultat: SluttberegningBarnebidragV2BeregningResultat)
 
@@ -453,6 +516,8 @@ data class SluttberegningBarnebidragV2BeregningGrunnlag(
     val søknadsbarnetBorHosBpGrunnlag: SøknadsbarnetBorHosBpGrunnlag,
     val bidragspliktigesAndelDeltBostedBeregningGrunnlag: BidragspliktigesAndelDeltBostedDelberegningBeregningGrunnlag?,
     val underholdskostnadBeregningGrunnlag: UnderholdskostnadDelberegningBeregningGrunnlag? = null,
+    /** Null når bidraget ikke er tatt opp som begrenset revurdering */
+    val begrensetRevurderingBeregningGrunnlag: BegrensetRevurderingBeregningGrunnlag? = null,
 )
 
 data class SluttberegningBarnebidragV2BeregningResultat(
@@ -462,6 +527,9 @@ data class SluttberegningBarnebidragV2BeregningResultat(
     val ikkeOmsorgForBarnet: Boolean = false,
     val bidragIkkeBeregnetDeltBosted: Boolean = false,
     val forpleiningDekkerUnderholdskostnaden: Boolean = false,
+    val bidragJustertTilForskuddssats: Boolean = false,
+    val uendretBidrag: Boolean = false,
+    val løpendeForskudd: BigDecimal? = null,
     val grunnlagsreferanseListe: List<String> = emptyList(),
 )
 

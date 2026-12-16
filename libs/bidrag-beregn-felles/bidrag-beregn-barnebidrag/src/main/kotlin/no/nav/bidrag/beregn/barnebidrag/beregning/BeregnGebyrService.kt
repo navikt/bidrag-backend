@@ -28,7 +28,12 @@ internal data class DelberegningInntektsbasertGebyrIntern(
 
 class BeregnGebyrService(private val sjablonService: SjablonService) {
 
-    fun beregnGebyr(grunnlagsliste: List<GrunnlagDto>, referanseTilRolle: Grunnlagsreferanse, referansePostfix: String? = null): List<BaseGrunnlag> {
+    fun beregnGebyr(
+        grunnlagsliste: List<GrunnlagDto>,
+        referanseTilRolle: Grunnlagsreferanse,
+        referansePostfix: String? = null,
+        ikkeFørstegangsfastsettelse: Boolean = false,
+    ): List<BaseGrunnlag> {
         val sjablonListe = sjablonService.hentSjablontall()
         val gebyrBeregning = grunnlagsliste.beregnGebyrForRolle(referanseTilRolle, referansePostfix)
         val manueltOverstyrGebyrGrunnlag = grunnlagsliste.finnManueltOverstyrtGebyr(referanseTilRolle)
@@ -41,7 +46,9 @@ class BeregnGebyrService(private val sjablonService: SjablonService) {
             referanse = "${Grunnlagstype.SLUTTBEREGNING_GEBYR.name}_$referanseTilRolle${referansePostfix?.let { "_$it" } ?: ""}",
             innhold = POJONode(
                 SluttberegningGebyr(
-                    ilagtGebyr = manueltOverstyrGebyrGrunnlagInnhold?.ilagtGebyr ?: gebyrBeregning.skalIleggesGebyr,
+                    ilagtGebyr = manueltOverstyrGebyrGrunnlagInnhold?.ilagtGebyr
+                        ?: (!ikkeFørstegangsfastsettelse && gebyrBeregning.skalIleggesGebyr),
+                    ikkeFørstegangsfastsettelse = ikkeFørstegangsfastsettelse,
                 ),
             ),
             gjelderReferanse = referanseTilRolle,

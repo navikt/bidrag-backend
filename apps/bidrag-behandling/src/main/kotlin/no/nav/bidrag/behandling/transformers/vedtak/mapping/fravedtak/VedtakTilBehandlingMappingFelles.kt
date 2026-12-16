@@ -15,6 +15,7 @@ import no.nav.bidrag.behandling.database.datamodell.RolleManueltOverstyrtGebyr
 import no.nav.bidrag.behandling.database.datamodell.Sivilstand
 import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordelingRolle
 import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordelingSøknadBarn
+import no.nav.bidrag.behandling.database.datamodell.json.VarsletHjemmel
 import no.nav.bidrag.behandling.dto.v1.beregning.BeregnetBidragBarnDto
 import no.nav.bidrag.behandling.dto.v1.beregning.DelvedtakDto
 import no.nav.bidrag.behandling.dto.v1.beregning.KlageOmgjøringDetaljer
@@ -97,6 +98,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.ResultatFraVedtakGrunn
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SivilstandPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningGebyr
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SøknadGrunnlag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.VarsletHjemmelGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.VirkningstidspunktGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.erResultatEndringUnderGrenseForPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.erRevurderingsbarn
@@ -236,11 +238,11 @@ fun VedtakDto.tilBeregningResultatBidrag(vedtakBeregning: VedtakDto?): ResultatB
                     stønadsendring,
                 ) &&
                     (
-                        stønadsendring.beslutning == Beslutningstype.AVVIST ||
+                        stønadsendring.erAvvisning() ||
                             fatteVedtakRevurderingsbarn?.skalFatteVedtakForRevurderingsbarn == false ||
                             fatteVedtakRevurderingsbarn?.bleFFTrukket == true
                         ),
-                erAvvisning = stønadsendring.beslutning == Beslutningstype.AVVIST,
+                erAvvisning = stønadsendring.erAvvisning(),
                 indeksår = stønadsendring.førsteIndeksreguleringsår,
                 delvedtak = hentDelvedtak(stønadsendring),
                 innkrevesFraDato = orkestreringDetaljer?.innkrevesFraDato,
@@ -256,6 +258,11 @@ fun VedtakDto.tilBeregningResultatBidrag(vedtakBeregning: VedtakDto?): ResultatB
         }.toList()
         .sortedBy { it.barn.fødselsdatoSortering },
 )
+
+// En stønadsendring der alle periodene har uendret bidrag har beslutningen avvist fordi vedtaket ikke endrer stønaden. Den vises med
+// periodene sine, og regnes ikke som en avvisning.
+fun StønadsendringDto.erAvvisning() = beslutning == Beslutningstype.AVVIST &&
+    !(periodeListe.isNotEmpty() && periodeListe.all { Resultatkode.fraKode(it.resultatkode) == Resultatkode.UENDRET_BIDRAG })
 
 fun VedtakDto.erVedtakUtenBeregning() = type == Vedtakstype.INDEKSREGULERING ||
     (
@@ -1687,6 +1694,11 @@ private fun GrunnlagDto.tilRolle(
             },
             resultatFraVedtakVedInnkrevingsgrunnlag,
         ),
+        varsletHjemmelListe =
+        grunnlagsliste
+            .filtrerOgKonverterBasertPåEgenReferanse<VarsletHjemmelGrunnlag>(Grunnlagstype.VARSLET_HJEMMEL)
+            .filter { it.gjelderBarnReferanse == referanse }
+            .map { VarsletHjemmel(it.innhold.hjemmel, it.innhold.gjelderFra) },
     )
 }
 

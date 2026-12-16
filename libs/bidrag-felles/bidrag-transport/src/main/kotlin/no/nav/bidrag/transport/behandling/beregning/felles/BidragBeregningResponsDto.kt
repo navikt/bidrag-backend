@@ -25,5 +25,7 @@ data class BidragBeregningResponsDto(
         val bruttoBidragEtterBarnetilleggBM: BigDecimal? = null,
         val bruttoBidragEtterBarnetilleggBP: BigDecimal? = null,
         val erVedtakKildeBBM: Boolean = true,
+        // Perioden har uendret bidrag (begrenset revurdering uten hjemmel til å endre bidraget) og har derfor ingen egen beregning
+        val uendretBidrag: Boolean = false,
     )
 }

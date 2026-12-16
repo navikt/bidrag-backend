@@ -6,7 +6,11 @@ import { dateToDDMMYYYY, sortByAge } from "~/utils/date-utils";
 import NotatBegrunnelse from "~/components/NotatBegrunnelse";
 import { useNotatFelles } from "~/components/notat_felles/NotatContext";
 import { DataViewTable } from "~/components/DataViewTable";
-import { NotatVirkningstidspunktBarnDto, Stonadstype } from "~/types/Api";
+import {
+  NotatVarsletHjemmelDto,
+  NotatVirkningstidspunktBarnDto,
+  Stonadstype,
+} from "~/types/Api";
 import Beregningsperiode from "~/routes/notat.bidrag/Beregningsperiode";
 import {
   TypeInnhold,
@@ -27,6 +31,50 @@ export default function Virkningstidspunkt() {
         <VirkningstidspunktPerBarn barnListe={virkningstidspunkt.barn} />
       )}
     </div>
+  );
+}
+
+const varsletHjemmelTekst = (varslet: NotatVarsletHjemmelDto) =>
+  `${varslet.hjemmelVisningsnavn}, fra ${varslet.gjelderFra.slice(5, 7)}.${varslet.gjelderFra.slice(0, 4)}`;
+
+const varsletHjemmelNøkkel = (varsletHjemmel: NotatVarsletHjemmelDto[]) =>
+  varsletHjemmel
+    .map((varslet) => `${varslet.hjemmel}:${varslet.gjelderFra}`)
+    .sort()
+    .join("|");
+
+// Hjemlene partene er varslet om, med måneden hver hjemmel gjelder fra. Er hjemlene ulike mellom barna, vises de for hvert barn.
+function VarsletHjemmel({
+  barnListe,
+}: {
+  barnListe: NotatVirkningstidspunktBarnDto[];
+}) {
+  const varsletHjemmelPerBarn = barnListe.map((barn) => ({
+    navn: barn.rolle.navn,
+    varsletHjemmel: barn.varsletHjemmel ?? [],
+  }));
+  if (varsletHjemmelPerBarn.every((barn) => barn.varsletHjemmel.length == 0))
+    return null;
+  const erLikForAlle = varsletHjemmelPerBarn.every(
+    (barn) =>
+      varsletHjemmelNøkkel(barn.varsletHjemmel) ==
+      varsletHjemmelNøkkel(varsletHjemmelPerBarn[0].varsletHjemmel),
+  );
+  const rader = erLikForAlle
+    ? varsletHjemmelPerBarn[0].varsletHjemmel.map(varsletHjemmelTekst)
+    : varsletHjemmelPerBarn.flatMap((barn) =>
+        barn.varsletHjemmel.map(
+          (varslet) => `${barn.navn}: ${varsletHjemmelTekst(varslet)}`,
+        ),
+      );
+  return (
+    <DataViewTable
+      labelColWidth={"100px"}
+      data={rader.map((rad, i) => ({
+        label: i == 0 ? "Varslet hjemmel" : "",
+        value: rad,
+      }))}
+    />
   );
 }
 
@@ -164,6 +212,7 @@ function VirkningstidspunktPerBarn({
                   />
                 )}
                 <Beregningsperiode virkningstidspunkt={barn} />
+                <VarsletHjemmel barnListe={[barn]} />
                 <NotatBegrunnelse data={barn.begrunnelse} />
                 {data.stønadstype == Stonadstype.BIDRAG18AAR && (
                   <NotatBegrunnelse
@@ -260,6 +309,7 @@ function VirkningstidspunktFelles({
         />
       )}
       <Beregningsperiode virkningstidspunkt={virkningstidspunktBarn} />
+      <VarsletHjemmel barnListe={barnListe} />
       <NotatBegrunnelse data={virkningstidspunktBarn.begrunnelse} />
       {data.stønadstype == Stonadstype.BIDRAG18AAR && (
         <NotatBegrunnelse

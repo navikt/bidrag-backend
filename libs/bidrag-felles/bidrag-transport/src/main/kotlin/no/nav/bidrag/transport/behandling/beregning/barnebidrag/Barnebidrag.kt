@@ -112,6 +112,8 @@ data class BidragsberegningOrkestratorRequestV2(
     val erDirekteAvslag: Boolean = false,
     val beregningstype: Beregningstype = Beregningstype.BIDRAG,
     val skalHensyntaLøpendeBidrag: Boolean = false,
+    @Schema(description = "Måneden vedtaket fattes. Uten verdi brukes siste måned av beregningsperioden.")
+    val vedtaksmåned: YearMonth? = null,
 )
 
 data class BeregningGrunnlagV2(

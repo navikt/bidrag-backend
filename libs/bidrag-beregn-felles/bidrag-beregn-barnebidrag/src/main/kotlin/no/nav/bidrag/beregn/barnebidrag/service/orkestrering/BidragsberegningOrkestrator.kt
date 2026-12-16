@@ -641,6 +641,7 @@ class BidragsberegningOrkestrator(
                 grunnlagPrivatAvtaleListe = privatAvtaleGrunnlag,
                 grunnlagValutakursListe = grunnlagValutakursListe,
                 grunnlagOpprinneligBeregningListe = grunnlagOpprinneligBeregningListe,
+                vedtaksmåned = request.vedtaksmåned,
             )
 
             secureLogger.debug { "Resultat av bidragsberegning: $beregningResultatListe" }

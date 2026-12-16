@@ -307,6 +307,7 @@ class BeregningServiceTest {
 
         val beregningBarnMedAvslag = request.beregningBarn.find { it.søknadsbarnreferanse == barnMedAvslag.tilGrunnlagsreferanse() }!!
         beregningBarnMedAvslag.beregningsperiode shouldBe ÅrMånedsperiode(beregnFra, beregnFra)
+        request.vedtaksmåned shouldBe java.time.YearMonth.now()
     }
 
     @Test
