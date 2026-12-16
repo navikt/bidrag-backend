@@ -143,11 +143,12 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
             val stønadsid = bidrag.tilStønadsid(bpIdent)
             bidrag.periodeListe.mapNotNull { manuelleVedtakData.finnManueltVedtakFor(stønadsid, it) }
         }.distinctBy { it.tilVedtakStønadsid(bpIdent) }
+            .filter { it.stønadsendring.periodeListe.isNotEmpty() }
             .filter {
                 val erManuellVedtak = it.stønadsendring.periodeListe.all {
-                    Resultatkode.fraKode(it.resultatkode)?.erManuellVedtak() == false
+                    Resultatkode.fraKode(it.resultatkode)?.erManuellVedtak() == true
                 }
-                erManuellVedtak
+                !erManuellVedtak
             }
 
         return relevanteManuelleVedtak.hentBeregningerPerVedtak(bpIdent, manuelleVedtakData).also {
