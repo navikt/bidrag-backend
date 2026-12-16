@@ -62,11 +62,12 @@ class RolleService(
         val rmFnr = rolleDto.rmFødselsnummer()?.verdi
         val rmSam = rolleDto.rmSamhandlerId()?.verdi
 
-        val rm =
-            lagredeRoller.firstOrNull {
-                it.rolleType == Rolletype.REELMOTTAKER &&
-                    ((rmFnr != null && it.fødselsnummer == rmFnr) || (rmSam != null && it.samhandlerIdent == rmSam))
-            } ?: error("Fant ikke REELMOTTAKER-rolle for rmFnr=$rmFnr rmSam=$rmSam")
+        val mottakerroller = lagredeRoller.filter {
+            it.erReellMottakerMedIdent(rmFnr, rmSam) && it.mottagerErVerge == rolleDto.erVerge()
+        }
+        val rm = mottakerroller.firstOrNull { it.rolleId == barn.rmRolleId }
+            ?: mottakerroller.firstOrNull()
+            ?: error("Fant ikke reell mottaker med forespurt vergestatus")
 
         barn to rm.rolleId
     }
@@ -233,54 +234,32 @@ class RolleService(
                 eksisterendeBidragssak.roller.firstOrNull { it.rolleId == rmId && it.rolleType == Rolletype.REELMOTTAKER }
             }
 
-        val rmIdentMatch =
-            nåværendeRm?.let {
-                (ønsketRmFnr != null && it.fødselsnummer == ønsketRmFnr) ||
-                    (ønsketRmSam != null && it.samhandlerIdent == ønsketRmSam)
-            } ?: false
-
-        // Hvis RM i request er lik nåværende RM -> ikke lag ny RM-rolle, ikke nullstill kobling
-        // Verge skrives både på barnet og RM-rollen. Bisys leser verge fra RM-rollen (gebyr og brev i fb050).
         val verge = dtoTilOppdatering.harRM && dtoTilOppdatering.rolle.erVerge()
-        if (dtoTilOppdatering.harRM && rmIdentMatch) {
-            eksisterendeRolle.apply {
-                mottagerErVerge = verge
-            }
-            nåværendeRm.mottagerErVerge = verge
-            return listOf(eksisterendeRolle)
-        }
+        eksisterendeRolle.mottagerErVerge = verge
 
-        // Gjenbruk en eksisterende RM-rolle i saken (samme ident), i stedet for å lage ny
-        val eksisterendeRmMedSammeIdent: Rolle? =
-            if (dtoTilOppdatering.harRM) {
-                eksisterendeBidragssak.roller.firstOrNull {
-                    it.rolleType == Rolletype.REELMOTTAKER &&
-                        (
-                            (ønsketRmFnr != null && it.fødselsnummer == ønsketRmFnr) ||
-                                (ønsketRmSam != null && it.samhandlerIdent == ønsketRmSam)
-                            )
-                }
-            } else {
-                null
-            }
-
-        eksisterendeRolle.apply {
-            mottagerErVerge = verge
-            rmRolleId = null
-        }
-
-        // Hvis request ikke har RM: returner kun barn.
         if (!dtoTilOppdatering.harRM) {
+            eksisterendeRolle.rmRolleId = null
             return listOf(eksisterendeRolle)
         }
 
-        // Hvis RM finnes allerede: ikke lag ny RM-rolle og gjenbruk eksisterende RM-rolle med samme ident
-        if (eksisterendeRmMedSammeIdent != null) {
-            eksisterendeRmMedSammeIdent.mottagerErVerge = verge
-            return listOf(eksisterendeRolle, eksisterendeRmMedSammeIdent)
+        if (nåværendeRm != null && nåværendeRm.erReellMottakerMedIdent(ønsketRmFnr, ønsketRmSam)) {
+            val delesMedAndre = eksisterendeBidragssak.roller.any {
+                it !== eksisterendeRolle && it.rmRolleId == nåværendeRm.rolleId
+            }
+            if (nåværendeRm.mottagerErVerge == verge || !delesMedAndre) {
+                nåværendeRm.mottagerErVerge = verge
+                return listOf(eksisterendeRolle)
+            }
         }
 
-        // Ellers lag ny RM-rolle
+        val matchendeMottaker = eksisterendeBidragssak.roller.firstOrNull {
+            it.erReellMottakerMedIdent(ønsketRmFnr, ønsketRmSam) && it.mottagerErVerge == verge
+        }
+        eksisterendeRolle.rmRolleId = matchendeMottaker?.rolleId
+        if (matchendeMottaker != null) {
+            return listOf(eksisterendeRolle)
+        }
+
         val nyReellMottaker =
             Rolle(
                 fødselsnummer = ønsketRmFnr,
@@ -293,4 +272,10 @@ class RolleService(
 
         return listOf(eksisterendeRolle, nyReellMottaker)
     }
+
+    private fun Rolle.erReellMottakerMedIdent(fødselsnummer: String?, samhandlerIdent: String?): Boolean = rolleType == Rolletype.REELMOTTAKER &&
+        (
+            (fødselsnummer != null && this.fødselsnummer == fødselsnummer) ||
+                (samhandlerIdent != null && this.samhandlerIdent == samhandlerIdent)
+            )
 }
