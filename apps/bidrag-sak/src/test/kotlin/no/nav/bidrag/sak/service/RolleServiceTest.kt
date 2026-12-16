@@ -259,8 +259,7 @@ internal class RolleServiceTest {
         result.count { it.rolleType == Rolletype.REELMOTTAKER && it.fødselsnummer == fødselsnummerRm } shouldBe 1
 
         val barnEtter = result.first { it.rolleType == Rolletype.BARN && it.fødselsnummer == fødselsnummerBarn1 }
-        // på dette tidspunktet er ikke barnet koblet til RM-rollen enda, det skjer senere i prosessen (oppdaterRollerMedReelleMottager)
-        barnEtter.rmRolleId shouldBe null
+        barnEtter.rmRolleId shouldBe 200
     }
 
     @Test

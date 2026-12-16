@@ -200,7 +200,7 @@ class BidragSakService(
         val grunnlag = valideringsgrunnlagService.hentForOpprettelse(opprettSakRequest)
         bidragssakValidator.valider(opprettSakRequest, grunnlag)
         rolleService.validerRoller(opprettSakRequest.roller, grunnlag.fødselsdatoer)
-        finnEksisterendeSak(opprettSakRequest.roller)?.let { return it.toOpprettSakResponse() }
+        finnEksisterendeSak(opprettSakRequest.roller, grunnlag)?.let { return it.toOpprettSakResponse() }
         val enhet = arbeidsfordelingService.hentEnhetForNySak(
             opprettSakRequest.roller,
             grunnlag.fødselsdatoer,
@@ -210,15 +210,17 @@ class BidragSakService(
         return opprettValidertSak(opprettSakRequest, grunnlag, enhet.nummer)
     }
 
-    private fun finnEksisterendeSak(roller: Set<RolleDto>): Bidragssak? {
+    private fun finnEksisterendeSak(roller: Set<RolleDto>, grunnlag: Valideringsgrunnlag): Bidragssak? {
         val bidragspliktig = roller.firstOrNull { it.type == Rolletype.BIDRAGSPLIKTIG }?.fødselsnummer?.verdi ?: return null
         val bidragsmottaker = roller.firstOrNull { it.type == Rolletype.BIDRAGSMOTTAKER }?.fødselsnummer?.verdi ?: return null
         if (bidragsmottaker.isEmpty()) return null
+        val bidragspliktigIdenter = grunnlag.identer[bidragspliktig].orEmpty() + bidragspliktig
+        val bidragsmottakerIdenter = grunnlag.identer[bidragsmottaker].orEmpty() + bidragsmottaker
         return bidragssakRepository
-            .findByRoller(listOf(bidragspliktig))
+            .findByRoller(bidragspliktigIdenter.toList())
             .firstOrNull { sak ->
                 sak.arbeidsfordeling == Arbeidsfordeling.EIERENHET &&
-                    sak.roller.any { it.rolleType == Rolletype.BIDRAGSMOTTAKER && it.fødselsnummer == bidragsmottaker }
+                    sak.roller.any { it.rolleType == Rolletype.BIDRAGSMOTTAKER && it.fødselsnummer in bidragsmottakerIdenter }
             }?.also {
                 krevSakstilgang(Saksnummer(it.saksnummer))
                 logger.info("Returnerer eksisterende sak for partene.")
@@ -327,7 +329,7 @@ class BidragSakService(
             roller = rolleService.oppdaterRoller(sak, rollerTilOppdatering, grunnlag.fødselsdatoer).toMutableSet()
         }
         bidragssakValidator.validerRolleendring(saksrollerFør, sak.roller, grunnlag)
-        if (UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE.isEnabled) {
+        if (UnleashFeatures.SAKSHENDELSER.isEnabled) {
             arbeidsfordelingService.utførArbeidsfordeling(sak)
         }
         arbeidsfordelingService.oppdaterAnsatt(sak)
@@ -350,7 +352,7 @@ class BidragSakService(
             roller = rolleService.oppdaterRoller(sak, rollerTilOppdatering, grunnlag.fødselsdatoer).toMutableSet()
         }
         bidragssakValidator.validerRolleendring(saksrollerFør, sak.roller, grunnlag)
-        if (UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE.isEnabled) {
+        if (UnleashFeatures.SAKSHENDELSER.isEnabled) {
             arbeidsfordelingService.utførArbeidsfordeling(sak)
         }
         arbeidsfordelingService.oppdaterAnsatt(sak)

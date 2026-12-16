@@ -129,7 +129,7 @@ internal class BidragSakServiceTest {
 
     private fun settArbeidsfordelingVedRolleendring(på: Boolean) {
         every {
-            UnleashFeaturesProvider.isEnabled(feature = eq(UnleashFeatures.FLYTT_SAKSDATA_VED_ENHETSBYTTE.featureName), defaultValue = any())
+            UnleashFeaturesProvider.isEnabled(feature = eq(UnleashFeatures.SAKSHENDELSER.featureName), defaultValue = any())
         } returns på
     }
 

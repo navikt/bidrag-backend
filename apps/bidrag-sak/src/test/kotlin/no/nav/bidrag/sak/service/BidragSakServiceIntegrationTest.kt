@@ -202,6 +202,58 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
         }
 
         @Test
+        fun `barn med samme mottaker kan opprettes med ulik vergestatus`() {
+            val søsken = genererPersonident(LocalDate.of(2017, 1, 1))
+            stubPerson(søsken, LocalDate.of(2017, 1, 1))
+            val opprettet = bidragssakService.opprettSak(
+                forespørsel(
+                    Arbeidsfordeling.EIERENHET,
+                    setOf(
+                        RolleDto(fødselsnummer = forelder, type = Rolletype.BIDRAGSMOTTAKER),
+                        barnMedMottaker(verge = true),
+                        barnMedMottaker(verge = false).copy(fødselsnummer = søsken),
+                    ),
+                ),
+            )
+
+            th.transactional {
+                val roller = bidragssakRepository.findByIdOrThrow(opprettet.saksnummer.verdi).roller
+                val rollerPerId = roller.associateBy { it.rolleId }
+                rollerPerId[roller.single { it.fødselsnummer == barn.verdi }.rmRolleId]?.mottagerErVerge shouldBe true
+                rollerPerId[roller.single { it.fødselsnummer == søsken.verdi }.rmRolleId]?.mottagerErVerge shouldBe false
+            }
+        }
+
+        @Test
+        fun `vergeendring for ett barn endrer ikke søsken med samme mottaker`() {
+            val søsken = genererPersonident(LocalDate.of(2017, 1, 1))
+            stubPerson(søsken, LocalDate.of(2017, 1, 1))
+            val opprettet = bidragssakService.opprettSak(
+                forespørsel(
+                    Arbeidsfordeling.EIERENHET,
+                    setOf(
+                        RolleDto(fødselsnummer = forelder, type = Rolletype.BIDRAGSMOTTAKER),
+                        barnMedMottaker(verge = false),
+                        barnMedMottaker(verge = false).copy(fødselsnummer = søsken),
+                    ),
+                ),
+            )
+
+            val svar = bidragssakService.oppdaterRollerISak(
+                OppdaterRollerISakRequest(opprettet.saksnummer, setOf(barnMedMottaker(verge = true))),
+            )
+
+            svar.roller.single { it.fødselsnummer == barn }.reellMottaker?.verge shouldBe true
+            svar.roller.single { it.fødselsnummer == søsken }.reellMottaker?.verge shouldBe false
+            th.transactional {
+                val roller = bidragssakRepository.findByIdOrThrow(opprettet.saksnummer.verdi).roller
+                val rollerPerId = roller.associateBy { it.rolleId }
+                rollerPerId[roller.single { it.fødselsnummer == barn.verdi }.rmRolleId]?.mottagerErVerge shouldBe true
+                rollerPerId[roller.single { it.fødselsnummer == søsken.verdi }.rmRolleId]?.mottagerErVerge shouldBe false
+            }
+        }
+
+        @Test
         fun `viser verge satt i Bisys på RM-rollen`() {
             val opprettet = bidragssakService.opprettSak(
                 forespørsel(
@@ -1198,6 +1250,34 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
             val bPsSaker = bidragssakRepository.findByRoller(listOf(bp.verdi))
 
             bPsSaker shouldHaveSize 2
+        }
+
+        @Test
+        fun `returnerer eksisterende sak når BP og BM er lagret med tidligere ident`() {
+            val bpTidligere = genererPersonident()
+            val bpNy = genererPersonident()
+            val bmTidligere = genererPersonident()
+            val bmNy = genererPersonident()
+            val ba = genererPersonident()
+
+            listOf(bpTidligere, bpNy, bmTidligere, bmNy).forEach { stubPerson(it, LocalDate.now().minusYears(30)) }
+            stubPerson(ba, LocalDate.now().minusYears(3))
+
+            fun forespørsel(
+                bm: Personident,
+                bp: Personident,
+            ) = OpprettSakRequest(
+                kategori = Sakskategori.NASJONAL,
+                konvensjon = Konvensjon.NI,
+                roller = setOf(RolleDto(bm, Rolletype.BIDRAGSMOTTAKER), RolleDto(bp, Rolletype.BIDRAGSPLIKTIG), RolleDto(ba, Rolletype.BARN)),
+            )
+            val eksisterendeSak = bidragssakService.opprettSak(forespørsel(bmTidligere, bpTidligere))
+
+            stubPersonidenter(historiske = mapOf(bpNy to bpTidligere, bmNy to bmTidligere))
+
+            val nySak = bidragssakService.opprettSak(forespørsel(bmNy, bpNy))
+
+            nySak.saksnummer shouldBe eksisterendeSak.saksnummer
         }
 
         @Test
