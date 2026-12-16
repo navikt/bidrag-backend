@@ -10,6 +10,8 @@ import no.nav.bidrag.beregn.core.util.justerVedtakstidspunktVedtak
 import no.nav.bidrag.beregn.vedtak.Vedtaksfiltrering
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
+import no.nav.bidrag.domene.enums.beregning.Resultatkode.Companion.erAvslag
+import no.nav.bidrag.domene.enums.beregning.Resultatkode.Companion.erOpphør
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.sak.Sakskategori
@@ -298,6 +300,8 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
             val referanser = vedtaksperiode.grunnlagReferanseListe
             val sluttberegning = vedtakDto.grunnlagListe.finnSluttberegningIReferanser(referanser)
             val resultatFraAnnenVedtaksid = vedtakDto.grunnlagListe.finnResultatFraAnnenVedtak(referanser)?.vedtaksid
+            val resultatkode = vedtaksperiode.resultatkode.takeIf { it.isNotEmpty() }?.let { Resultatkode.fraKode(it) }
+            val erOpphørsperiode = vedtaksperiode.beløp == null || (resultatkode != null && (resultatkode.erAvslag() || resultatkode.erOpphør()))
             when {
                 sluttberegning != null -> listOfNotNull(vedtakDto.tilBeregning(vedtaksperiode, sluttberegning, stønadsid))
 
@@ -314,8 +318,9 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
                     beregning.periode?.snittHalvåpent(vedtaksperiode.periode)?.let { beregning.copy(periode = it) }
                 }
 
-                // Feks hvis det er en opphørsperiode
-                else -> emptyList()
+                erOpphørsperiode -> emptySet()
+
+                else -> throw IllegalArgumentException("Fant ikke grunnlag i vedtaket for periode $vedtaksperiode i vedtak ${vedtakDto.vedtaksid}")
             }
         }
     }
