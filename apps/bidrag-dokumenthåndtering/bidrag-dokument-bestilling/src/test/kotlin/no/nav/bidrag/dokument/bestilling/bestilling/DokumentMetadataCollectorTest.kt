@@ -2,6 +2,7 @@ package no.nav.bidrag.dokument.bestilling.bestilling
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import io.kotest.assertions.assertSoftly
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.throwables.shouldThrowWithMessage
 import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldHaveSize
@@ -13,12 +14,14 @@ import io.mockk.impl.annotations.InjectMockKs
 import io.mockk.impl.annotations.MockK
 import io.mockk.junit5.MockKExtension
 import io.mockk.mockk
+import io.mockk.verify
 import no.nav.bidrag.dokument.bestilling.api.dto.DokumentBestillingForespørsel
 import no.nav.bidrag.dokument.bestilling.api.dto.MottakerAdresseTo
 import no.nav.bidrag.dokument.bestilling.api.dto.MottakerTo
 import no.nav.bidrag.dokument.bestilling.bestilling.dto.DokumentMal
 import no.nav.bidrag.dokument.bestilling.bestilling.dto.hentDokumentMal
 import no.nav.bidrag.dokument.bestilling.config.SaksbehandlerInfoManager
+import no.nav.bidrag.dokument.bestilling.consumer.BidragBBMConsumer
 import no.nav.bidrag.dokument.bestilling.consumer.BidragBehandlingConsumer
 import no.nav.bidrag.dokument.bestilling.consumer.BidragVedtakConsumer
 import no.nav.bidrag.dokument.bestilling.consumer.KodeverkConsumer
@@ -53,12 +56,19 @@ import no.nav.bidrag.dokument.bestilling.utils.createEnhetKontaktInformasjon
 import no.nav.bidrag.dokument.bestilling.utils.createPostAdresseResponse
 import no.nav.bidrag.dokument.bestilling.utils.createSakResponse
 import no.nav.bidrag.dokument.bestilling.utils.readFile
+import no.nav.bidrag.domene.enums.behandling.Behandlingstema
 import no.nav.bidrag.domene.enums.person.Diskresjonskode
 import no.nav.bidrag.domene.enums.rolle.Rolletype
+import no.nav.bidrag.domene.enums.rolle.SøktAvType
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.land.Landkode2
 import no.nav.bidrag.domene.land.Landkode3
 import no.nav.bidrag.domene.organisasjon.Enhetsnummer
+import no.nav.bidrag.transport.behandling.beregning.felles.HentSøknad
+import no.nav.bidrag.transport.behandling.beregning.felles.HentSøknadResponse
+import no.nav.bidrag.transport.behandling.beregning.felles.PartISøknad
+import no.nav.bidrag.transport.behandling.hendelse.BehandlingStatusType
+import no.nav.bidrag.transport.behandling.vedtak.response.VedtakDto
 import no.nav.bidrag.transport.dokumentmaler.DokumentBestilling
 import no.nav.bidrag.transport.sak.RolleDto
 import org.junit.jupiter.api.AfterEach
@@ -66,6 +76,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.springframework.http.HttpStatus
+import org.springframework.web.client.HttpServerErrorException
 import org.springframework.web.client.HttpStatusCodeException
 import java.time.LocalDate
 
@@ -85,6 +97,9 @@ internal class DokumentMetadataCollectorTest {
 
     @MockK
     lateinit var bidragBehandlingConsumer: BidragBehandlingConsumer
+
+    @MockK
+    lateinit var bidragBBMConsumer: BidragBBMConsumer
 
     @MockK
     lateinit var sjablonConsumer: SjablonConsumer
@@ -142,6 +157,7 @@ internal class DokumentMetadataCollectorTest {
         saksbehandlerInfoManager,
         organisasjonService,
         mockk(relaxed = true),
+        bidragBBMConsumer,
     )
 
     @AfterEach
@@ -1154,6 +1170,136 @@ internal class DokumentMetadataCollectorTest {
             bestilling.roller.barn shouldHaveSize 1
             bestilling.roller.barn[0].fodselsnummer shouldBe BARN1.ident.verdi
         }
+
+        @Test
+        fun `skal hente søknadsbarn fra BBM og bare ta med barn på saken`() {
+            mockDefaultValues()
+            val søknadId = 123L
+            every { bidragBBMConsumer.hentSøknad(søknadId) } returns søknadFraBbm(
+                søknadId,
+                PartISøknad(personident = BARN2.ident.verdi, rolletype = Rolletype.BARN),
+                PartISøknad(personident = BARN3.ident.verdi, rolletype = Rolletype.BARN),
+                PartISøknad(personident = BARN1.ident.verdi, rolletype = Rolletype.BIDRAGSMOTTAKER),
+            )
+            val request = forespørselMedSøknad(søknadId).copy(barnIBehandling = listOf(BARN1.ident.verdi))
+
+            val bestilling = mapToBestillingsdata(request)
+
+            bestilling.roller.barn.map { it.fodselsnummer } shouldBe listOf(BARN2.ident.verdi)
+            verify(exactly = 1) { bidragBBMConsumer.hentSøknad(søknadId) }
+        }
+
+        @Test
+        fun `skal ta med alle barn på saken når BBM ikke har søknadsbarn`() {
+            mockDefaultValues()
+            val søknadId = 123L
+            every { bidragBBMConsumer.hentSøknad(søknadId) } returns søknadFraBbm(
+                søknadId,
+                PartISøknad(personident = BM1.ident.verdi, rolletype = Rolletype.BIDRAGSMOTTAKER),
+            )
+
+            val bestilling = mapToBestillingsdata(forespørselMedSøknad(søknadId).copy(barnIBehandling = listOf(BARN1.ident.verdi)))
+
+            bestilling.roller.barn.map { it.fodselsnummer }.toSet() shouldBe setOf(BARN1.ident.verdi, BARN2.ident.verdi)
+        }
+
+        @Test
+        fun `skal bruke behandling fremfor BBM når begge ider er oppgitt`() {
+            mockDefaultValues()
+            val søknadId = 123L
+            val behandlingId = 456
+            every { behandlingService.hentIdentSøknadsbarn(behandlingId, søknadId) } returns listOf(BARN1.ident.verdi)
+
+            val bestilling = mapToBestillingsdata(forespørselMedSøknad(søknadId).copy(behandlingId = behandlingId))
+
+            bestilling.roller.barn.map { it.fodselsnummer } shouldBe listOf(BARN1.ident.verdi)
+            verify(exactly = 0) { bidragBBMConsumer.hentSøknad(any()) }
+        }
+
+        @Test
+        fun `skal bruke barn fra forespørselen når behandling mangler selv om søknad er oppgitt`() {
+            mockDefaultValues()
+            val søknadId = 123L
+            val behandlingId = 456
+            every { behandlingService.hentIdentSøknadsbarn(behandlingId, søknadId) } returns null
+
+            val bestilling = mapToBestillingsdata(
+                forespørselMedSøknad(søknadId).copy(behandlingId = behandlingId, barnIBehandling = listOf(BARN1.ident.verdi)),
+            )
+
+            bestilling.roller.barn.map { it.fodselsnummer } shouldBe listOf(BARN1.ident.verdi)
+            verify(exactly = 0) { bidragBBMConsumer.hentSøknad(any()) }
+        }
+
+        @Test
+        fun `skal stoppe bestillingen når søknadsbarn fra BBM mangler personident`() {
+            mockDefaultValues()
+            val søknadId = 123L
+            every { bidragBBMConsumer.hentSøknad(søknadId) } returns søknadFraBbm(
+                søknadId,
+                PartISøknad(personident = BARN1.ident.verdi, rolletype = Rolletype.BARN),
+                PartISøknad(rolletype = Rolletype.BARN),
+            )
+
+            shouldThrowWithMessage<IllegalStateException>("Søknadsbarn fra bidrag-bbm mangler personident") {
+                mapToBestillingsdata(forespørselMedSøknad(søknadId))
+            }
+        }
+
+        @Test
+        fun `skal bruke vedtak fremfor behandling og BBM når alle ider er oppgitt`() {
+            mockDefaultValues()
+            val søknadId = 123L
+            val behandlingId = 456
+            val vedtakId = 789
+            val vedtak = mockk<VedtakDto>()
+            every { vedtak.grunnlagListe } returns emptyList()
+            every { vedtakConsumer.hentVedtak(vedtakId) } returns vedtak
+
+            val bestilling = mapToBestillingsdata(
+                forespørselMedSøknad(søknadId).copy(vedtakId = vedtakId, behandlingId = behandlingId),
+            )
+
+            bestilling.roller.barn.map { it.fodselsnummer }.toSet() shouldBe setOf(BARN1.ident.verdi, BARN2.ident.verdi)
+            verify(exactly = 0) { behandlingService.hentIdentSøknadsbarn(any(), any()) }
+            verify(exactly = 0) { bidragBBMConsumer.hentSøknad(any()) }
+        }
+
+        @Test
+        fun `skal ikke skjule feil ved henting av søknad fra BBM`() {
+            mockDefaultValues()
+            val søknadId = 123L
+            every { bidragBBMConsumer.hentSøknad(søknadId) } throws HttpServerErrorException(HttpStatus.SERVICE_UNAVAILABLE)
+
+            shouldThrow<HttpServerErrorException> {
+                mapToBestillingsdata(forespørselMedSøknad(søknadId).copy(barnIBehandling = listOf(BARN1.ident.verdi)))
+            }
+        }
+
+        private fun forespørselMedSøknad(søknadId: Long) = DokumentBestillingForespørsel(
+            mottakerId = BM1.ident.verdi,
+            saksnummer = DEFAULT_SAKSNUMMER,
+            tittel = DEFAULT_TITLE_DOKUMENT,
+            enhet = "4806",
+            spraak = "NB",
+            søknadId = søknadId,
+        )
+
+        private fun søknadFraBbm(
+            søknadId: Long,
+            vararg parter: PartISøknad,
+        ) = HentSøknadResponse(
+            HentSøknad(
+                søknadsid = søknadId,
+                søknadMottattDato = LocalDate.of(2026, 1, 1),
+                behandlingstema = Behandlingstema.BIDRAG,
+                saksnummer = DEFAULT_SAKSNUMMER,
+                innkreving = true,
+                søktAvType = SøktAvType.BIDRAGSMOTTAKER,
+                behandlingStatusType = BehandlingStatusType.UNDER_BEHANDLING,
+                partISøknadListe = parter.toList(),
+            ),
+        )
     }
 
     @Test

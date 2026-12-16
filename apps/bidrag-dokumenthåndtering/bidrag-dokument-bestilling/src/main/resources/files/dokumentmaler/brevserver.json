@@ -283,7 +283,8 @@
   {
     "kode": "BI01B20",
     "tittel": "Vedtak utland skjønn fastsettelse",
-    "type": "VEDTAK",
+    "type": "VEDTAK_UTEN_BEREGNING",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -291,7 +292,8 @@
   {
     "kode": "BI01B21",
     "tittel": "Vedtak utland skjønn endring",
-    "type": "VEDTAK",
+    "type": "VEDTAK_UTEN_BEREGNING",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -358,7 +360,8 @@
     "kode": "BI01S46",
     "beskrivelse": "Varsel om endring av oppfostringsbidraget på grunn av forholdsmessig fordeling",
     "tittel": "Vi skal endre oppfostringsbidraget",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -638,7 +641,8 @@
   {
     "kode": "BI01S03",
     "tittel": "Nav har mottatt søknad om barnebidrag etter fylte 18 år - forhåndsvarsel",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
+    "enabled": true,
     "inneholderData": [
       "ROLLER",
       "ENHET_KONTAKT_INFO"
@@ -735,7 +739,8 @@
   {
     "kode": "BI01S04",
     "tittel": "Nav har mottatt søknad om særbidrag",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
+    "enabled": true,
     "kreverEkstraData": [
       "SJABLON"
     ],
@@ -746,7 +751,8 @@
   {
     "kode": "BI01S18",
     "tittel": "Du har søkt om særbidrag",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
+    "enabled": true,
     "kreverEkstraData": [
       "SJABLON"
     ],
@@ -801,7 +807,8 @@
   {
     "kode": "BI01S50",
     "tittel": "Ettergivelse oppfostringsbidrag orientering til Bidragspliktig",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -809,7 +816,8 @@
   {
     "kode": "BI01S51",
     "tittel": "Ettergivelse oppfostringsbidrag varsel kommune",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -825,7 +833,8 @@
   {
     "kode": "BI01S54",
     "tittel": "Varsel om tilbakekreving av bidragsforskudd - inntekt",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -833,7 +842,8 @@
   {
     "kode": "BI01S55",
     "tittel": "Varsel tilbakekreving av bidragsforskudd - partene bor sammen",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -841,7 +851,8 @@
   {
     "kode": "BI01S56",
     "tittel": "Varsel tilbakekreving av bidragsforskudd - ikke opphold i Riket",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -849,7 +860,8 @@
   {
     "kode": "BI01S57",
     "tittel": "Varsel tilbakekreving av bidragsforskudd - direkte betalinger",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -857,7 +869,8 @@
   {
     "kode": "BI01S58",
     "tittel": "Varsel tilbakekreving av bidragsforskudd - ikke omsorg",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -865,7 +878,8 @@
   {
     "kode": "BI01S59",
     "tittel": "Informasjon om din søknad om sletting av bidragsgjeld",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -873,7 +887,8 @@
   {
     "kode": "BI01S24",
     "tittel": "Nav har mottatt søknad om barnebidrag etter fylte 18 år - innhenting av opplysninger",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -881,7 +896,8 @@
   {
     "kode": "BI01B03",
     "tittel": "Vedtak barnebidrag etter fylte 18 år",
-    "type": "VEDTAK",
+    "type": "VARSEL_STANDARD",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -889,7 +905,8 @@
   {
     "kode": "BI01S15",
     "tittel": "Du har søkt om barnebidrag etter fylte 18 år",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -897,7 +914,8 @@
   {
     "kode": "BI01S16",
     "tittel": "Du har søkt om barnebidrag etter fylte 18 år",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -905,7 +923,8 @@
   {
     "kode": "BI01B11",
     "tittel": "Vedtak tilleggsbidrag over 18 år",
-    "type": "VEDTAK",
+    "type": "VARSEL_STANDARD",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
