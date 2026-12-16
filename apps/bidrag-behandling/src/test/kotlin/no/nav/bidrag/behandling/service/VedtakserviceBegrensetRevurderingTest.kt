@@ -3,6 +3,7 @@ package no.nav.bidrag.behandling.service
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.comparables.shouldBeGreaterThanOrEqualTo
 import io.kotest.matchers.comparables.shouldBeLessThanOrEqualTo
@@ -48,6 +49,7 @@ import no.nav.bidrag.domene.enums.diverse.Kilde
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
 import no.nav.bidrag.domene.enums.vedtak.BeregnTil
+import no.nav.bidrag.domene.enums.vedtak.Beslutningstype
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
@@ -101,6 +103,8 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
             // Forskudd løper igjen
             periodeFor(virkning.plusMonths(6)).skalVæreJustertTilForskuddet(vedtak)
             periodeFor(virkning.plusYears(2)).skalVæreJustertTilForskuddet(vedtak)
+            // Bidraget endres i noen av periodene
+            stønadsendringListe.single().beslutning shouldBe Beslutningstype.ENDRING
         }
     }
 
@@ -132,6 +136,22 @@ class VedtakserviceBegrensetRevurderingTest : CommonVedtakTilBehandlingTest() {
             periodeFor(virkning).skalVæreUendretBidrag(BigDecimal("2500"))
             periodeFor(virkning.plusYears(2)).skalVæreUendretBidrag(BigDecimal("2500"))
         }
+    }
+
+    @Test
+    fun `skal avvise stønadsendringen og fortsatt vise periodene når alle periodene har uendret bidrag`() {
+        val behandling = opprettBegrensetRevurdering()
+        val virkning = YearMonth.from(behandling.virkningstidspunkt)
+        behandling.leggTilForskudd(ÅrMånedsperiode(virkning.minusYears(1), null))
+        behandling.leggTilLøpendeBidrag(BigDecimal("2500"), virkning.minusYears(1))
+
+        val vedtak = behandling.fattVedtak()
+        every { vedtakConsumer.hentVedtak(any()) } returns vedtak.tilVedtakDto()
+
+        vedtak.stønadsendringListe.single().beslutning shouldBe Beslutningstype.AVVIST
+        vedtak.stønadsendringListe.single().periodeListe.shouldNotBeEmpty()
+        // Vedtaket vises med periodene sine, ikke som en avvisning
+        vedtakService.konverterVedtakTilBehandlingForLesemodus(1)!!.lesemodusVedtak!!.erAvvist shouldBe false
     }
 
     @Test

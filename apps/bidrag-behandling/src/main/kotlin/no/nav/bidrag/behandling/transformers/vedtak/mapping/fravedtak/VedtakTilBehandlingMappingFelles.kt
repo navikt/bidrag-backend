@@ -238,11 +238,11 @@ fun VedtakDto.tilBeregningResultatBidrag(vedtakBeregning: VedtakDto?): ResultatB
                     stønadsendring,
                 ) &&
                     (
-                        stønadsendring.beslutning == Beslutningstype.AVVIST ||
+                        stønadsendring.erAvvisning() ||
                             fatteVedtakRevurderingsbarn?.skalFatteVedtakForRevurderingsbarn == false ||
                             fatteVedtakRevurderingsbarn?.bleFFTrukket == true
                         ),
-                erAvvisning = stønadsendring.beslutning == Beslutningstype.AVVIST,
+                erAvvisning = stønadsendring.erAvvisning(),
                 indeksår = stønadsendring.førsteIndeksreguleringsår,
                 delvedtak = hentDelvedtak(stønadsendring),
                 innkrevesFraDato = orkestreringDetaljer?.innkrevesFraDato,
@@ -258,6 +258,11 @@ fun VedtakDto.tilBeregningResultatBidrag(vedtakBeregning: VedtakDto?): ResultatB
         }.toList()
         .sortedBy { it.barn.fødselsdatoSortering },
 )
+
+// En stønadsendring der alle periodene har uendret bidrag har beslutningen avvist fordi vedtaket ikke endrer stønaden. Den vises med
+// periodene sine, og regnes ikke som en avvisning.
+fun StønadsendringDto.erAvvisning() = beslutning == Beslutningstype.AVVIST &&
+    !(periodeListe.isNotEmpty() && periodeListe.all { Resultatkode.fraKode(it.resultatkode) == Resultatkode.UENDRET_BIDRAG })
 
 fun VedtakDto.erVedtakUtenBeregning() = type == Vedtakstype.INDEKSREGULERING ||
     (
