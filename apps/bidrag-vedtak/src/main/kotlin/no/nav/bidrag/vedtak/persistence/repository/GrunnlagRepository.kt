@@ -16,7 +16,7 @@ interface GrunnlagRepository : JpaRepository<Grunnlag, Int> {
     fun hentAlleGrunnlagForVedtak(vedtaksid: Int): List<Grunnlag>
 
     @Query(
-        "select gr.vedtak.id from Grunnlag gr where gr.vedtak.id in :vedtaksidListe group by gr.vedtak.id having count(gr) > 1",
+        "select gr.vedtak.id from Grunnlag gr where gr.vedtak.id in :vedtaksidListe group by gr.vedtak.id having count(gr) > 0",
     )
     fun hentVedtaksiderMedMerEnnEttGrunnlag(@Param("vedtaksidListe") vedtaksidListe: List<Int>): List<Int>
 

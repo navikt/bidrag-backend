@@ -188,7 +188,7 @@ class BBMService(
 
     fun hentBeregningForSøknader(request: HentBeregningForSøknaderRequest): HentBeregningForSøknaderRespons {
         val søknadsider = request.søknadListe.map { it.søknadsid }.toSet()
-        val søknader = søknadRepository.finnSøknader(søknadsider).associateBy { it.søknadsid }
+        val søknader = søknadRepository.findAllById(søknadsider).associateBy { it.søknadsid }
         val sisteVedtakshendelser =
             hendelseRepository
                 .finnHendelserForSøknader(søknadsider, HendelseType.vedtakstyper.map { it.kode })

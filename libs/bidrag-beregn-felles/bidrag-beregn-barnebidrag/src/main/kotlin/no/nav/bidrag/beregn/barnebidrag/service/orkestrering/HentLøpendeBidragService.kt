@@ -11,6 +11,9 @@ import no.nav.bidrag.beregn.core.util.justerVedtakstidspunktVedtak
 import no.nav.bidrag.beregn.vedtak.Vedtaksfiltrering
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
+import no.nav.bidrag.domene.enums.beregning.Resultatkode.Companion.erAvslag
+import no.nav.bidrag.domene.enums.beregning.Resultatkode.Companion.erManuellVedtak
+import no.nav.bidrag.domene.enums.beregning.Resultatkode.Companion.erOpphør
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.sak.Sakskategori
@@ -165,6 +168,13 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
             val stønadsid = bidrag.tilStønadsid(bpIdent)
             bidrag.periodeListe.mapNotNull { manuelleVedtakData.finnManueltVedtakFor(stønadsid, it) }
         }.distinctBy { it.tilVedtakStønadsid(bpIdent) }
+            .filter { it.stønadsendring.periodeListe.isNotEmpty() }
+            .filter {
+                val erManuellVedtak = it.stønadsendring.periodeListe.all {
+                    Resultatkode.fraKode(it.resultatkode)?.erManuellVedtak() == true
+                }
+                !erManuellVedtak
+            }
 
         return relevanteManuelleVedtak.hentBeregningerPerVedtak(bpIdent, manuelleVedtakData).also {
             secureLogger.info { "Hentede beregningsdata i manuelle vedtak: $it" }
@@ -178,9 +188,18 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
         manuelleVedtakData: ManuelleVedtakData,
     ): Map<VedtakStønadsid, List<BidragBeregningResponsDto.BidragBeregning>> {
         val (vedtakFraBidragVedtak, vedtakFraBBM) = partition { it.skalHenteBeregningFraBidragVedtak() }
+            .let { (a, b) -> a.toMutableList() to b.toMutableList() }
 
-        val beregningerFraBidragVedtak = vedtakFraBidragVedtak.map { vedtak ->
+        val beregningerFraBidragVedtak = vedtakFraBidragVedtak.mapNotNull { vedtak ->
             secureLogger.info { "Henter beregning fra bidrag-vedtak for VedtakForStønad: $vedtak" }
+            val vedtakDto = vedtakService.hentVedtak(vedtak.vedtaksid)
+            val harSluttberegning = vedtakDto?.grunnlagListe?.any { it.type.name.startsWith("SLUTTBEREGNING_", ignoreCase = true) } ?: false
+            if (!harSluttberegning && vedtak.kildeapplikasjon == "bisys") {
+                secureLogger.info { "Vedtak $vedtak fra Bisys har ingen sluttberegning eller er manuell vedtak uten grunnlag, henter beregning fra BBM" }
+                vedtakFraBBM.add(vedtak)
+                return@mapNotNull null
+            }
+
             vedtak.tilVedtakStønadsid(bpIdent) to finnAlleBeregningerIBidragVedtak(
                 vedtakForStønad = vedtak,
                 bpIdent = bpIdent,
@@ -277,9 +296,10 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
         vedtakForStønad: VedtakForStønad,
         bpIdent: Personident,
         manuelleVedtakData: ManuelleVedtakData,
+        vedtakDto: VedtakDto? = null,
     ): List<BidragBeregningResponsDto.BidragBeregning> {
         // Henter vedtak fra bidrag-vedtak (med fullstendige opplysninger)
-        val vedtakDto = vedtakService.hentVedtak(vedtakForStønad.vedtaksid)
+        val vedtakDto = vedtakDto ?: vedtakService.hentVedtak(vedtakForStønad.vedtaksid)
         if (vedtakDto == null) {
             secureLogger.warn { "Fant ikke vedtak for vedtaksid ${vedtakForStønad.vedtaksid} i bidrag-vedtak." }
             return emptyList()
@@ -323,6 +343,8 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
             val referanser = vedtaksperiode.grunnlagReferanseListe
             val sluttberegning = vedtakDto.grunnlagListe.finnSluttberegningIReferanser(referanser)
             val resultatFraAnnenVedtaksid = vedtakDto.grunnlagListe.finnResultatFraAnnenVedtak(referanser)?.vedtaksid
+            val resultatkode = vedtaksperiode.resultatkode.takeIf { it.isNotEmpty() }?.let { Resultatkode.fraKode(it) }
+            val erOpphørsperiode = vedtaksperiode.beløp == null || (resultatkode != null && (resultatkode.erAvslag() || resultatkode.erOpphør()))
             when {
                 sluttberegning != null -> listOfNotNull(vedtakDto.tilBeregning(vedtaksperiode, sluttberegning, stønadsid))
 
@@ -339,8 +361,9 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
                     beregning.periode?.snittHalvåpent(vedtaksperiode.periode)?.let { beregning.copy(periode = it) }
                 }
 
-                // Feks hvis det er en opphørsperiode
-                else -> emptyList()
+                erOpphørsperiode -> emptySet()
+
+                else -> throw IllegalArgumentException("Fant ikke grunnlag i vedtaket for periode $vedtaksperiode i vedtak ${vedtakDto.vedtaksid}")
             }
         }
     }
