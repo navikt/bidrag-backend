@@ -20,7 +20,10 @@ class ValiderBeregningPersistenceService(
     fun lagreResultat(
         vedtaksid: Int,
         saksnummer: String?,
+        enhetsnummer: String? = null,
         stønadstype: Stønadstype? = null,
+        evnesprekkIMinstEnPeriodeOpprinnelig: Boolean? = null,
+        evnesprekkIMinstEnPeriodeNyBeregning: Boolean? = null,
         avvikListe: List<ValiderBeregningAvvikData>,
     ): ValiderBeregning {
         val nå = Timestamp(System.currentTimeMillis())
@@ -29,8 +32,11 @@ class ValiderBeregningPersistenceService(
 
         return if (eksisterende != null) {
             eksisterende.saksnummer = saksnummer
+            eksisterende.enhetsnummer = enhetsnummer
             eksisterende.stønadstype = stønadstype ?: eksisterende.stønadstype
             eksisterende.status = status
+            eksisterende.evnesprekkIMinstEnPeriodeOpprinnelig = evnesprekkIMinstEnPeriodeOpprinnelig
+            eksisterende.evnesprekkIMinstEnPeriodeNyBeregning = evnesprekkIMinstEnPeriodeNyBeregning
             eksisterende.avvik = avvikListe
             eksisterende.feilmelding = null
             eksisterende.oppdatertTidspunkt = nå
@@ -40,8 +46,11 @@ class ValiderBeregningPersistenceService(
                 ValiderBeregning(
                     vedtaksid = vedtaksid,
                     saksnummer = saksnummer,
+                    enhetsnummer = enhetsnummer,
                     stønadstype = stønadstype,
                     status = status,
+                    evnesprekkIMinstEnPeriodeOpprinnelig = evnesprekkIMinstEnPeriodeOpprinnelig,
+                    evnesprekkIMinstEnPeriodeNyBeregning = evnesprekkIMinstEnPeriodeNyBeregning,
                     avvik = avvikListe,
                     opprettetTidspunkt = nå,
                     oppdatertTidspunkt = nå,
@@ -55,14 +64,19 @@ class ValiderBeregningPersistenceService(
         vedtaksid: Int,
         saksnummer: String?,
         feilmelding: String,
+        enhetsnummer: String? = null,
         stønadstype: Stønadstype? = null,
     ): ValiderBeregning {
         val nå = Timestamp(System.currentTimeMillis())
         val eksisterende = validerBeregningRepository.findByVedtaksid(vedtaksid)
         return if (eksisterende != null) {
             eksisterende.saksnummer = saksnummer ?: eksisterende.saksnummer
+            eksisterende.enhetsnummer = enhetsnummer ?: eksisterende.enhetsnummer
             eksisterende.stønadstype = stønadstype ?: eksisterende.stønadstype
             eksisterende.status = ValiderBeregningStatus.FEILET
+            eksisterende.evnesprekkIMinstEnPeriodeOpprinnelig = null
+            eksisterende.evnesprekkIMinstEnPeriodeNyBeregning = null
+            eksisterende.avvik = emptyList()
             eksisterende.feilmelding = feilmelding.take(1000)
             eksisterende.oppdatertTidspunkt = nå
             validerBeregningRepository.save(eksisterende)
@@ -71,6 +85,7 @@ class ValiderBeregningPersistenceService(
                 ValiderBeregning(
                     vedtaksid = vedtaksid,
                     saksnummer = saksnummer,
+                    enhetsnummer = enhetsnummer,
                     stønadstype = stønadstype,
                     status = ValiderBeregningStatus.FEILET,
                     feilmelding = feilmelding.take(1000),
