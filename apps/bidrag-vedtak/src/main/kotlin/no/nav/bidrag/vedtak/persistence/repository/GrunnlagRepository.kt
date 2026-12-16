@@ -35,6 +35,34 @@ interface GrunnlagRepository : JpaRepository<Grunnlag, Int> {
         pageable: Pageable,
     ): List<Int>
 
+    @Query(
+        value = """
+        select distinct sum_2a.vedtaksid
+        from grunnlag sum_2a
+        join vedtak v on v.vedtaksid = sum_2a.vedtaksid
+        join grunnlag lopende_delberegning
+          on lopende_delberegning.vedtaksid = sum_2a.vedtaksid
+         and lopende_delberegning.referanse = any(sum_2a.grunnlagsreferanse_liste)
+        join grunnlag lopende_periode
+          on lopende_periode.vedtaksid = sum_2a.vedtaksid
+         and lopende_periode.referanse = any(lopende_delberegning.grunnlagsreferanse_liste)
+        where v.vedtakstidspunkt is not null
+          and sum_2a.vedtaksid > :fraVedtaksid
+          and sum_2a.type = 'DELBEREGNING_SUM_BIDRAG_TIL_FORDELING'
+          and right(sum_2a.referanse, 3) = '_2A'
+          and lopende_delberegning.type = 'DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG'
+          and right(lopende_delberegning.referanse, 3) = '_2A'
+          and lopende_periode.type = 'LØPENDE_BIDRAG_PERIODE'
+          and right(lopende_periode.referanse, 3) = '_2A'
+        order by sum_2a.vedtaksid asc
+        """,
+        nativeQuery = true,
+    )
+    fun hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+        @Param("fraVedtaksid") fraVedtaksid: Int,
+        pageable: Pageable,
+    ): List<Int>
+
     @Modifying
     @Query(
         "delete from Grunnlag gr where gr.vedtak.id = :vedtaksid",

@@ -97,6 +97,14 @@ class VedtakService(
         limit: Int,
     ): List<Int> = persistenceService.hentVedtaksiderMedGrunnlagstype(grunnlagstype, fraVedtaksid, limit.coerceIn(1, 1000))
 
+    fun hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+        fraVedtaksid: Int,
+        limit: Int,
+    ): List<Int> = persistenceService.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+        fraVedtaksid = fraVedtaksid,
+        limit = limit.coerceIn(1, 1000),
+    )
+
     // Opprett vedtak (alle tabeller)
     fun opprettVedtak(vedtakRequest: OpprettVedtakRequestDto, vedtaksforslag: Boolean): OpprettVedtakResponseDto {
         // Hent saksbehandlerident (opprettetAv) og kildeapplikasjon fra token. + Navn på saksbehandler (opprettetAvNavn) fra bidrag-organisasjon.

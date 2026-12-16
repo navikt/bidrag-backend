@@ -7,7 +7,6 @@ import no.nav.bidrag.automatiskjobb.batch.validerberegning.ValiderBeregningBatch
 import no.nav.bidrag.automatiskjobb.batch.validerberegning.ValiderBeregningBatchReader.Companion.PARAM_MAKS_ANTALL
 import no.nav.bidrag.automatiskjobb.batch.validerberegning.ValiderBeregningBatchReader.Companion.PARAM_VEDTAKSIDER
 import no.nav.bidrag.automatiskjobb.consumer.BidragVedtakConsumer
-import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import org.junit.jupiter.api.Test
 import org.springframework.batch.core.job.JobExecution
 import org.springframework.batch.core.job.JobInstance
@@ -21,10 +20,10 @@ class ValiderBeregningBatchReaderTest {
     fun `skal paginere gjennom vedtaksider fra bidrag-vedtak til tom side`() {
         // Given
         every {
-            bidragVedtakConsumer.hentVedtaksiderMedGrunnlagstype(Grunnlagstype.LØPENDE_BIDRAG_PERIODE, 0, 2)
+            bidragVedtakConsumer.hentVedtaksiderMedLøpendeBidragIEvnesprekk(0, 2)
         } returns listOf(10, 20)
         every {
-            bidragVedtakConsumer.hentVedtaksiderMedGrunnlagstype(Grunnlagstype.LØPENDE_BIDRAG_PERIODE, 20, 2)
+            bidragVedtakConsumer.hentVedtaksiderMedLøpendeBidragIEvnesprekk(20, 2)
         } returns listOf(30)
 
         val reader = ValiderBeregningBatchReader(bidragVedtakConsumer, pageSize = 2)
@@ -42,7 +41,7 @@ class ValiderBeregningBatchReaderTest {
     fun `skal stoppe etter maksAntall vedtaksider`() {
         // Given
         every {
-            bidragVedtakConsumer.hentVedtaksiderMedGrunnlagstype(Grunnlagstype.LØPENDE_BIDRAG_PERIODE, 0, 5)
+            bidragVedtakConsumer.hentVedtaksiderMedLøpendeBidragIEvnesprekk(0, 5)
         } returns listOf(1, 2, 3, 4, 5)
 
         val reader = ValiderBeregningBatchReader(bidragVedtakConsumer, pageSize = 5)

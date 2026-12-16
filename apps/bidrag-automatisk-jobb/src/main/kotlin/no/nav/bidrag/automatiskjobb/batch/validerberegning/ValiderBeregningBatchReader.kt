@@ -1,7 +1,6 @@
 package no.nav.bidrag.automatiskjobb.batch.validerberegning
 
 import no.nav.bidrag.automatiskjobb.consumer.BidragVedtakConsumer
-import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import org.springframework.batch.core.listener.StepExecutionListener
 import org.springframework.batch.core.step.StepExecution
 import org.springframework.batch.infrastructure.item.ItemReader
@@ -57,8 +56,7 @@ class ValiderBeregningBatchReader(
         if (ferdig) return null
 
         if (!side.hasNext()) {
-            val nesteSide = bidragVedtakConsumer.hentVedtaksiderMedGrunnlagstype(
-                grunnlagstype = Grunnlagstype.LØPENDE_BIDRAG_PERIODE,
+            val nesteSide = bidragVedtakConsumer.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
                 fraVedtaksid = sisteVedtaksid,
                 limit = pageSize,
             )

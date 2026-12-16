@@ -23,6 +23,7 @@ import no.nav.bidrag.automatiskjobb.persistence.repository.BarnRepository
 import no.nav.bidrag.automatiskjobb.service.model.AdresseEndretResultat
 import no.nav.bidrag.automatiskjobb.utils.UnleashFeatures
 import no.nav.bidrag.commons.unleash.UnleashFeaturesProvider
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.commons.util.IdentUtils
 import no.nav.bidrag.domene.ident.Personident
 import org.junit.jupiter.api.AfterEach
@@ -76,13 +77,14 @@ class SensitiveLoggingTest {
         val gammelIdent = "gammel-personident"
         val nyIdent = "ny-personident"
         val barnRepository = mockk<BarnRepository>()
+        val identConsumer = mockk<IdentConsumer>()
         val identUtils = mockk<IdentUtils>()
         every { barnRepository.findAllByKravhaver(gammelIdent) } returns listOf(Barn(kravhaver = gammelIdent))
         every { barnRepository.findAllBySkyldner(gammelIdent) } returns emptyList()
         every { identUtils.hentNyesteIdent(Personident(gammelIdent)) } returns Personident(nyIdent)
         every { barnRepository.save(any()) } answers { firstArg() }
 
-        PersonHendelseService(barnRepository, identUtils).behandlePersonHendelse(
+        PersonHendelseService(barnRepository, identConsumer).behandlePersonHendelse(
             Endringsmelding(aktørid = gammelIdent, personidenter = setOf(gammelIdent)),
         )
 

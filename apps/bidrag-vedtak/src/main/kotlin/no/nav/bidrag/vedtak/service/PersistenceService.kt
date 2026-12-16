@@ -65,6 +65,15 @@ class PersistenceService(
     )
 
     @Timed
+    fun hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+        fraVedtaksid: Int,
+        limit: Int,
+    ): List<Int> = grunnlagRepository.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+        fraVedtaksid = fraVedtaksid,
+        pageable = Pageable.ofSize(limit),
+    )
+
+    @Timed
     fun opprettVedtak(vedtak: Vedtak): Vedtak = vedtakRepository.save(vedtak)
 
     fun oppdaterVedtaksforslag(vedtak: Vedtak): Vedtak = vedtakRepository.save(vedtak)
