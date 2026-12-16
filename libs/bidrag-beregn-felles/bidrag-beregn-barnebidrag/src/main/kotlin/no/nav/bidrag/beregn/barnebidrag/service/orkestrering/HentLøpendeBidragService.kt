@@ -155,9 +155,17 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
         manuelleVedtakData: ManuelleVedtakData,
     ): Map<VedtakStønadsid, List<BidragBeregningResponsDto.BidragBeregning>> {
         val (vedtakFraBidragVedtak, vedtakFraBBM) = partition { it.skalHenteBeregningFraBidragVedtak() }
+            .let { (a, b) -> a.toMutableList() to b.toMutableList() }
 
-        val beregningerFraBidragVedtak = vedtakFraBidragVedtak.map { vedtak ->
+        val beregningerFraBidragVedtak = vedtakFraBidragVedtak.mapNotNull { vedtak ->
             secureLogger.info { "Henter beregning fra bidrag-vedtak for VedtakForStønad: $vedtak" }
+            val vedtakDto = vedtakService.hentVedtak(vedtak.vedtaksid)
+            val harSluttberegning = vedtakDto?.grunnlagListe?.any { it.type.name.startsWith("SLUTTBEREGNING_", ignoreCase = true) } ?: false
+            if (!harSluttberegning && vedtak.kildeapplikasjon == "bisys") {
+                secureLogger.info { "Vedtak $vedtak fra Bisys har ingen sluttberegning, henter beregning fra BBM" }
+                vedtakFraBBM.add(vedtak)
+                return@mapNotNull null
+            }
             vedtak.tilVedtakStønadsid(bpIdent) to finnAlleBeregningerIBidragVedtak(
                 vedtakForStønad = vedtak,
                 bpIdent = bpIdent,
@@ -254,9 +262,10 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
         vedtakForStønad: VedtakForStønad,
         bpIdent: Personident,
         manuelleVedtakData: ManuelleVedtakData,
+        vedtakDto: VedtakDto? = null,
     ): List<BidragBeregningResponsDto.BidragBeregning> {
         // Henter vedtak fra bidrag-vedtak (med fullstendige opplysninger)
-        val vedtakDto = vedtakService.hentVedtak(vedtakForStønad.vedtaksid)
+        val vedtakDto = vedtakDto ?: vedtakService.hentVedtak(vedtakForStønad.vedtaksid)
         if (vedtakDto == null) {
             secureLogger.warn { "Fant ikke vedtak for vedtaksid ${vedtakForStønad.vedtaksid} i bidrag-vedtak." }
             return emptyList()
