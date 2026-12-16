@@ -191,6 +191,13 @@ class DokumentBestillingLytter(
             }
             return respons?.arkivSystem
         } else {
+            if (!UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.isEnabled) {
+                LOGGER.info {
+                    "Bestilling av dokument via BBM er skrudd av. Bestiller ikke dokument med mal ${dokument.dokumentmalId} og tittel ${dokument.tittel} " +
+                        "for dokumentreferanse ${dokument.dokumentreferanse}"
+                }
+                return null
+            }
             // Bisys lytter på kafka melding og produserer brev. Dette trigger deretter kvittering fra brevserver som bidrag-dokument-forsendelse lytter på og oppdaterer status når brevet er produsert og klar for redigering
             LOGGER.info {
                 "Sender bestilling av nytt dokument med mal ${dokument.dokumentmalId} og tittel ${dokument.tittel} " +
