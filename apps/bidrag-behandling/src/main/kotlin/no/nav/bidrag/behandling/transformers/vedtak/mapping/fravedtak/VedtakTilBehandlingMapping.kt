@@ -275,7 +275,7 @@ class VedtakTilBehandlingMapping(
             val resultatkode = resultatkodeSærbidrag()
             behandling.lesemodusVedtak =
                 LesemodusVedtak(
-                    erAvvist = stønadsendringListe.all { it.beslutning == Beslutningstype.AVVIST } ||
+                    erAvvist = stønadsendringListe.all { it.erAvvisning() } ||
                         (inneholderBareRevurderingsbarn && behandlingDetaljer?.fatteVedtakRevurderingsbarn?.bleFFTrukket == true),
                     opprettetAvBatch = kilde == Vedtakskilde.AUTOMATISK,
                     erOrkestrertVedtak = erOrkestrertVedtak,
