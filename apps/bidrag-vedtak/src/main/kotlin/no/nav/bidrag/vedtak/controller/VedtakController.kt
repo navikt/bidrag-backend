@@ -26,6 +26,7 @@ import no.nav.bidrag.vedtak.exception.custom.ConflictException
 import no.nav.bidrag.vedtak.service.VedtakService
 import no.nav.bidrag.vedtak.util.VedtakUtil.Companion.tilJson
 import no.nav.security.token.support.core.api.Protected
+import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
@@ -36,6 +37,7 @@ import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.time.LocalDate
 
 @RestController
 @Protected
@@ -424,16 +426,24 @@ class VedtakController(private val vedtakService: VedtakService) {
         @RequestParam(required = false, defaultValue = "0")
         @Min(0)
         fraVedtaksid: Int = 0,
-        @RequestParam(required = false, defaultValue = "500")
+        @RequestParam(required = false)
+        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+        fraVedtakstidspunkt: LocalDate? = null,
+        @RequestParam(required = false, defaultValue = "50000")
         @Min(1)
-        @Max(1000)
-        limit: Int = 500,
-    ): ResponseEntity<List<Int>> {
-        val vedtaksider = vedtakService.hentVedtaksiderMedLøpendeBidragIEvnesprekk(fraVedtaksid, limit)
+        @Max(100000)
+        scanSize: Int = 50000,
+    ): ResponseEntity<VedtakService.VedtaksiderMedLøpendeBidragIEvnesprekk> {
+        val resultat = vedtakService.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+            fraVedtaksid = fraVedtaksid,
+            fraVedtakstidspunkt = fraVedtakstidspunkt?.atStartOfDay(),
+            scanSize = scanSize,
+        )
         LOGGER.info {
-            "Hentet ${vedtaksider.size} vedtaksider med løpende bidrag i 2A-evnesprekk etter fraVedtaksid=$fraVedtaksid (limit=$limit)"
+            "Fant ${resultat.vedtaksider.size} vedtaksider med løpende bidrag i 2A-evnesprekk " +
+                "etter fraVedtaksid=$fraVedtaksid til sistSkannetVedtaksid=${resultat.sistSkannetVedtaksid}"
         }
-        return ResponseEntity(vedtaksider, HttpStatus.OK)
+        return ResponseEntity(resultat, HttpStatus.OK)
     }
 
     companion object {

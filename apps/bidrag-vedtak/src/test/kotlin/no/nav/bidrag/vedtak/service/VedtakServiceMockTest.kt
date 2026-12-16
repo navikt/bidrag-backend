@@ -569,16 +569,56 @@ class VedtakServiceMockTest {
         Mockito.`when`(
             persistenceServiceMock.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
                 fraVedtaksid = 100,
-                limit = 1000,
+                fraVedtakstidspunkt = null,
+                tilVedtaksid = 50100,
             ),
         ).thenReturn(listOf(101, 102))
+        Mockito.`when`(
+            persistenceServiceMock.finnSistSkannetVedtaksid(
+                fraVedtaksid = 100,
+                fraVedtakstidspunkt = null,
+                scanSize = 100000,
+            ),
+        ).thenReturn(50100)
 
         val resultat = vedtakService.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
             fraVedtaksid = 100,
-            limit = 5000,
+            fraVedtakstidspunkt = null,
+            scanSize = 500000,
         )
 
-        assertThat(resultat).containsExactly(101, 102)
+        assertThat(resultat.vedtaksider).containsExactly(101, 102)
+        assertThat(resultat.sistSkannetVedtaksid).isEqualTo(50100)
+    }
+
+    @Test
+    fun `skal starte skanning fra første vedtak etter dato`() {
+        val fraVedtakstidspunkt = java.time.LocalDateTime.of(2026, 5, 1, 0, 0)
+        Mockito.`when`(persistenceServiceMock.finnFørsteVedtaksidFraVedtakstidspunkt(fraVedtakstidspunkt))
+            .thenReturn(2000000)
+        Mockito.`when`(
+            persistenceServiceMock.finnSistSkannetVedtaksid(
+                fraVedtaksid = 1999999,
+                fraVedtakstidspunkt = fraVedtakstidspunkt,
+                scanSize = 50000,
+            ),
+        ).thenReturn(2050000)
+        Mockito.`when`(
+            persistenceServiceMock.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+                fraVedtaksid = 1999999,
+                fraVedtakstidspunkt = fraVedtakstidspunkt,
+                tilVedtaksid = 2050000,
+            ),
+        ).thenReturn(emptyList())
+
+        val resultat = vedtakService.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+            fraVedtaksid = 0,
+            fraVedtakstidspunkt = fraVedtakstidspunkt,
+            scanSize = 50000,
+        )
+
+        assertThat(resultat.vedtaksider).isEmpty()
+        assertThat(resultat.sistSkannetVedtaksid).isEqualTo(2050000)
     }
 
     object MockitoHelper {

@@ -55,7 +55,6 @@ import org.mockito.Mockito.`when`
 import org.mockito.kotlin.mock
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.data.domain.Pageable
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.web.client.HttpClientErrorException
 import org.wiremock.spring.ConfigureWireMock
@@ -112,7 +111,11 @@ class VedtakServiceTest {
             periodeReferanse = "periode_2A",
         )
 
-        val nesteKomplett2A = vedtakRepository.save(byggVedtak(vedtaksid = 0))
+        val nesteKomplett2A = vedtakRepository.save(
+            byggVedtak(vedtaksid = 0).apply {
+                vedtakstidspunkt = java.time.LocalDateTime.of(2026, 5, 1, 0, 0)
+            },
+        )
         lagreGrunnlagKjede(
             vedtak = nesteKomplett2A,
             sumReferanse = "neste_sum_2A",
@@ -149,7 +152,8 @@ class VedtakServiceTest {
         // When
         val resultat = grunnlagRepository.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
             fraVedtaksid = 0,
-            pageable = Pageable.ofSize(10),
+            fraVedtakstidspunkt = null,
+            tilVedtaksid = Int.MAX_VALUE,
         )
 
         // Then
@@ -157,9 +161,22 @@ class VedtakServiceTest {
         assertThat(
             grunnlagRepository.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
                 fraVedtaksid = komplett2A.id,
-                pageable = Pageable.ofSize(10),
+                fraVedtakstidspunkt = null,
+                tilVedtaksid = Int.MAX_VALUE,
             ),
         ).containsExactly(nesteKomplett2A.id)
+        assertThat(
+            grunnlagRepository.finnFørsteVedtaksidFraVedtakstidspunkt(
+                java.time.LocalDateTime.of(2026, 5, 1, 0, 0),
+            ),
+        ).isEqualTo(nesteKomplett2A.id)
+        assertThat(
+            grunnlagRepository.finnSistSkannetVedtaksid(
+                fraVedtaksid = 0,
+                fraVedtakstidspunkt = java.time.LocalDateTime.of(2026, 5, 1, 0, 0),
+                scanSize = 1,
+            ),
+        ).isEqualTo(nesteKomplett2A.id)
     }
 
     private fun lagreGrunnlagKjede(
