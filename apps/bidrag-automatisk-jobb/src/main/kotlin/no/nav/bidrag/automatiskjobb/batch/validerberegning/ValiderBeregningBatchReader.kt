@@ -4,6 +4,7 @@ import no.nav.bidrag.automatiskjobb.consumer.BidragVedtakConsumer
 import org.springframework.batch.core.listener.StepExecutionListener
 import org.springframework.batch.core.step.StepExecution
 import org.springframework.batch.infrastructure.item.ItemReader
+import java.time.LocalDate
 
 class ValiderBeregningBatchReader(
     private val bidragVedtakConsumer: BidragVedtakConsumer,
@@ -11,6 +12,7 @@ class ValiderBeregningBatchReader(
 ) : ItemReader<Int>,
     StepExecutionListener {
     private var sisteVedtaksid: Int = 0
+    private var fraVedtakstidspunkt: LocalDate? = null
     private var maksAntall: Int? = null
     private var antallLest: Int = 0
     private var ferdig: Boolean = false
@@ -20,6 +22,7 @@ class ValiderBeregningBatchReader(
     override fun beforeStep(stepExecution: StepExecution) {
         val params = stepExecution.jobParameters
         sisteVedtaksid = params.getString(PARAM_FRA_VEDTAKSID)?.toIntOrNull() ?: 0
+        fraVedtakstidspunkt = params.getString(PARAM_FRA_VEDTAKSTIDSPUNKT)?.let(LocalDate::parse)
         maksAntall = params.getString(PARAM_MAKS_ANTALL)?.toIntOrNull()
         antallLest = 0
         ferdig = false
@@ -55,20 +58,20 @@ class ValiderBeregningBatchReader(
 
         if (ferdig) return null
 
-        if (!side.hasNext()) {
-            val nesteSide = bidragVedtakConsumer.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+        while (!side.hasNext() && !ferdig) {
+            val respons = bidragVedtakConsumer.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
                 fraVedtaksid = sisteVedtaksid,
-                limit = pageSize,
+                fraVedtakstidspunkt = fraVedtakstidspunkt,
+                scanSize = pageSize,
             )
-            if (nesteSide.isEmpty()) {
+            if (respons.ferdig) {
                 ferdig = true
-                return null
+                if (respons.vedtaksider.isEmpty()) return null
+            } else {
+                sisteVedtaksid = respons.sistSkannetVedtaksid
+                    ?: throw IllegalStateException("Mangler sistSkannetVedtaksid for uferdig vedtaksskanning")
             }
-            sisteVedtaksid = nesteSide.last()
-            if (nesteSide.size < pageSize) {
-                ferdig = true
-            }
-            side = nesteSide.iterator()
+            side = respons.vedtaksider.iterator()
         }
 
         return if (side.hasNext()) {
@@ -80,8 +83,9 @@ class ValiderBeregningBatchReader(
     }
 
     companion object {
-        const val DEFAULT_PAGE_SIZE = 500
+        const val DEFAULT_PAGE_SIZE = 50000
         const val PARAM_FRA_VEDTAKSID = "fraVedtaksid"
+        const val PARAM_FRA_VEDTAKSTIDSPUNKT = "fraVedtakstidspunkt"
         const val PARAM_MAKS_ANTALL = "maksAntall"
         const val PARAM_VEDTAKSIDER = "vedtaksider"
         const val PARAM_SJEKK_PAA_NYTT = "sjekkPaaNytt"

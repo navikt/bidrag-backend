@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.math.BigDecimal
+import java.time.LocalDate
 
 @Protected
 @RestController
@@ -41,6 +42,9 @@ class ValiderBeregningBatchController(
         @RequestParam(required = false)
         @Parameter(description = "Start fra og med vedtaksid større enn denne verdien")
         fraVedtaksid: Int? = null,
+        @RequestParam(required = false)
+        @Parameter(description = "Bare vedtak fattet fra og med denne datoen")
+        fraVedtakstidspunkt: LocalDate? = null,
         @RequestParam(required = false, defaultValue = "false")
         @Parameter(description = "Fortsett fra høyeste tidligere validerte vedtaksid i databasen")
         fortsettFraSiste: Boolean = false,
@@ -56,6 +60,7 @@ class ValiderBeregningBatchController(
     ): ResponseEntity<Any> {
         validerBeregningBatch.start(
             fraVedtaksid = fraVedtaksid,
+            fraVedtakstidspunkt = fraVedtakstidspunkt,
             fortsettFraSiste = fortsettFraSiste,
             sjekkPåNytt = sjekkPåNytt,
             maksAntall = maksAntall,

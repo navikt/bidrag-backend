@@ -99,10 +99,38 @@ class VedtakService(
 
     fun hentVedtaksiderMedLøpendeBidragIEvnesprekk(
         fraVedtaksid: Int,
-        limit: Int,
-    ): List<Int> = persistenceService.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
-        fraVedtaksid = fraVedtaksid,
-        limit = limit.coerceIn(1, 1000),
+        fraVedtakstidspunkt: LocalDateTime?,
+        scanSize: Int,
+    ): VedtaksiderMedLøpendeBidragIEvnesprekk {
+        val gyldigScanSize = scanSize.coerceIn(1, 100000)
+        val effektivFraVedtaksid = if (fraVedtakstidspunkt != null && fraVedtaksid == 0) {
+            persistenceService.finnFørsteVedtaksidFraVedtakstidspunkt(fraVedtakstidspunkt)?.minus(1) ?: return VedtaksiderMedLøpendeBidragIEvnesprekk(
+                ferdig = true,
+            )
+        } else {
+            fraVedtaksid
+        }
+        val sistSkannetVedtaksid = persistenceService.finnSistSkannetVedtaksid(
+            effektivFraVedtaksid,
+            fraVedtakstidspunkt,
+            gyldigScanSize,
+        )
+            ?: return VedtaksiderMedLøpendeBidragIEvnesprekk(ferdig = true)
+
+        return VedtaksiderMedLøpendeBidragIEvnesprekk(
+            vedtaksider = persistenceService.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+                fraVedtaksid = effektivFraVedtaksid,
+                fraVedtakstidspunkt = fraVedtakstidspunkt,
+                tilVedtaksid = sistSkannetVedtaksid,
+            ),
+            sistSkannetVedtaksid = sistSkannetVedtaksid,
+        )
+    }
+
+    data class VedtaksiderMedLøpendeBidragIEvnesprekk(
+        val vedtaksider: List<Int> = emptyList(),
+        val sistSkannetVedtaksid: Int? = null,
+        val ferdig: Boolean = false,
     )
 
     // Opprett vedtak (alle tabeller)

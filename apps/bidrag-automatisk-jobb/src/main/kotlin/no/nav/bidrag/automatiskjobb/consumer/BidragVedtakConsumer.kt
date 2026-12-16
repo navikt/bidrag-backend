@@ -6,7 +6,6 @@ import no.nav.bidrag.automatiskjobb.service.model.OpprettVedtakConflictResponse
 import no.nav.bidrag.automatiskjobb.utils.JsonUtil.Companion.tilJson
 import no.nav.bidrag.beregn.barnebidrag.service.external.BeregningVedtakConsumer
 import no.nav.bidrag.commons.web.client.AbstractRestClient
-import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.transport.behandling.vedtak.request.HentManuelleVedtakRequest
 import no.nav.bidrag.transport.behandling.vedtak.request.HentVedtakForStønadRequest
 import no.nav.bidrag.transport.behandling.vedtak.request.OpprettVedtakRequestDto
@@ -24,6 +23,7 @@ import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.RestTemplate
 import org.springframework.web.util.UriComponentsBuilder
 import java.net.URI
+import java.time.LocalDate
 
 private val LOGGER = KotlinLogging.logger { }
 
@@ -159,38 +159,19 @@ class BidragVedtakConsumer(
         maxAttempts = 3,
         backoff = Backoff(delay = 200, maxDelay = 1000, multiplier = 2.0),
     )
-    fun hentVedtaksiderMedGrunnlagstype(
-        grunnlagstype: Grunnlagstype,
-        fraVedtaksid: Int = 0,
-        limit: Int = 500,
-    ): List<Int> = getForEntity(
-        bidragVedtakUri
-            .pathSegment("vedtak")
-            .pathSegment("grunnlagstype")
-            .pathSegment(grunnlagstype.name)
-            .queryParam("fraVedtaksid", fraVedtaksid)
-            .queryParam("limit", limit)
-            .build()
-            .toUri(),
-    ) ?: emptyList()
-
-    @Retryable(
-        value = [Exception::class],
-        maxAttempts = 3,
-        backoff = Backoff(delay = 200, maxDelay = 1000, multiplier = 2.0),
-    )
     fun hentVedtaksiderMedLøpendeBidragIEvnesprekk(
         fraVedtaksid: Int = 0,
-        limit: Int = 500,
-    ): List<Int> = getForEntity(
-        bidragVedtakUri
+        scanSize: Int = 50000,
+        fraVedtakstidspunkt: LocalDate? = null,
+    ): VedtaksiderMedLøpendeBidragIEvnesprekkResponse {
+        val uriBuilder = bidragVedtakUri
             .pathSegment("vedtak")
             .pathSegment("med-lopende-bidrag-i-evnesprekk")
             .queryParam("fraVedtaksid", fraVedtaksid)
-            .queryParam("limit", limit)
-            .build()
-            .toUri(),
-    ) ?: emptyList()
+            .queryParam("scanSize", scanSize)
+        fraVedtakstidspunkt?.let { uriBuilder.queryParam("fraVedtakstidspunkt", it) }
+        return getForNonNullEntity(uriBuilder.build().toUri())
+    }
 
     @Retryable(
         value = [Exception::class],
@@ -206,3 +187,9 @@ class BidragVedtakConsumer(
         hentVedtakForStønadRequest,
     )
 }
+
+data class VedtaksiderMedLøpendeBidragIEvnesprekkResponse(
+    val vedtaksider: List<Int> = emptyList(),
+    val sistSkannetVedtaksid: Int? = null,
+    val ferdig: Boolean = false,
+)

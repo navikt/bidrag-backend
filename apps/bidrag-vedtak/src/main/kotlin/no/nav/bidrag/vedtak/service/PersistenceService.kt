@@ -35,6 +35,7 @@ import org.springframework.data.domain.Pageable
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
+import java.time.LocalDateTime
 import kotlin.String
 
 @Service
@@ -67,11 +68,21 @@ class PersistenceService(
     @Timed
     fun hentVedtaksiderMedLøpendeBidragIEvnesprekk(
         fraVedtaksid: Int,
-        limit: Int,
+        fraVedtakstidspunkt: LocalDateTime?,
+        tilVedtaksid: Int,
     ): List<Int> = grunnlagRepository.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
         fraVedtaksid = fraVedtaksid,
-        pageable = Pageable.ofSize(limit),
+        fraVedtakstidspunkt = fraVedtakstidspunkt,
+        tilVedtaksid = tilVedtaksid,
     )
+
+    fun finnSistSkannetVedtaksid(
+        fraVedtaksid: Int,
+        fraVedtakstidspunkt: LocalDateTime?,
+        scanSize: Int,
+    ): Int? = grunnlagRepository.finnSistSkannetVedtaksid(fraVedtaksid, fraVedtakstidspunkt, scanSize)
+
+    fun finnFørsteVedtaksidFraVedtakstidspunkt(fraVedtakstidspunkt: LocalDateTime): Int? = grunnlagRepository.finnFørsteVedtaksidFraVedtakstidspunkt(fraVedtakstidspunkt)
 
     @Timed
     fun opprettVedtak(vedtak: Vedtak): Vedtak = vedtakRepository.save(vedtak)

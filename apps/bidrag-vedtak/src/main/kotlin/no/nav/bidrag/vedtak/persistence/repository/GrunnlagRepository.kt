@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import java.time.LocalDateTime
 
 interface GrunnlagRepository : JpaRepository<Grunnlag, Int> {
 
@@ -47,7 +48,9 @@ interface GrunnlagRepository : JpaRepository<Grunnlag, Int> {
           on lopende_periode.vedtaksid = sum_2a.vedtaksid
          and lopende_periode.referanse = any(lopende_delberegning.grunnlagsreferanse_liste)
         where v.vedtakstidspunkt is not null
+          and (cast(:fraVedtakstidspunkt as timestamp) is null or v.vedtakstidspunkt >= cast(:fraVedtakstidspunkt as timestamp))
           and sum_2a.vedtaksid > :fraVedtaksid
+          and sum_2a.vedtaksid <= :tilVedtaksid
           and sum_2a.type = 'DELBEREGNING_SUM_BIDRAG_TIL_FORDELING'
           and right(sum_2a.referanse, 3) = '_2A'
           and lopende_delberegning.type = 'DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG'
@@ -60,8 +63,40 @@ interface GrunnlagRepository : JpaRepository<Grunnlag, Int> {
     )
     fun hentVedtaksiderMedLøpendeBidragIEvnesprekk(
         @Param("fraVedtaksid") fraVedtaksid: Int,
-        pageable: Pageable,
+        @Param("fraVedtakstidspunkt") fraVedtakstidspunkt: LocalDateTime?,
+        @Param("tilVedtaksid") tilVedtaksid: Int,
     ): List<Int>
+
+    @Query(
+        value = """
+        select max(vedtaksid)
+        from (
+            select vedtaksid
+            from vedtak
+            where vedtaksid > :fraVedtaksid
+              and (cast(:fraVedtakstidspunkt as timestamp) is null or vedtakstidspunkt >= cast(:fraVedtakstidspunkt as timestamp))
+            order by vedtaksid asc
+            limit :scanSize
+        ) vedtaksvindu
+        """,
+        nativeQuery = true,
+    )
+    fun finnSistSkannetVedtaksid(
+        @Param("fraVedtaksid") fraVedtaksid: Int,
+        @Param("fraVedtakstidspunkt") fraVedtakstidspunkt: LocalDateTime?,
+        @Param("scanSize") scanSize: Int,
+    ): Int?
+
+    @Query(
+        """
+        select min(v.id)
+        from Vedtak v
+        where v.vedtakstidspunkt >= :fraVedtakstidspunkt
+        """,
+    )
+    fun finnFørsteVedtaksidFraVedtakstidspunkt(
+        @Param("fraVedtakstidspunkt") fraVedtakstidspunkt: LocalDateTime,
+    ): Int?
 
     @Modifying
     @Query(
