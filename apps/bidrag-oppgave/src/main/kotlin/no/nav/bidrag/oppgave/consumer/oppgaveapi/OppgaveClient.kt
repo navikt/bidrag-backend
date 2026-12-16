@@ -26,7 +26,8 @@ class OppgaveClient(
         .uri("/api/v1/oppgaver")
         .body(request)
         .retrieve()
-        .body<OppgaveDto>()!!
+        .body<OppgaveDto>()
+        ?: throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "Oppgave-API-et mangler svar ved opprettelse")
 
     fun hentOppgave(oppgaveId: EksternOppgaveId): OppgaveDto? = restClient.get()
         .uri("/api/v1/oppgaver/{id}", oppgaveId)

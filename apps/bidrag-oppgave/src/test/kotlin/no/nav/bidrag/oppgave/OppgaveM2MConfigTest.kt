@@ -1,6 +1,6 @@
 package no.nav.bidrag.oppgave
 
-import no.nav.bidrag.oppgave.config.OppgaveFlyttingConfig
+import no.nav.bidrag.oppgave.config.OppgaveM2MConfig
 import no.nav.bidrag.texas.NaisTokenService
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
@@ -15,14 +15,14 @@ import org.springframework.test.web.client.match.MockRestRequestMatchers.request
 import org.springframework.test.web.client.response.MockRestResponseCreators.withStatus
 import org.springframework.web.client.RestClient
 
-class OppgaveFlyttingConfigTest {
+class OppgaveM2MConfigTest {
     @Test
     fun `maskinklient bruker m2m og beholder basepath uten OBO`() {
         val tokenService = mock(NaisTokenService::class.java)
         `when`(tokenService.m2mToken("api://organisasjon/.default")).thenReturn("test-token")
         val builder = RestClient.builder()
         val server = MockRestServiceServer.bindTo(builder).build()
-        val client = OppgaveFlyttingConfig().maskinKlient(
+        val client = OppgaveM2MConfig().maskinKlient(
             builder,
             "https://organisasjon.example/bidrag-organisasjon",
             "api://organisasjon/.default",

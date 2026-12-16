@@ -3,9 +3,10 @@ package no.nav.bidrag.oppgave
 import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet
-import no.nav.bidrag.oppgave.config.Flyttetilgang
+import no.nav.bidrag.oppgave.config.OppgaveTilgang
 import no.nav.bidrag.oppgave.controller.FlyttOppgaverRequest
 import no.nav.bidrag.oppgave.service.FlyttOppgaverService
+import no.nav.bidrag.oppgave.service.SøknadsoppgaveService
 import no.nav.bidrag.tilgang.TilgangskontrollService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -43,8 +44,8 @@ import java.time.Instant
 @ActiveProfiles("junit")
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(FlyttetilgangTest.TestConfig::class)
-class FlyttetilgangTest {
+@Import(OppgaveTilgangTest.TestConfig::class)
+class OppgaveTilgangTest {
     @Autowired
     private lateinit var mockMvc: MockMvcTester
 
@@ -52,12 +53,54 @@ class FlyttetilgangTest {
     private lateinit var flyttOppgaverService: FlyttOppgaverService
 
     @MockitoBean
+    private lateinit var søknadsoppgaveService: SøknadsoppgaveService
+
+    @MockitoBean
     private lateinit var tilgangskontrollService: TilgangskontrollService
 
     @Test
-    fun `maskintoken med flytterolle kan flytte`() {
+    fun `maskintoken med behandle-oppgaver rolle kan flytte`() {
         assertThat(kall(token())).hasStatus(HttpStatus.NO_CONTENT)
         verify(flyttOppgaverService).flytt(FlyttOppgaverRequest("1234567", setOf("4806"), "4812"))
+    }
+
+    @Test
+    fun `maskintoken med behandle-oppgaver rolle kan opprette søknadsoppgave`() {
+        val resultat = mockMvc.post()
+            .uri("/api/oppgaver/soknadsoppgave")
+            .header("Authorization", "Bearer ${token()}")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""{"saksnummer":"1234567","brukerident":"Z123456","enhetsnummer":"4811"}""")
+            .exchange()
+
+        assertThat(resultat).hasStatus(HttpStatus.NO_CONTENT)
+        verify(søknadsoppgaveService).opprettSøknadsoppgave("1234567", "Z123456", "4811")
+    }
+
+    @Test
+    fun `maskintoken uten rolle kan ikke opprette søknadsoppgave`() {
+        val resultat = mockMvc.post()
+            .uri("/api/oppgaver/soknadsoppgave")
+            .header("Authorization", "Bearer ${token(roller = null)}")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""{"saksnummer":"1234567"}""")
+            .exchange()
+
+        assertThat(resultat).hasStatus(HttpStatus.FORBIDDEN)
+        verifyNoInteractions(søknadsoppgaveService)
+    }
+
+    @Test
+    fun `avviser ugyldig saksnummer ved opprettelse av søknadsoppgave`() {
+        val resultat = mockMvc.post()
+            .uri("/api/oppgaver/soknadsoppgave")
+            .header("Authorization", "Bearer ${token()}")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""{"saksnummer":"123"}""")
+            .exchange()
+
+        assertThat(resultat).hasStatus(HttpStatus.BAD_REQUEST)
+        verifyNoInteractions(søknadsoppgaveService)
     }
 
     @Test
@@ -81,7 +124,7 @@ class FlyttetilgangTest {
     }
 
     @Test
-    fun `maskintoken med flytterolle far ikke tilgang til brukerendepunkt`() {
+    fun `maskintoken med behandle-oppgaver rolle far ikke tilgang til brukerendepunkt`() {
         val resultat = mockMvc.post().uri("/api/oppgaver")
             .header("Authorization", "Bearer ${token()}")
             .contentType(MediaType.APPLICATION_JSON)
@@ -94,6 +137,12 @@ class FlyttetilgangTest {
     @Test
     fun `maskintoken med annen rolle gir 403`() {
         assertThat(kall(token(roller = listOf("sak-pip")))).hasStatus(HttpStatus.FORBIDDEN)
+        verifyNoInteractions(flyttOppgaverService)
+    }
+
+    @Test
+    fun `gammel flytterolle gir ikke lenger tilgang`() {
+        assertThat(kall(token(roller = listOf("flytt-oppgaver")))).hasStatus(HttpStatus.FORBIDDEN)
         verifyNoInteractions(flyttOppgaverService)
     }
 
@@ -183,7 +232,7 @@ class FlyttetilgangTest {
         private val rsa = nøkkel()
 
         private fun token(
-            roller: List<String>? = listOf(Flyttetilgang.ROLLE),
+            roller: List<String>? = listOf(OppgaveTilgang.ROLLE),
             subject: String = "maskin",
             audience: String = "mocked",
             issuer: String = "http://junit-azure-mocked",

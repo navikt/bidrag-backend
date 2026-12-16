@@ -25,7 +25,7 @@ inbound:
       cluster: prod-gcp
       permissions:
         roles:
-          - "flytt-oppgaver"
+          - "behandle-oppgaver"
     - application: bidrag-frontend
       namespace: bidrag
       cluster: prod-gcp

@@ -21,7 +21,7 @@ inbound:
       cluster: dev-gcp
       permissions:
         roles:
-          - "flytt-oppgaver"
+          - "behandle-oppgaver"
     - application: bidrag-frontend-q1
       namespace: bidrag
       cluster: dev-gcp
