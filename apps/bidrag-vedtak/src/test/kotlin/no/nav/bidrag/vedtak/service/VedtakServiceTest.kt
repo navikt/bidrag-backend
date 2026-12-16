@@ -3,6 +3,7 @@ package no.nav.bidrag.vedtak.service
 import io.mockk.every
 import io.mockk.mockkObject
 import no.nav.bidrag.commons.service.organisasjon.SaksbehandlernavnProvider
+import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.vedtak.Beslutningstype
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Innkrevingstype
@@ -19,6 +20,7 @@ import no.nav.bidrag.vedtak.TestUtil.Companion.byggOppdaterVedtakMedMismatchEnga
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggOppdaterVedtakMedMismatchPeriode
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggOppdaterVedtakMedMismatchStønadsendring
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggOppdaterVedtakMedMismatchVedtak
+import no.nav.bidrag.vedtak.TestUtil.Companion.byggVedtak
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggVedtakEngangsbeløpUtenReferanseRequest
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggVedtakMedDuplikateReferanserRequest
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggVedtakRequest
@@ -29,6 +31,8 @@ import no.nav.bidrag.vedtak.TestUtil.Companion.byggVedtaksforslagMedOppdatertInn
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggVedtaksforslagRequest
 import no.nav.bidrag.vedtak.exception.custom.GrunnlagsdataManglerException
 import no.nav.bidrag.vedtak.exception.custom.VedtaksdataMatcherIkkeException
+import no.nav.bidrag.vedtak.persistence.entity.Grunnlag
+import no.nav.bidrag.vedtak.persistence.entity.Vedtak
 import no.nav.bidrag.vedtak.persistence.repository.BehandlingsreferanseRepository
 import no.nav.bidrag.vedtak.persistence.repository.EngangsbeløpGrunnlagRepository
 import no.nav.bidrag.vedtak.persistence.repository.EngangsbeløpRepository
@@ -51,6 +55,7 @@ import org.mockito.Mockito.`when`
 import org.mockito.kotlin.mock
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.data.domain.Pageable
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.web.client.HttpClientErrorException
 import org.wiremock.spring.ConfigureWireMock
@@ -95,6 +100,99 @@ class VedtakServiceTest {
 
     @Autowired
     private lateinit var vedtakRepository: VedtakRepository
+
+    @Test
+    fun `skal bare hente vedtak med komplett 2A-kjede for løpende bidrag`() {
+        // Given
+        val komplett2A = vedtakRepository.save(byggVedtak(vedtaksid = 0))
+        lagreGrunnlagKjede(
+            vedtak = komplett2A,
+            sumReferanse = "sum_2A",
+            komponentReferanse = "komponent_2A",
+            periodeReferanse = "periode_2A",
+        )
+
+        val nesteKomplett2A = vedtakRepository.save(byggVedtak(vedtaksid = 0))
+        lagreGrunnlagKjede(
+            vedtak = nesteKomplett2A,
+            sumReferanse = "neste_sum_2A",
+            komponentReferanse = "neste_komponent_2A",
+            periodeReferanse = "neste_periode_2A",
+        )
+
+        val bare2B = vedtakRepository.save(byggVedtak(vedtaksid = 0))
+        lagreGrunnlagKjede(
+            vedtak = bare2B,
+            sumReferanse = "sum",
+            komponentReferanse = "komponent",
+            periodeReferanse = "periode",
+        )
+
+        val ufullstendig2A = vedtakRepository.save(byggVedtak(vedtaksid = 0))
+        grunnlagRepository.save(
+            Grunnlag(
+                referanse = "sum_uten_lopende_2A",
+                vedtak = ufullstendig2A,
+                type = Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING.name,
+                innhold = "{}",
+            ),
+        )
+
+        val vedtaksforslag = vedtakRepository.save(byggVedtak(vedtaksid = 0).apply { vedtakstidspunkt = null })
+        lagreGrunnlagKjede(
+            vedtak = vedtaksforslag,
+            sumReferanse = "forslag_sum_2A",
+            komponentReferanse = "forslag_komponent_2A",
+            periodeReferanse = "forslag_periode_2A",
+        )
+
+        // When
+        val resultat = grunnlagRepository.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+            fraVedtaksid = 0,
+            pageable = Pageable.ofSize(10),
+        )
+
+        // Then
+        assertThat(resultat).containsExactly(komplett2A.id, nesteKomplett2A.id)
+        assertThat(
+            grunnlagRepository.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+                fraVedtaksid = komplett2A.id,
+                pageable = Pageable.ofSize(10),
+            ),
+        ).containsExactly(nesteKomplett2A.id)
+    }
+
+    private fun lagreGrunnlagKjede(
+        vedtak: Vedtak,
+        sumReferanse: String,
+        komponentReferanse: String,
+        periodeReferanse: String,
+    ) {
+        grunnlagRepository.saveAll(
+            listOf(
+                Grunnlag(
+                    referanse = sumReferanse,
+                    vedtak = vedtak,
+                    type = Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING.name,
+                    innhold = "{}",
+                    grunnlagsreferanseListe = listOf(komponentReferanse),
+                ),
+                Grunnlag(
+                    referanse = komponentReferanse,
+                    vedtak = vedtak,
+                    type = Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG.name,
+                    innhold = "{}",
+                    grunnlagsreferanseListe = listOf(periodeReferanse),
+                ),
+                Grunnlag(
+                    referanse = periodeReferanse,
+                    vedtak = vedtak,
+                    type = Grunnlagstype.LØPENDE_BIDRAG_PERIODE.name,
+                    innhold = "{}",
+                ),
+            ),
+        )
+    }
 
     @BeforeEach
     fun `init`() {

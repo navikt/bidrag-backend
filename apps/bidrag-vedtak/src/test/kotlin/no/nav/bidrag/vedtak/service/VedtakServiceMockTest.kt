@@ -564,6 +564,23 @@ class VedtakServiceMockTest {
         assertThat(resultat).containsExactly(101, 102)
     }
 
+    @Test
+    fun `skal hente vedtaksider med løpende bidrag i 2A og begrense limit`() {
+        Mockito.`when`(
+            persistenceServiceMock.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+                fraVedtaksid = 100,
+                limit = 1000,
+            ),
+        ).thenReturn(listOf(101, 102))
+
+        val resultat = vedtakService.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+            fraVedtaksid = 100,
+            limit = 5000,
+        )
+
+        assertThat(resultat).containsExactly(101, 102)
+    }
+
     object MockitoHelper {
 
         // use this in place of captor.capture() if you are trying to capture an argument that is not nullable

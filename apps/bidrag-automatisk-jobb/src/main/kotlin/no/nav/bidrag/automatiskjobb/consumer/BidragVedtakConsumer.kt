@@ -179,6 +179,24 @@ class BidragVedtakConsumer(
         maxAttempts = 3,
         backoff = Backoff(delay = 200, maxDelay = 1000, multiplier = 2.0),
     )
+    fun hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+        fraVedtaksid: Int = 0,
+        limit: Int = 500,
+    ): List<Int> = getForEntity(
+        bidragVedtakUri
+            .pathSegment("vedtak")
+            .pathSegment("med-lopende-bidrag-i-evnesprekk")
+            .queryParam("fraVedtaksid", fraVedtaksid)
+            .queryParam("limit", limit)
+            .build()
+            .toUri(),
+    ) ?: emptyList()
+
+    @Retryable(
+        value = [Exception::class],
+        maxAttempts = 3,
+        backoff = Backoff(delay = 200, maxDelay = 1000, multiplier = 2.0),
+    )
     override fun hentVedtakForStønad(hentVedtakForStønadRequest: HentVedtakForStønadRequest): HentVedtakForStønadResponse = postForNonNullEntity(
         bidragVedtakUri
             .pathSegment("vedtak")

@@ -415,6 +415,27 @@ class VedtakController(private val vedtakService: VedtakService) {
         return ResponseEntity(vedtaksider, HttpStatus.OK)
     }
 
+    @GetMapping(HENT_VEDTAKSIDER_MED_LØPENDE_BIDRAG_I_EVNESPREKK)
+    @Operation(
+        security = [SecurityRequirement(name = "bearer-key")],
+        summary = "Henter vedtaksider med løpende bidrag i 2A-evnesprekk",
+    )
+    fun hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+        @RequestParam(required = false, defaultValue = "0")
+        @Min(0)
+        fraVedtaksid: Int = 0,
+        @RequestParam(required = false, defaultValue = "500")
+        @Min(1)
+        @Max(1000)
+        limit: Int = 500,
+    ): ResponseEntity<List<Int>> {
+        val vedtaksider = vedtakService.hentVedtaksiderMedLøpendeBidragIEvnesprekk(fraVedtaksid, limit)
+        LOGGER.info {
+            "Hentet ${vedtaksider.size} vedtaksider med løpende bidrag i 2A-evnesprekk etter fraVedtaksid=$fraVedtaksid (limit=$limit)"
+        }
+        return ResponseEntity(vedtaksider, HttpStatus.OK)
+    }
+
     companion object {
         const val OPPRETT_VEDTAK = "/vedtak/"
         const val HENT_VEDTAK = "/vedtak/{vedtaksid}"
@@ -427,6 +448,7 @@ class VedtakController(private val vedtakService: VedtakService) {
         const val VEDTAKSFORSLAG = "/vedtaksforslag/{vedtaksid}"
         const val HENT_MANUELLE_VEDTAK = "/vedtak/hent-manuelle-vedtak"
         const val HENT_VEDTAKSIDER_MED_GRUNNLAGSTYPE = "/vedtak/grunnlagstype/{grunnlagstype}"
+        const val HENT_VEDTAKSIDER_MED_LØPENDE_BIDRAG_I_EVNESPREKK = "/vedtak/med-lopende-bidrag-i-evnesprekk"
         private val LOGGER = KotlinLogging.logger {}
     }
 }
