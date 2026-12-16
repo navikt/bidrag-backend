@@ -9,16 +9,11 @@ import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.CrudRepository
 import java.time.LocalDate
 
-interface SøknadRepository : CrudRepository<Søknad, String> {
+interface SøknadRepository : CrudRepository<Søknad, Long> {
     @Query(
         "select s from Søknad s where s.søknadsid = :søknadsid",
     )
     fun finnSøknad(søknadsid: Long): Søknad?
-
-    @Query(
-        "select s from Søknad s where s.søknadsid in :søknadsider",
-    )
-    fun finnSøknader(søknadsider: Collection<Long>): List<Søknad>
 
     @Query(
         "select s from Søknad s where s.behandlingsid = :behandlingsid and s.søknadsgruppekode in ('BI', 'OB', '18') order by s.søknadsid",
