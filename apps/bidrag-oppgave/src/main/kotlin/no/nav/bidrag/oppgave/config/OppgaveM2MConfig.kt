@@ -6,8 +6,8 @@ import no.nav.bidrag.oppgave.consumer.oppgaveapi.OppgaveClient
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.OppgaveProperties
 import no.nav.bidrag.oppgave.consumer.organisasjon.OrganisasjonClient
 import no.nav.bidrag.oppgave.consumer.sak.BidragSakConsumer
-import no.nav.bidrag.oppgave.service.SøknadsoppgaveService
 import no.nav.bidrag.oppgave.service.FlyttOppgaverService
+import no.nav.bidrag.oppgave.service.SøknadsoppgaveService
 import no.nav.bidrag.texas.NaisTokenService
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
