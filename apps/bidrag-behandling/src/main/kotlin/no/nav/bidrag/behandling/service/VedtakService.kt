@@ -65,6 +65,7 @@ import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.vedtak.BehandlingsrefKilde
 import no.nav.bidrag.domene.enums.vedtak.BeregnTil
+import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.vedtak.Beslutningstype
 import no.nav.bidrag.domene.enums.vedtak.Innkrevingstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
@@ -1070,9 +1071,23 @@ class VedtakService(
     ): OpprettVedtakResponseDto = if (simuler) {
         OpprettVedtakResponseDto(opprettSimulerVedtaksid(), emptyList())
     } else {
-        vedtakConsumer!!.fatteVedtak(request)
+        vedtakConsumer!!.fatteVedtak(request.medAvvistBeslutningForUendretBidrag())
 //            vedtakLocalConsumer!!.fatteVedtak(request)
     }
+
+    // En stønadsendring der alle periodene har uendret bidrag endrer ikke stønaden. Beslutningen er derfor avvist, slik at stønaden og
+    // regnskapet ikke oppdateres. Periodene følger med, slik at vedtaket viser hva som ble vurdert.
+    private fun OpprettVedtakRequestDto.medAvvistBeslutningForUendretBidrag() = copy(
+        stønadsendringListe = stønadsendringListe.map { stønadsendring ->
+            val harBareUendretBidrag = stønadsendring.periodeListe.isNotEmpty() &&
+                stønadsendring.periodeListe.all { Resultatkode.fraKode(it.resultatkode) == Resultatkode.UENDRET_BIDRAG }
+            if (stønadsendring.beslutning == Beslutningstype.ENDRING && harBareUendretBidrag) {
+                stønadsendring.copy(beslutning = Beslutningstype.AVVIST)
+            } else {
+                stønadsendring
+            }
+        },
+    )
 
     private fun opprettSimulerVedtaksid() = Math.random().times(100000).toInt()
 }
