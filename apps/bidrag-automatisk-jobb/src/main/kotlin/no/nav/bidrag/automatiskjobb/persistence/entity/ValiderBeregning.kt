@@ -1,5 +1,6 @@
 package no.nav.bidrag.automatiskjobb.persistence.entity
 
+import com.fasterxml.jackson.annotation.JsonAlias
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
@@ -27,12 +28,18 @@ data class ValiderBeregning(
     var vedtaksid: Int,
     @Column(name = "saksnummer")
     var saksnummer: String? = null,
+    @Column(name = "enhetsnummer")
+    var enhetsnummer: String? = null,
     @Enumerated(EnumType.STRING)
     @Column(name = "stonadstype")
     var stønadstype: Stønadstype? = null,
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
     var status: ValiderBeregningStatus,
+    @Column(name = "evnesprekk_opprinnelig")
+    var evnesprekkIMinstEnPeriodeOpprinnelig: Boolean? = null,
+    @Column(name = "evnesprekk_ny_beregning")
+    var evnesprekkIMinstEnPeriodeNyBeregning: Boolean? = null,
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "avvik", columnDefinition = "jsonb", nullable = false)
     var avvik: List<ValiderBeregningAvvikData> = emptyList(),
@@ -59,8 +66,9 @@ data class ValiderBeregning(
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class ValiderBeregningResultatData(
-    val samværsklasse: Samværsklasse? = null,
-    val beregnetTotalbidrag: BigDecimal? = null,
+    val løpendeBidragAndreBarn: List<LøpendeBidragAndreBarnData> = emptyList(),
+    val sumBeregnetTotalbidrag: BigDecimal? = null,
+    val bpEvne: BigDecimal? = null,
     val evnesprekk: Boolean? = null,
     val beregnetBeløp: BigDecimal? = null,
 )
@@ -71,11 +79,24 @@ data class ValiderBeregningAvvikData(
     val saksnummer: String,
     val barnIdent: String? = null,
     val stønadstype: Stønadstype? = null,
-    val vedtaksidLøpendeBidrag: Int? = null,
-    val løpendeBidrag: BigDecimal? = null,
-    val resultatVedtak: ValiderBeregningResultatData = ValiderBeregningResultatData(),
-    val resultatNyBeregning: ValiderBeregningResultatData = ValiderBeregningResultatData(),
-    val beregnetTotalbidragDiff: BigDecimal? = null,
+    @JsonAlias("resultatVedtak")
+    val gjeldendeVedtak: ValiderBeregningResultatData = ValiderBeregningResultatData(),
+    @JsonAlias("resultatNyBeregning")
+    val nyBeregning: ValiderBeregningResultatData = ValiderBeregningResultatData(),
+    val sumBeregnetTotalbidragDiff: BigDecimal? = null,
     val beregnetBeløpDiff: BigDecimal? = null,
     val beregningFeilmelding: String? = null,
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class LøpendeBidragAndreBarnData(
+    val saksnummer: String,
+    val barnIdent: String? = null,
+    val stønadstype: Stønadstype? = null,
+    val vedtaksid: Int? = null,
+    val løpendeBidrag: BigDecimal? = null,
+    val samværsklasse: Samværsklasse? = null,
+    val samværsfradrag: BigDecimal? = null,
+    val reduksjonUnderholdskostnad: BigDecimal? = null,
+    val sum: BigDecimal? = null,
 )

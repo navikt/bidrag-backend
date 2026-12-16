@@ -88,8 +88,11 @@ class ValiderBeregningBatchController(
             ValiderBeregningVedtakResponsDto(
                 vedtaksid = vedtaksid,
                 saksnummer = resultat?.saksnummer,
+                enhetsnummer = resultat?.enhetsnummer,
                 stønadstype = resultat?.stønadstype,
                 status = resultat?.status,
+                evnesprekkIMinstEnPeriodeOpprinnelig = resultat?.evnesprekkIMinstEnPeriodeOpprinnelig,
+                evnesprekkIMinstEnPeriodeNyBeregning = resultat?.evnesprekkIMinstEnPeriodeNyBeregning,
                 feilmelding = resultat?.feilmelding,
                 avvik = avvik,
             ),
@@ -125,30 +128,19 @@ class ValiderBeregningBatchController(
         security = [SecurityRequirement(name = "bearer-key")],
     )
     fun hentRapportCsv(): ResponseEntity<String> {
-        val avvik = hentAlleAvvik()
+        val vedtakMedAvvik = validerBeregningRepository
+            .findAllByStatusOrderByVedtaksidAsc(ValiderBeregningStatus.AVVIK)
         val csv = buildString {
             appendLine(CSV_HEADER)
-            avvik.forEach {
+            vedtakMedAvvik.forEach {
                 appendLine(
                     listOf(
                         it.vedtaksid,
-                        it.saksnummer,
-                        it.barnIdent ?: "",
+                        it.saksnummer ?: "",
+                        it.enhetsnummer ?: "",
                         it.stønadstype ?: "",
-                        it.vedtaksidLøpendeBidrag ?: "",
-                        "${it.periode.fom} - ${it.periode.til ?: ""}".trimEnd(),
-                        it.løpendeBidrag ?: "",
-                        it.resultatVedtak.samværsklasse ?: "",
-                        it.resultatNyBeregning.samværsklasse ?: "",
-                        it.resultatVedtak.beregnetTotalbidrag ?: "",
-                        it.resultatNyBeregning.beregnetTotalbidrag ?: "",
-                        it.beregnetTotalbidragDiff ?: "",
-                        it.resultatVedtak.evnesprekk ?: "",
-                        it.resultatNyBeregning.evnesprekk ?: "",
-                        it.resultatVedtak.beregnetBeløp ?: "",
-                        it.resultatNyBeregning.beregnetBeløp ?: "",
-                        it.beregnetBeløpDiff ?: "",
-                        it.beregningFeilmelding ?: "",
+                        it.evnesprekkIMinstEnPeriodeOpprinnelig ?: "",
+                        it.evnesprekkIMinstEnPeriodeNyBeregning ?: "",
                     ).joinToString(";"),
                 )
             }
@@ -169,32 +161,33 @@ class ValiderBeregningBatchController(
 
     private fun ValiderBeregningAvvikData.tilRapportDto(resultat: ValiderBeregning) = ValiderBeregningAvvikRapportDto(
         vedtaksid = resultat.vedtaksid,
+        enhetsnummer = resultat.enhetsnummer,
         saksnummer = saksnummer,
         barnIdent = barnIdent,
         stønadstype = stønadstype,
-        vedtaksidLøpendeBidrag = vedtaksidLøpendeBidrag,
         periode = periode,
-        løpendeBidrag = løpendeBidrag,
-        resultatVedtak = resultatVedtak,
-        resultatNyBeregning = resultatNyBeregning,
-        beregnetTotalbidragDiff = beregnetTotalbidragDiff,
+        gjeldendeVedtak = gjeldendeVedtak,
+        nyBeregning = nyBeregning,
+        sumBeregnetTotalbidragDiff = sumBeregnetTotalbidragDiff,
         beregnetBeløpDiff = beregnetBeløpDiff,
         beregningFeilmelding = beregningFeilmelding,
     )
 
     companion object {
         private const val CSV_HEADER =
-            "vedtaksid;saksnummer;barnIdent;stonadstype;vedtaksidLopendeBidrag;periode;lopendeBidrag;" +
-                "samvaersklasseVedtak;samvaersklasseNyBeregning;beregnetTotalbidragVedtak;beregnetTotalbidragNyBeregning;beregnetTotalbidragDiff;" +
-                "evnesprekkVedtak;evnesprekkNyBeregning;beregnetBelopVedtak;beregnetBelopNyBeregning;beregnetBelopDiff;beregningFeilmelding"
+            "vedtaksid;saksnummer;enhetsnummer;stonadstype;" +
+                "evnesprekkIMinstEnPeriodeOpprinnelig;evnesprekkIMinstEnPeriodeNyBeregning"
     }
 }
 
 data class ValiderBeregningVedtakResponsDto(
     val vedtaksid: Int,
     val saksnummer: String?,
+    val enhetsnummer: String?,
     val stønadstype: Stønadstype?,
     val status: ValiderBeregningStatus?,
+    val evnesprekkIMinstEnPeriodeOpprinnelig: Boolean?,
+    val evnesprekkIMinstEnPeriodeNyBeregning: Boolean?,
     val feilmelding: String?,
     val avvik: List<ValiderBeregningAvvikRapportDto>,
 )
@@ -210,15 +203,14 @@ data class ValiderBeregningRapportDto(
 
 data class ValiderBeregningAvvikRapportDto(
     val vedtaksid: Int,
+    val enhetsnummer: String?,
     val saksnummer: String,
     val barnIdent: String?,
     val stønadstype: Stønadstype?,
-    val vedtaksidLøpendeBidrag: Int?,
     val periode: ÅrMånedsperiode,
-    val løpendeBidrag: BigDecimal?,
-    val resultatVedtak: ValiderBeregningResultatData = ValiderBeregningResultatData(),
-    val resultatNyBeregning: ValiderBeregningResultatData = ValiderBeregningResultatData(),
-    val beregnetTotalbidragDiff: BigDecimal? = null,
+    val gjeldendeVedtak: ValiderBeregningResultatData = ValiderBeregningResultatData(),
+    val nyBeregning: ValiderBeregningResultatData = ValiderBeregningResultatData(),
+    val sumBeregnetTotalbidragDiff: BigDecimal? = null,
     val beregnetBeløpDiff: BigDecimal? = null,
     val beregningFeilmelding: String? = null,
 )

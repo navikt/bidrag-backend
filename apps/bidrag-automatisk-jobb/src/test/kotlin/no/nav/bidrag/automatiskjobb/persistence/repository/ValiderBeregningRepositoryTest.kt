@@ -5,6 +5,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import jakarta.persistence.EntityManager
 import no.nav.bidrag.automatiskjobb.BidragAutomatiskJobb
+import no.nav.bidrag.automatiskjobb.persistence.entity.LøpendeBidragAndreBarnData
 import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningAvvikData
 import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningResultatData
 import no.nav.bidrag.automatiskjobb.persistence.entity.enums.ValiderBeregningStatus
@@ -66,7 +67,7 @@ class ValiderBeregningRepositoryTest {
     private lateinit var entityManager: EntityManager
 
     @Test
-    fun `skal lagre og lese avvik som jsonb med resultatVedtak og resultatNyBeregning`() {
+    fun `skal lagre og lese avvik som jsonb med gjeldende vedtak og ny beregning`() {
         // Given
         val avvik = listOf(
             ValiderBeregningAvvikData(
@@ -74,21 +75,45 @@ class ValiderBeregningRepositoryTest {
                 saksnummer = "2300009",
                 barnIdent = "22222222222",
                 stønadstype = Stønadstype.BIDRAG,
-                vedtaksidLøpendeBidrag = 55,
-                løpendeBidrag = BigDecimal("3000.00"),
-                resultatVedtak = ValiderBeregningResultatData(
-                    samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
-                    beregnetTotalbidrag = BigDecimal("4200.00"),
+                gjeldendeVedtak = ValiderBeregningResultatData(
+                    løpendeBidragAndreBarn = listOf(
+                        LøpendeBidragAndreBarnData(
+                            saksnummer = "2300009",
+                            barnIdent = "22222222222",
+                            stønadstype = Stønadstype.BIDRAG,
+                            vedtaksid = 55,
+                            løpendeBidrag = BigDecimal("3000.00"),
+                            samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
+                            samværsfradrag = BigDecimal("1200.00"),
+                            reduksjonUnderholdskostnad = BigDecimal.ZERO,
+                            sum = BigDecimal("4200.00"),
+                        ),
+                    ),
+                    sumBeregnetTotalbidrag = BigDecimal("4200.00"),
+                    bpEvne = BigDecimal("6000.00"),
                     evnesprekk = false,
                     beregnetBeløp = BigDecimal("4000.00"),
                 ),
-                resultatNyBeregning = ValiderBeregningResultatData(
-                    samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1,
-                    beregnetTotalbidrag = BigDecimal("3500.00"),
+                nyBeregning = ValiderBeregningResultatData(
+                    løpendeBidragAndreBarn = listOf(
+                        LøpendeBidragAndreBarnData(
+                            saksnummer = "2300009",
+                            barnIdent = "22222222222",
+                            stønadstype = Stønadstype.BIDRAG,
+                            vedtaksid = 55,
+                            løpendeBidrag = BigDecimal("3000.00"),
+                            samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1,
+                            samværsfradrag = BigDecimal("500.00"),
+                            reduksjonUnderholdskostnad = BigDecimal.ZERO,
+                            sum = BigDecimal("3500.00"),
+                        ),
+                    ),
+                    sumBeregnetTotalbidrag = BigDecimal("3500.00"),
+                    bpEvne = BigDecimal("5000.00"),
                     evnesprekk = true,
                     beregnetBeløp = BigDecimal("3500.00"),
                 ),
-                beregnetTotalbidragDiff = BigDecimal("-700.00"),
+                sumBeregnetTotalbidragDiff = BigDecimal("-700.00"),
                 beregnetBeløpDiff = BigDecimal("-500.00"),
             ),
         )
@@ -97,7 +122,10 @@ class ValiderBeregningRepositoryTest {
         persistenceService.lagreResultat(
             vedtaksid = 100,
             saksnummer = "2400001",
+            enhetsnummer = "4806",
             stønadstype = Stønadstype.BIDRAG,
+            evnesprekkIMinstEnPeriodeOpprinnelig = false,
+            evnesprekkIMinstEnPeriodeNyBeregning = true,
             avvikListe = avvik,
         )
         entityManager.flush()
@@ -107,6 +135,9 @@ class ValiderBeregningRepositoryTest {
         val lagret = validerBeregningRepository.findByVedtaksid(100)
         lagret.shouldNotBeNull()
         lagret.status shouldBe ValiderBeregningStatus.AVVIK
+        lagret.enhetsnummer shouldBe "4806"
+        lagret.evnesprekkIMinstEnPeriodeOpprinnelig shouldBe false
+        lagret.evnesprekkIMinstEnPeriodeNyBeregning shouldBe true
         lagret.stønadstype shouldBe Stønadstype.BIDRAG
         lagret.avvik.shouldHaveSize(1)
         lagret.avvik.first() shouldBe avvik.first()
@@ -121,10 +152,16 @@ class ValiderBeregningRepositoryTest {
                 periode = ÅrMånedsperiode(YearMonth.of(2025, 1), null),
                 saksnummer = "2300010",
                 stønadstype = Stønadstype.BIDRAG,
-                vedtaksidLøpendeBidrag = null,
-                løpendeBidrag = BigDecimal("2500.00"),
-                resultatVedtak = ValiderBeregningResultatData(samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2),
-                resultatNyBeregning = ValiderBeregningResultatData(),
+                gjeldendeVedtak = ValiderBeregningResultatData(
+                    løpendeBidragAndreBarn = listOf(
+                        LøpendeBidragAndreBarnData(
+                            saksnummer = "2300010",
+                            løpendeBidrag = BigDecimal("2500.00"),
+                            samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
+                        ),
+                    ),
+                ),
+                nyBeregning = ValiderBeregningResultatData(),
             ),
         )
         persistenceService.lagreResultat(
@@ -140,7 +177,7 @@ class ValiderBeregningRepositoryTest {
                 102,
                 '2400003',
                 'AVVIK',
-                '[{"periode":{"fom":"2025-01","til":"2025-06"},"saksnummer":"2300011","resultatVedtak":{"samværsklasse":"SAMVÆRSKLASSE_2"}}]'::jsonb
+                '[{"periode":{"fom":"2025-01","til":"2025-06"},"saksnummer":"2300011","gjeldendeVedtak":{}}]'::jsonb
             )
             """.trimIndent(),
         ).executeUpdate()
@@ -158,7 +195,42 @@ class ValiderBeregningRepositoryTest {
         minimalRad.avvik.shouldHaveSize(1)
         minimalRad.avvik.first().saksnummer shouldBe "2300011"
         minimalRad.avvik.first().stønadstype shouldBe null
-        minimalRad.avvik.first().løpendeBidrag shouldBe null
-        minimalRad.avvik.first().resultatVedtak.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
+        minimalRad.avvik.first().gjeldendeVedtak.løpendeBidragAndreBarn shouldBe emptyList()
+    }
+
+    @Test
+    fun `skal fjerne tidligere beregningsresultat når ny validering feiler`() {
+        // Given
+        persistenceService.lagreResultat(
+            vedtaksid = 103,
+            saksnummer = "2400004",
+            enhetsnummer = "4806",
+            stønadstype = Stønadstype.BIDRAG,
+            evnesprekkIMinstEnPeriodeOpprinnelig = true,
+            evnesprekkIMinstEnPeriodeNyBeregning = true,
+            avvikListe = listOf(
+                ValiderBeregningAvvikData(
+                    periode = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 6)),
+                    saksnummer = "2400004",
+                ),
+            ),
+        )
+
+        // When
+        persistenceService.lagreFeil(
+            vedtaksid = 103,
+            saksnummer = "2400004",
+            feilmelding = "Beregningen feilet",
+        )
+        entityManager.flush()
+        entityManager.clear()
+
+        // Then
+        val lagret = validerBeregningRepository.findByVedtaksid(103)
+        lagret.shouldNotBeNull()
+        lagret.status shouldBe ValiderBeregningStatus.FEILET
+        lagret.evnesprekkIMinstEnPeriodeOpprinnelig shouldBe null
+        lagret.evnesprekkIMinstEnPeriodeNyBeregning shouldBe null
+        lagret.avvik shouldBe emptyList()
     }
 }

@@ -178,18 +178,29 @@ class ValiderBeregningServiceTest {
                 beløpVedtak = BigDecimal("2500.00"),
                 beløpNyBeregning = BigDecimal("2500.00"),
                 beløpDiff = BigDecimal("0.00"),
-                vedtaksidLøpendeBidrag = 55,
-                løpendeBidrag = BigDecimal("3000.00"),
-                samværsklasseVedtak = Samværsklasse.SAMVÆRSKLASSE_2,
-                samværsklasseNyBeregning = Samværsklasse.SAMVÆRSKLASSE_1,
-                beregnetTotalbidragVedtak = BigDecimal("4200.00"),
-                beregnetTotalbidragNyBeregning = BigDecimal("3500.00"),
-                beregnetTotalbidragDiff = BigDecimal("-700.00"),
+                løpendeBidragVedtak = listOf(
+                    opprettLøpendeBidragResultat(
+                        samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
+                        samværsfradrag = BigDecimal("1200.00"),
+                        sum = BigDecimal("4200.00"),
+                    ),
+                ),
+                løpendeBidragNyBeregning = listOf(
+                    opprettLøpendeBidragResultat(
+                        samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1,
+                        samværsfradrag = BigDecimal("500.00"),
+                        sum = BigDecimal("3500.00"),
+                    ),
+                ),
+                sumBeregnetTotalbidragVedtak = BigDecimal("4200.00"),
+                sumBeregnetTotalbidragNyBeregning = BigDecimal("3500.00"),
+                sumBeregnetTotalbidragDiff = BigDecimal("-700.00"),
+                harAvvik = true,
             ),
         )
 
         // When
-        val avvik = service.validerBidragVedtak(vedtak)
+        val avvik = service.validerBidragVedtak(vedtak).avvik
 
         // Then
         avvik.shouldHaveSize(1)
@@ -197,14 +208,14 @@ class ValiderBeregningServiceTest {
         rad.saksnummer shouldBe "2400001"
         rad.barnIdent shouldBe søknadsbarnIdent.verdi
         rad.stønadstype shouldBe Stønadstype.BIDRAG
-        rad.vedtaksidLøpendeBidrag shouldBe 55
         rad.periode shouldBe ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 6))
-        rad.løpendeBidrag shouldBe BigDecimal("3000.00")
-        rad.resultatVedtak.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
-        rad.resultatNyBeregning.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_1
-        rad.resultatVedtak.beregnetTotalbidrag shouldBe BigDecimal("4200.00")
-        rad.resultatNyBeregning.beregnetTotalbidrag shouldBe BigDecimal("3500.00")
-        rad.beregnetTotalbidragDiff shouldBe BigDecimal("-700.00")
+        rad.gjeldendeVedtak.løpendeBidragAndreBarn.single().vedtaksid shouldBe 55
+        rad.gjeldendeVedtak.løpendeBidragAndreBarn.single().løpendeBidrag shouldBe BigDecimal("3000.00")
+        rad.gjeldendeVedtak.løpendeBidragAndreBarn.single().samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
+        rad.nyBeregning.løpendeBidragAndreBarn.single().samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_1
+        rad.gjeldendeVedtak.sumBeregnetTotalbidrag shouldBe BigDecimal("4200.00")
+        rad.nyBeregning.sumBeregnetTotalbidrag shouldBe BigDecimal("3500.00")
+        rad.sumBeregnetTotalbidragDiff shouldBe BigDecimal("-700.00")
     }
 
     @Test
@@ -312,7 +323,7 @@ class ValiderBeregningServiceTest {
         )
 
         // When
-        val avvik = service.validerBidragVedtak(vedtak)
+        val avvik = service.validerBidragVedtak(vedtak).avvik
 
         // Then
         avvik.shouldBeEmpty()
@@ -386,18 +397,31 @@ class ValiderBeregningServiceTest {
                 søknadsbarnReferanse = "person_søknadsbarn",
                 evnesprekkVedtak = false,
                 evnesprekkNyBeregning = false,
-                vedtaksidLøpendeBidrag = 77,
-                løpendeBidrag = BigDecimal("3000.00"),
-                samværsklasseVedtak = Samværsklasse.SAMVÆRSKLASSE_2,
-                samværsklasseNyBeregning = null,
-                beregnetTotalbidragVedtak = BigDecimal("4200.00"),
-                beregnetTotalbidragNyBeregning = BigDecimal("3000.00"),
-                beregnetTotalbidragDiff = BigDecimal("-1200.00"),
+                løpendeBidragVedtak = listOf(
+                    opprettLøpendeBidragResultat(
+                        vedtaksid = 77,
+                        samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
+                        samværsfradrag = BigDecimal("1200.00"),
+                        sum = BigDecimal("4200.00"),
+                    ),
+                ),
+                løpendeBidragNyBeregning = listOf(
+                    opprettLøpendeBidragResultat(
+                        vedtaksid = 77,
+                        samværsklasse = null,
+                        samværsfradrag = BigDecimal.ZERO,
+                        sum = BigDecimal("3000.00"),
+                    ),
+                ),
+                sumBeregnetTotalbidragVedtak = BigDecimal("4200.00"),
+                sumBeregnetTotalbidragNyBeregning = BigDecimal("3000.00"),
+                sumBeregnetTotalbidragDiff = BigDecimal("-1200.00"),
+                harAvvik = true,
             ),
         )
 
         // When
-        val avvik = service.validerBidragVedtak(vedtak)
+        val avvik = service.validerBidragVedtak(vedtak).avvik
 
         // Then
         avvik.shouldHaveSize(1)
@@ -405,12 +429,12 @@ class ValiderBeregningServiceTest {
         rad.saksnummer shouldBe "2400003"
         rad.barnIdent shouldBe søknadsbarnIdent.verdi
         rad.periode.til.shouldBeNull()
-        rad.vedtaksidLøpendeBidrag shouldBe 77
-        rad.resultatVedtak.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
-        rad.resultatNyBeregning.samværsklasse.shouldBeNull()
-        rad.resultatVedtak.beregnetTotalbidrag shouldBe BigDecimal("4200.00")
-        rad.resultatNyBeregning.beregnetTotalbidrag shouldBe BigDecimal("3000.00")
-        rad.beregnetTotalbidragDiff shouldBe BigDecimal("-1200.00")
+        rad.gjeldendeVedtak.løpendeBidragAndreBarn.single().vedtaksid shouldBe 77
+        rad.gjeldendeVedtak.løpendeBidragAndreBarn.single().samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
+        rad.nyBeregning.løpendeBidragAndreBarn.single().samværsklasse.shouldBeNull()
+        rad.gjeldendeVedtak.sumBeregnetTotalbidrag shouldBe BigDecimal("4200.00")
+        rad.nyBeregning.sumBeregnetTotalbidrag shouldBe BigDecimal("3000.00")
+        rad.sumBeregnetTotalbidragDiff shouldBe BigDecimal("-1200.00")
     }
 
     @Test
@@ -476,25 +500,54 @@ class ValiderBeregningServiceTest {
                 beløpVedtak = BigDecimal("4000.00"),
                 beløpNyBeregning = BigDecimal("3400.00"),
                 beløpDiff = BigDecimal("-600.00"),
+                harAvvik = true,
+            ),
+            ValiderBidragBeregningService.Beregningsavvik(
+                periode = ÅrMånedsperiode(YearMonth.of(2025, 4), YearMonth.of(2025, 7)),
+                søknadsbarnReferanse = "søknadsbarn",
+                evnesprekkVedtak = false,
+                evnesprekkNyBeregning = false,
+                beløpVedtak = BigDecimal("4000.00"),
+                beløpNyBeregning = BigDecimal("4000.00"),
+                beløpDiff = BigDecimal("0.00"),
+                harAvvik = false,
             ),
         )
 
         // When
-        val avvik = service.validerBidragVedtak(vedtak)
+        val resultat = service.validerBidragVedtak(vedtak)
 
         // Then
-        avvik.shouldHaveSize(1)
-        val rad = avvik.first()
+        resultat.avvik.shouldHaveSize(2)
+        resultat.evnesprekkIMinstEnPeriodeOpprinnelig shouldBe false
+        resultat.evnesprekkIMinstEnPeriodeNyBeregning shouldBe true
+        val rad = resultat.avvik.first()
         rad.saksnummer shouldBe "2400004"
         rad.barnIdent shouldBe søknadsbarnIdent.verdi
         rad.stønadstype shouldBe Stønadstype.BIDRAG
-        rad.resultatVedtak.samværsklasse.shouldBeNull()
-        rad.resultatVedtak.evnesprekk shouldBe false
-        rad.resultatNyBeregning.evnesprekk shouldBe true
-        rad.resultatVedtak.beregnetBeløp shouldBe BigDecimal("4000.00")
-        rad.resultatNyBeregning.beregnetBeløp shouldBe BigDecimal("3400.00")
+        rad.gjeldendeVedtak.løpendeBidragAndreBarn.shouldBeEmpty()
+        rad.gjeldendeVedtak.evnesprekk shouldBe false
+        rad.nyBeregning.evnesprekk shouldBe true
+        rad.gjeldendeVedtak.beregnetBeløp shouldBe BigDecimal("4000.00")
+        rad.nyBeregning.beregnetBeløp shouldBe BigDecimal("3400.00")
         rad.beregnetBeløpDiff shouldBe BigDecimal("-600.00")
         verify(exactly = 0) { hentLøpendeBidragService.hentLøpendeBidragMedBeregning(any(), any(), any(), any()) }
+
+        every { bidragVedtakConsumer.hentVedtak(103) } returns vedtak
+
+        service.validerVedtak(103, sjekkPåNytt = true)
+
+        verify(exactly = 1) {
+            persistenceService.lagreResultat(
+                vedtaksid = 103,
+                saksnummer = "2400004",
+                enhetsnummer = "4806",
+                stønadstype = Stønadstype.BIDRAG,
+                evnesprekkIMinstEnPeriodeOpprinnelig = false,
+                evnesprekkIMinstEnPeriodeNyBeregning = true,
+                avvikListe = match { it.size == 2 },
+            )
+        }
     }
 
     @Test
@@ -569,6 +622,7 @@ class ValiderBeregningServiceTest {
                 evnesprekkVedtak = false,
                 evnesprekkNyBeregning = true,
                 beløpDiff = BigDecimal("-300.00"),
+                harAvvik = true,
             ),
             ValiderBidragBeregningService.Beregningsavvik(
                 periode = periode,
@@ -576,11 +630,12 @@ class ValiderBeregningServiceTest {
                 evnesprekkVedtak = false,
                 evnesprekkNyBeregning = true,
                 beløpDiff = BigDecimal("-600.00"),
+                harAvvik = true,
             ),
         )
 
         // When
-        val avvik = service.validerBidragVedtak(vedtak)
+        val avvik = service.validerBidragVedtak(vedtak).avvik
 
         // Then
         avvik.shouldHaveSize(2)
@@ -698,6 +753,23 @@ class ValiderBeregningServiceTest {
                 resultatkode = "KOSTNADSBEREGNET_BIDRAG",
             ),
         ),
+    )
+
+    private fun opprettLøpendeBidragResultat(
+        vedtaksid: Int = 55,
+        samværsklasse: Samværsklasse?,
+        samværsfradrag: BigDecimal,
+        sum: BigDecimal,
+    ) = ValiderBidragBeregningService.LøpendeBidragPeriodeResultat(
+        saksnummer = "2300009",
+        barnIdent = "22222222222",
+        stønadstype = Stønadstype.BIDRAG,
+        vedtaksid = vedtaksid,
+        løpendeBeløp = BigDecimal("3000.00"),
+        samværsklasse = samværsklasse,
+        samværsfradrag = samværsfradrag,
+        reduksjonUnderholdskostnad = BigDecimal.ZERO,
+        beregnetTotalbidrag = sum,
     )
 
     private fun opprettVedtak(

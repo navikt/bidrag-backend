@@ -3,6 +3,7 @@ package no.nav.bidrag.automatiskjobb.service
 import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.bidrag.automatiskjobb.consumer.BidragBeløpshistorikkConsumer
 import no.nav.bidrag.automatiskjobb.consumer.BidragVedtakConsumer
+import no.nav.bidrag.automatiskjobb.persistence.entity.LøpendeBidragAndreBarnData
 import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningAvvikData
 import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningResultatData
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.HentLøpendeBidragService
@@ -59,35 +60,46 @@ class ValiderBeregningService(
         val stønadstype = førsteStønadsendring?.type
 
         return try {
-            val avvik = validerBidragVedtak(vedtak)
+            val validering = validerBidragVedtak(vedtak)
             persistenceService.lagreResultat(
                 vedtaksid = vedtaksid,
                 saksnummer = saksnummer,
+                enhetsnummer = vedtak.enhetsnummer?.verdi,
                 stønadstype = stønadstype,
-                avvikListe = avvik,
+                evnesprekkIMinstEnPeriodeOpprinnelig = validering.evnesprekkIMinstEnPeriodeOpprinnelig,
+                evnesprekkIMinstEnPeriodeNyBeregning = validering.evnesprekkIMinstEnPeriodeNyBeregning,
+                avvikListe = validering.avvik,
             )
-            if (avvik.isNotEmpty()) {
+            if (validering.avvik.isNotEmpty()) {
                 log.info {
-                    "Fant ${avvik.size} avvik for vedtak $vedtaksid (sak $saksnummer) " +
-                        "(evnesprekkEndring=${avvik.any { it.resultatVedtak.evnesprekk != it.resultatNyBeregning.evnesprekk }}, " +
-                        "beløpEndring=${avvik.any { it.beregnetBeløpDiff != null && it.beregnetBeløpDiff.compareTo(BigDecimal.ZERO) != 0 }})"
+                    "Fant ${validering.avvik.size} perioder for vedtak $vedtaksid med avvik (sak $saksnummer) " +
+                        "(evnesprekkEndring=${
+                            validering.avvik.any { it.gjeldendeVedtak.evnesprekk != it.nyBeregning.evnesprekk }
+                        }, " +
+                        "beløpEndring=${
+                            validering.avvik.any {
+                                it.beregnetBeløpDiff != null && it.beregnetBeløpDiff.compareTo(BigDecimal.ZERO) != 0
+                            }
+                        })"
                 }
             }
-            avvik
+            validering.avvik
         } catch (e: Exception) {
             log.error(e) { "Feil ved validering av beregning for vedtak $vedtaksid (sak $saksnummer): ${e.message}" }
             persistenceService.lagreFeil(
                 vedtaksid = vedtaksid,
                 saksnummer = saksnummer,
                 feilmelding = e.message ?: e::class.simpleName ?: "Ukjent feil",
+                enhetsnummer = vedtak.enhetsnummer?.verdi,
                 stønadstype = stønadstype,
             )
             emptyList()
         }
     }
 
-    internal fun validerBidragVedtak(vedtak: VedtakDto): List<ValiderBeregningAvvikData> {
-        val førsteStønadsendring = vedtak.stønadsendringListe.firstOrNull() ?: return emptyList()
+    internal fun validerBidragVedtak(vedtak: VedtakDto): ValiderVedtakResultat {
+        val førsteStønadsendring = vedtak.stønadsendringListe.firstOrNull()
+            ?: return ValiderVedtakResultat()
         val bpIdent = førsteStønadsendring.skyldner
 
         val vedtakPerioder = hentLøpendeBidragPerioder(vedtak.grunnlagListe, vedtak.grunnlagListe)
@@ -115,36 +127,59 @@ class ValiderBeregningService(
             throw IllegalStateException(nyBeregningResultat.feilmelding)
         }
 
-        return validerBidragBeregningService.finnBeregningsavvik(nyBeregningResultat)
-            .map { avvik ->
-                val barnIdent = nyBeregningResultat.søknadsbarnIdentPerReferanse[avvik.søknadsbarnReferanse]
+        val beregningsresultater = validerBidragBeregningService.finnBeregningsavvik(nyBeregningResultat)
+        val harAvvik = beregningsresultater.any { it.harAvvik }
+        val avvik = if (harAvvik) {
+            beregningsresultater.map { resultat ->
+                val barnIdent = nyBeregningResultat.søknadsbarnIdentPerReferanse[resultat.søknadsbarnReferanse]
                 val stønadsendring = vedtak.stønadsendringListe.firstOrNull { it.kravhaver.verdi == barnIdent }
                     ?: førsteStønadsendring
                 ValiderBeregningAvvikData(
-                    periode = avvik.periode,
+                    periode = resultat.periode,
                     saksnummer = stønadsendring.sak.verdi,
                     barnIdent = barnIdent,
                     stønadstype = stønadsendring.type,
-                    vedtaksidLøpendeBidrag = avvik.vedtaksidLøpendeBidrag,
-                    løpendeBidrag = avvik.løpendeBidrag,
-                    resultatVedtak = ValiderBeregningResultatData(
-                        samværsklasse = avvik.samværsklasseVedtak,
-                        beregnetTotalbidrag = avvik.beregnetTotalbidragVedtak,
-                        evnesprekk = avvik.evnesprekkVedtak,
-                        beregnetBeløp = avvik.beløpVedtak,
+                    gjeldendeVedtak = ValiderBeregningResultatData(
+                        løpendeBidragAndreBarn = resultat.løpendeBidragVedtak.map { it.tilLøpendeBidragAndreBarnData() },
+                        sumBeregnetTotalbidrag = resultat.sumBeregnetTotalbidragVedtak,
+                        bpEvne = resultat.bpEvneVedtak,
+                        evnesprekk = resultat.evnesprekkVedtak,
+                        beregnetBeløp = resultat.beløpVedtak,
                     ),
-                    resultatNyBeregning = ValiderBeregningResultatData(
-                        samværsklasse = avvik.samværsklasseNyBeregning,
-                        beregnetTotalbidrag = avvik.beregnetTotalbidragNyBeregning,
-                        evnesprekk = avvik.evnesprekkNyBeregning,
-                        beregnetBeløp = avvik.beløpNyBeregning,
+                    nyBeregning = ValiderBeregningResultatData(
+                        løpendeBidragAndreBarn = resultat.løpendeBidragNyBeregning.map { it.tilLøpendeBidragAndreBarnData() },
+                        sumBeregnetTotalbidrag = resultat.sumBeregnetTotalbidragNyBeregning,
+                        bpEvne = resultat.bpEvneNyBeregning,
+                        evnesprekk = resultat.evnesprekkNyBeregning,
+                        beregnetBeløp = resultat.beløpNyBeregning,
                     ),
-                    beregnetTotalbidragDiff = avvik.beregnetTotalbidragDiff,
-                    beregnetBeløpDiff = avvik.beløpDiff,
+                    sumBeregnetTotalbidragDiff = resultat.sumBeregnetTotalbidragDiff,
+                    beregnetBeløpDiff = resultat.beløpDiff,
                 )
             }
-            .sortedWith(compareBy({ it.saksnummer }, { it.barnIdent }, { it.periode.fom }))
+                .sortedWith(compareBy({ it.saksnummer }, { it.barnIdent }, { it.periode.fom }))
+        } else {
+            emptyList()
+        }
+
+        return ValiderVedtakResultat(
+            avvik = avvik,
+            evnesprekkIMinstEnPeriodeOpprinnelig = beregningsresultater.any { it.evnesprekkVedtak },
+            evnesprekkIMinstEnPeriodeNyBeregning = beregningsresultater.any { it.evnesprekkNyBeregning },
+        )
     }
+
+    private fun ValiderBidragBeregningService.LøpendeBidragPeriodeResultat.tilLøpendeBidragAndreBarnData() = LøpendeBidragAndreBarnData(
+        saksnummer = saksnummer,
+        barnIdent = barnIdent,
+        stønadstype = stønadstype,
+        vedtaksid = vedtaksid,
+        løpendeBidrag = løpendeBeløp,
+        samværsklasse = samværsklasse,
+        samværsfradrag = samværsfradrag,
+        reduksjonUnderholdskostnad = reduksjonUnderholdskostnad,
+        sum = beregnetTotalbidrag,
+    )
 
     private fun hentLøpendeBidragPerioder(
         grunnlagListe: List<GrunnlagDto>,
@@ -250,4 +285,10 @@ data class LøpendeBidragPeriodeInfo(
     val samværsklasse: Samværsklasse?,
     val løpendeBeløp: BigDecimal?,
     val vedtaksid: Int?,
+)
+
+data class ValiderVedtakResultat(
+    val avvik: List<ValiderBeregningAvvikData> = emptyList(),
+    val evnesprekkIMinstEnPeriodeOpprinnelig: Boolean = false,
+    val evnesprekkIMinstEnPeriodeNyBeregning: Boolean = false,
 )
