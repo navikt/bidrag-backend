@@ -323,7 +323,14 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
     ): List<BidragBeregningResponsDto.BidragBeregning> {
         if (vedtakDto.vedtaksid in sjekketVedtaksider) return emptyList()
 
-        val stønadsendring = vedtakDto.stønadsendringListe.firstOrNull { it.tilStønadsid() == stønadsid }
+        val stønadsendring =
+            vedtakDto.stønadsendringListe.firstOrNull { it.tilStønadsid() == stønadsid }
+                ?: vedtakDto.stønadsendringListe.firstOrNull {
+                    it.type == stønadsid.type &&
+                        it.sak == stønadsid.sak &&
+                        vedtakService.erSammeIdent(it.skyldner, stønadsid.skyldner) &&
+                        vedtakService.erSammeIdent(it.kravhaver, stønadsid.kravhaver)
+                }
         if (stønadsendring == null) {
             secureLogger.warn { "Fant ikke stønadsendring for vedtak ${vedtakDto.vedtaksid} i bidrag-vedtak." }
             return emptyList()
