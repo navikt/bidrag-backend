@@ -38,26 +38,40 @@ interface GrunnlagRepository : JpaRepository<Grunnlag, Int> {
 
     @Query(
         value = """
-        select distinct sum_2a.vedtaksid
-        from grunnlag sum_2a
-        join vedtak v on v.vedtaksid = sum_2a.vedtaksid
-        join grunnlag lopende_delberegning
-          on lopende_delberegning.vedtaksid = sum_2a.vedtaksid
-         and lopende_delberegning.referanse = any(sum_2a.grunnlagsreferanse_liste)
-        join grunnlag lopende_periode
-          on lopende_periode.vedtaksid = sum_2a.vedtaksid
-         and lopende_periode.referanse = any(lopende_delberegning.grunnlagsreferanse_liste)
-        where v.vedtakstidspunkt is not null
-          and (cast(:fraVedtakstidspunkt as timestamp) is null or v.vedtakstidspunkt >= cast(:fraVedtakstidspunkt as timestamp))
-          and sum_2a.vedtaksid > :fraVedtaksid
-          and sum_2a.vedtaksid <= :tilVedtaksid
-          and sum_2a.type = 'DELBEREGNING_SUM_BIDRAG_TIL_FORDELING'
-          and right(sum_2a.referanse, 3) = '_2A'
-          and lopende_delberegning.type = 'DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG'
-          and right(lopende_delberegning.referanse, 3) = '_2A'
-          and lopende_periode.type = 'LØPENDE_BIDRAG_PERIODE'
-          and right(lopende_periode.referanse, 3) = '_2A'
-        order by sum_2a.vedtaksid asc
+        select distinct vedtaksid
+        from (
+            select sum_2a.vedtaksid
+            from grunnlag sum_2a
+            join vedtak v on v.vedtaksid = sum_2a.vedtaksid
+            join grunnlag lopende_delberegning
+              on lopende_delberegning.vedtaksid = sum_2a.vedtaksid
+             and lopende_delberegning.referanse = any(sum_2a.grunnlagsreferanse_liste)
+            join grunnlag lopende_periode
+              on lopende_periode.vedtaksid = sum_2a.vedtaksid
+             and lopende_periode.referanse = any(lopende_delberegning.grunnlagsreferanse_liste)
+            where v.vedtakstidspunkt is not null
+              and (cast(:fraVedtakstidspunkt as timestamp) is null or v.vedtakstidspunkt >= cast(:fraVedtakstidspunkt as timestamp))
+              and sum_2a.vedtaksid > :fraVedtaksid
+              and sum_2a.vedtaksid <= :tilVedtaksid
+              and sum_2a.type = 'DELBEREGNING_SUM_BIDRAG_TIL_FORDELING'
+              and right(sum_2a.referanse, 3) = '_2A'
+              and lopende_delberegning.type = 'DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG'
+              and right(lopende_delberegning.referanse, 3) = '_2A'
+              and lopende_periode.type = 'LØPENDE_BIDRAG_PERIODE'
+              and right(lopende_periode.referanse, 3) = '_2A'
+            union
+            select lopende.vedtaksid
+            from grunnlag lopende
+            join vedtak v on v.vedtaksid = lopende.vedtaksid
+            join engangsbeløp e on e.vedtaksid = lopende.vedtaksid
+            where v.vedtakstidspunkt is not null
+              and (cast(:fraVedtakstidspunkt as timestamp) is null or v.vedtakstidspunkt >= cast(:fraVedtakstidspunkt as timestamp))
+              and lopende.vedtaksid > :fraVedtaksid
+              and lopende.vedtaksid <= :tilVedtaksid
+              and lopende.type = 'LØPENDE_BIDRAG'
+              and e.type in ('SÆRBIDRAG', 'SÆRTILSKUDD', 'SAERTILSKUDD')
+        ) resultat
+        order by vedtaksid asc
         """,
         nativeQuery = true,
     )

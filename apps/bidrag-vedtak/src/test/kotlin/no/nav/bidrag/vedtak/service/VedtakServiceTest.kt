@@ -16,6 +16,7 @@ import no.nav.bidrag.transport.behandling.vedtak.request.HentManuelleVedtakReque
 import no.nav.bidrag.transport.behandling.vedtak.request.HentVedtakForStønadRequest
 import no.nav.bidrag.transport.behandling.vedtak.request.OpprettEngangsbeløpRequestDto
 import no.nav.bidrag.vedtak.BidragVedtakTest
+import no.nav.bidrag.vedtak.TestUtil.Companion.byggEngangsbeløp
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggOppdaterVedtakMedMismatchEngangsbeløp
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggOppdaterVedtakMedMismatchPeriode
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggOppdaterVedtakMedMismatchStønadsendring
@@ -149,6 +150,32 @@ class VedtakServiceTest {
             periodeReferanse = "forslag_periode_2A",
         )
 
+        val særbidragMedLøpende = vedtakRepository.save(byggVedtak(vedtaksid = 0))
+        engangsbeløpRepository.save(
+            byggEngangsbeløp(engangsbeløpId = 0, type = Engangsbeløptype.SÆRBIDRAG.name).copy(vedtak = særbidragMedLøpende),
+        )
+        grunnlagRepository.save(
+            Grunnlag(
+                referanse = "lopende_bidrag_saerbidrag",
+                vedtak = særbidragMedLøpende,
+                type = Grunnlagstype.LØPENDE_BIDRAG.name,
+                innhold = "{}",
+            ),
+        )
+
+        val gebyrMedLøpende = vedtakRepository.save(byggVedtak(vedtaksid = 0))
+        engangsbeløpRepository.save(
+            byggEngangsbeløp(engangsbeløpId = 0, type = Engangsbeløptype.GEBYR_SKYLDNER.name).copy(vedtak = gebyrMedLøpende),
+        )
+        grunnlagRepository.save(
+            Grunnlag(
+                referanse = "lopende_bidrag_gebyr",
+                vedtak = gebyrMedLøpende,
+                type = Grunnlagstype.LØPENDE_BIDRAG.name,
+                innhold = "{}",
+            ),
+        )
+
         // When
         val resultat = grunnlagRepository.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
             fraVedtaksid = 0,
@@ -157,14 +184,14 @@ class VedtakServiceTest {
         )
 
         // Then
-        assertThat(resultat).containsExactly(komplett2A.id, nesteKomplett2A.id)
+        assertThat(resultat).containsExactly(komplett2A.id, nesteKomplett2A.id, særbidragMedLøpende.id)
         assertThat(
             grunnlagRepository.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
                 fraVedtaksid = komplett2A.id,
                 fraVedtakstidspunkt = null,
                 tilVedtaksid = Int.MAX_VALUE,
             ),
-        ).containsExactly(nesteKomplett2A.id)
+        ).containsExactly(nesteKomplett2A.id, særbidragMedLøpende.id)
         assertThat(
             grunnlagRepository.finnFørsteVedtaksidFraVedtakstidspunkt(
                 java.time.LocalDateTime.of(2026, 5, 1, 0, 0),
