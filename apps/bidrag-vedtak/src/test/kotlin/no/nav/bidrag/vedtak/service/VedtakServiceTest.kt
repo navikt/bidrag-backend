@@ -1428,7 +1428,7 @@ class VedtakServiceTest {
         val vedtaksidEttGrunnlag = vedtakService.opprettVedtak(
             basisRequest.copy(
                 unikReferanse = "ref-1-grunnlag",
-                grunnlagListe = grunnlagListe.take(1),
+                grunnlagListe = grunnlagListe.take(2),
                 stønadsendringListe = listOf(stønadsendring),
                 engangsbeløpListe = emptyList(),
             ),
@@ -1438,7 +1438,7 @@ class VedtakServiceTest {
         val vedtaksidFlereGrunnlag = vedtakService.opprettVedtak(
             basisRequest.copy(
                 unikReferanse = "ref-2-grunnlag",
-                grunnlagListe = grunnlagListe.take(2),
+                grunnlagListe = grunnlagListe.take(3),
                 stønadsendringListe = listOf(stønadsendring),
                 engangsbeløpListe = emptyList(),
             ),
@@ -1460,10 +1460,10 @@ class VedtakServiceTest {
 
         assertAll(
             { assertThat(vedtakForStønad.getValue(vedtaksidUtenGrunnlag).inneholderGrunnlag).isFalse() },
-            { assertThat(vedtakForStønad.getValue(vedtaksidEttGrunnlag).inneholderGrunnlag).isFalse() },
+            { assertThat(vedtakForStønad.getValue(vedtaksidEttGrunnlag).inneholderGrunnlag).isTrue() },
             { assertThat(vedtakForStønad.getValue(vedtaksidFlereGrunnlag).inneholderGrunnlag).isTrue() },
             { assertThat(manuelleVedtak.getValue(vedtaksidUtenGrunnlag).inneholderGrunnlag).isFalse() },
-            { assertThat(manuelleVedtak.getValue(vedtaksidEttGrunnlag).inneholderGrunnlag).isFalse() },
+            { assertThat(manuelleVedtak.getValue(vedtaksidEttGrunnlag).inneholderGrunnlag).isTrue() },
             { assertThat(manuelleVedtak.getValue(vedtaksidFlereGrunnlag).inneholderGrunnlag).isTrue() },
         )
     }
