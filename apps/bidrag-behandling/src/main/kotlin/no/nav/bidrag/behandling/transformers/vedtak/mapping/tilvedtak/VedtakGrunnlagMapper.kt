@@ -895,7 +895,11 @@ class VedtakGrunnlagMapper(
                     LøpendeBidragGrunnlag(
                         løpendeBidragListe =
                         løpendeBidragsaker.map { løpendeStønad ->
-                            val beregning = beregnetBeløpListe.beregningListe.find { it.personidentBarn == løpendeStønad.kravhaver }
+                            val beregning = beregnetBeløpListe.beregningListe.find {
+                                it.personidentBarn == løpendeStønad.kravhaver &&
+                                    it.saksnummer == løpendeStønad.sak.verdi &&
+                                    it.stønadstype == løpendeStønad.type
+                            }
                             val personObjekt =
                                 personGrunnlagListe.hentPerson(løpendeStønad.kravhaver.verdi)
                                     ?: løpendeStønad.opprettPersonGrunnlag()
