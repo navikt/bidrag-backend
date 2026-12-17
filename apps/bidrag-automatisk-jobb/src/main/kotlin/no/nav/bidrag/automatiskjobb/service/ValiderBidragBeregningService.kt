@@ -892,11 +892,8 @@ class ValiderBidragBeregningService(
     }
 
     private fun LøpendeBidragPeriodeResultat.harSammeResultatSom(annen: LøpendeBidragPeriodeResultat): Boolean = saksnummer == annen.saksnummer &&
-        barnIdent == annen.barnIdent &&
         !erBeløpUlik(løpendeBeløp, annen.løpendeBeløp) &&
-        samværsklasse == annen.samværsklasse &&
         !erBeløpUlik(samværsfradrag, annen.samværsfradrag) &&
-        reduksjonUnderholdskostnad.compareTo(annen.reduksjonUnderholdskostnad) == 0 &&
         !erBeløpUlik(beregnetTotalbidrag, annen.beregnetTotalbidrag)
 
     private fun GrunnlagDto.erGrunnlagFraBeregning(): Boolean = type.name.startsWith("DELBEREGNING_") ||
