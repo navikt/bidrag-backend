@@ -502,7 +502,9 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
                 } else {
                     løpendePeriode
                 }
-            }
+            }.groupBy { it.periode }
+                .values
+                .map { perioder -> perioder.maxBy { it.vedtaksid ?: Int.MIN_VALUE } }
             if (perioderIBeregningsperioden.isNotEmpty()) {
                 LøpendeBidrag(
                     sak = bidrag.sak,
