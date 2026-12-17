@@ -329,7 +329,6 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
             return emptyList()
         }
         secureLogger.info { "Fant stønadsendring for vedtak ${vedtakDto.vedtaksid} i bidrag-vedtak: $stønadsendring" }
-                else -> throw IllegalArgumentException("Fant ikke grunnlag for periode i vedtak ${vedtakDto.vedtaksid}")
         val nesteSjekketVedtaksider = sjekketVedtaksider + vedtakDto.vedtaksid
         val kildevedtakCache = mutableMapOf<Int, VedtakDto?>()
 
@@ -356,13 +355,12 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
                     // til vedtaksperioden, så en åpen periode fra kildevedtaket ikke overskygger etterfølgende perioder.
                     beregning.periode?.snittHalvåpent(vedtaksperiode.periode)?.let { beregning.copy(periode = it) }
                 }
-            ?.takeUnless { it.kildeapplikasjon == "bisys" && it.grunnlagListe.isEmpty() }
 
                 erOpphørsperiode -> emptySet()
 
                 beregningsperiode != null && vedtakDto.erAutomatiskJusteringsvedtak() -> emptyList()
 
-                else -> throw IllegalArgumentException("Fant ikke grunnlag i vedtaket for periode $vedtaksperiode i vedtak ${vedtakDto.vedtaksid}")
+                else -> throw IllegalArgumentException("Fant ikke grunnlag i vedtaket for periode ${vedtaksperiode.periode} i vedtak ${vedtakDto.vedtaksid}")
             }
         }
     }

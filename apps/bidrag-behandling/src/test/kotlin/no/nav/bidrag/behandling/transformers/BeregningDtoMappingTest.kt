@@ -1081,6 +1081,30 @@ class BeregningDtoMappingTest {
         }
     }
 
+    @Test
+    fun `skal ikke summere løpende bidrag fra både 2A og 2B i evnesjekken`() {
+        val periode = ÅrMånedsperiode(YearMonth.of(2026, 7), YearMonth.of(2027, 7))
+        val løpendeBidrag = BigDecimal(3000)
+        val sum2A =
+            sumBidragTilFordeling(
+                referanse = "delberegning_sum_bidrag_til_fordeling_202607$BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX",
+                periode = periode,
+                sumBidragTilFordeling = løpendeBidrag.intValueExact(),
+            )
+        val sum2B =
+            sumBidragTilFordeling(
+                referanse = "delberegning_sum_bidrag_til_fordeling_202607",
+                periode = periode,
+                sumBidragTilFordeling = løpendeBidrag.intValueExact(),
+            )
+
+        val evnesjekkSummer = listOf(sum2A, sum2B).filtrerUtEvnesjekk2A()
+
+        evnesjekkSummer shouldHaveSize 1
+        evnesjekkSummer.single().referanse shouldBe sum2A.referanse
+        evnesjekkSummer.single().innhold.sumBidragTilFordeling shouldBe løpendeBidrag
+    }
+
     private fun sumBidragTilFordeling(
         referanse: String,
         periode: ÅrMånedsperiode,
