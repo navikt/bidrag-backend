@@ -97,37 +97,33 @@ class VedtakService(
         limit: Int,
     ): List<Int> = persistenceService.hentVedtaksiderMedGrunnlagstype(grunnlagstype, fraVedtaksid, limit.coerceIn(1, 1000))
 
-    fun hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+    fun hentVedtaksiderForValideringAvLøpendeBidrag(
         fraVedtaksid: Int,
         fraVedtakstidspunkt: LocalDateTime?,
         scanSize: Int,
-    ): VedtaksiderMedLøpendeBidragIEvnesprekk {
+    ): VedtaksiderForValideringAvLøpendeBidrag {
         val gyldigScanSize = scanSize.coerceIn(1, 100000)
         val effektivFraVedtaksid = if (fraVedtakstidspunkt != null && fraVedtaksid == 0) {
-            persistenceService.finnFørsteVedtaksidFraVedtakstidspunkt(fraVedtakstidspunkt)?.minus(1) ?: return VedtaksiderMedLøpendeBidragIEvnesprekk(
+            persistenceService.finnFørsteVedtaksidFraVedtakstidspunkt(fraVedtakstidspunkt)?.minus(1) ?: return VedtaksiderForValideringAvLøpendeBidrag(
                 ferdig = true,
             )
         } else {
             fraVedtaksid
         }
-        val sistSkannetVedtaksid = persistenceService.finnSistSkannetVedtaksid(
+        val skannedeVedtak = persistenceService.skannVedtaksiderForValideringAvLøpendeBidrag(
             effektivFraVedtaksid,
             fraVedtakstidspunkt,
             gyldigScanSize,
         )
-            ?: return VedtaksiderMedLøpendeBidragIEvnesprekk(ferdig = true)
+        if (skannedeVedtak.isEmpty()) return VedtaksiderForValideringAvLøpendeBidrag(ferdig = true)
 
-        return VedtaksiderMedLøpendeBidragIEvnesprekk(
-            vedtaksider = persistenceService.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
-                fraVedtaksid = effektivFraVedtaksid,
-                fraVedtakstidspunkt = fraVedtakstidspunkt,
-                tilVedtaksid = sistSkannetVedtaksid,
-            ),
-            sistSkannetVedtaksid = sistSkannetVedtaksid,
+        return VedtaksiderForValideringAvLøpendeBidrag(
+            vedtaksider = skannedeVedtak.filter { it.kandidat }.map { it.vedtaksid },
+            sistSkannetVedtaksid = skannedeVedtak.last().vedtaksid,
         )
     }
 
-    data class VedtaksiderMedLøpendeBidragIEvnesprekk(
+    data class VedtaksiderForValideringAvLøpendeBidrag(
         val vedtaksider: List<Int> = emptyList(),
         val sistSkannetVedtaksid: Int? = null,
         val ferdig: Boolean = false,

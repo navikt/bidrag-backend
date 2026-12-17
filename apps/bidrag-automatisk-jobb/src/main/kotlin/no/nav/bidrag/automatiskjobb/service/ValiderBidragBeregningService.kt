@@ -9,6 +9,8 @@ import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.tilBeregnGrunnlag
 import no.nav.bidrag.beregn.barnebidrag.unleash.BarnebidragUnleashFeatures
 import no.nav.bidrag.beregn.core.exception.IkkeFullBidragsevneOgOppfostringsbidragBeregningException
 import no.nav.bidrag.beregn.core.exception.IkkeFullBidragsevneOgUfullstendigeGrunnlagBeregningException
+import no.nav.bidrag.commons.service.sjablon.Samværsfradrag
+import no.nav.bidrag.commons.service.sjablon.SjablonProvider
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.sak.Sakskategori
@@ -16,6 +18,7 @@ import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.domene.util.avrundetMedToDesimaler
+import no.nav.bidrag.domene.util.avrundetTilNærmesteTier
 import no.nav.bidrag.transport.behandling.beregning.barnebidrag.BeregnetBarnebidragResultatV2
 import no.nav.bidrag.transport.behandling.beregning.barnebidrag.BeregningGrunnlagV2
 import no.nav.bidrag.transport.behandling.beregning.felles.BeregnGrunnlag
@@ -31,6 +34,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.InnholdMedReferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragPeriode
+import no.nav.bidrag.transport.behandling.felles.grunnlag.SjablonSamværsfradragPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidrag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragV2
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutakursGrunnlag
@@ -52,6 +56,7 @@ import no.nav.bidrag.transport.person.PersonStønad
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 
@@ -237,7 +242,9 @@ class ValiderBidragBeregningService(
                     val løpendeNy = finnNyberegnetLøpendeBidragForPeriode(
                         løpendeBidragNyBeregning = beregningResultat.løpendeBidragNyBeregning,
                         valutakursGrunnlagListe = beregningResultat.valutakursGrunnlagListe,
+                        grunnlagListe = beregningResultat.vedtakGrunnlagListe,
                         bruddperiode = bruddperiode,
+                        erSærbidrag = false,
                     )
 
                     val løpendePar = parLøpendeBidrag(løpendeVedtak, løpendeNy)
@@ -664,58 +671,127 @@ class ValiderBidragBeregningService(
     private fun finnNyberegnetLøpendeBidragForPeriode(
         løpendeBidragNyBeregning: List<LøpendeBidragMedBeregning>,
         valutakursGrunnlagListe: List<GrunnlagDto>,
+        grunnlagListe: List<GrunnlagDto>,
         bruddperiode: ÅrMånedsperiode,
-    ): List<LøpendeBidragPeriodeResultat> = løpendeBidragNyBeregning.flatMap { bidrag ->
-        bidrag.periodeListe.mapNotNull { periode ->
-            if (snittHalvåpent(periode.periode, bruddperiode) == null) return@mapNotNull null
+        erSærbidrag: Boolean = false,
+    ): List<LøpendeBidragPeriodeResultat> {
+        val sjablonSamværsfradragListe = hentSjablonSamværsfradrag(grunnlagListe)
+        val fødselsdatoPerIdent = grunnlagListe
+            .filter { it.erPerson() }
+            .mapNotNull { grunnlag ->
+                val person = grunnlag.personObjekt
+                val ident = person.ident?.verdi ?: return@mapNotNull null
+                val fødselsdato = person.fødselsdato ?: return@mapNotNull null
+                ident to fødselsdato
+            }
+            .toMap()
 
-            val valutakode = Valutakode.valueOf(periode.valutakode)
-            val valutakursTilNok = valutakursGrunnlagListe.finnValutakursTilNok(
-                valutakode = valutakode,
-                periode = bruddperiode,
-            )
-            val beregning = periode.beregning
-            val reduksjonUnderholdskostnad = beregning?.let {
-                if (it.erVedtakKildeBBM) {
-                    (it.beregnetBeløp - it.faktiskBeløp).coerceAtLeast(BigDecimal.ZERO)
-                } else {
-                    (
-                        (it.bruttoBidragEtterBarnetilleggBM ?: BigDecimal.ZERO) -
-                            (it.bruttoBidragEtterBarnetilleggBP ?: BigDecimal.ZERO)
-                        ).coerceAtLeast(BigDecimal.ZERO)
-                }
-            } ?: BigDecimal.ZERO
-            val løpendeBeløpNok = periode.løpendeBeløp.multiply(valutakursTilNok)
-                .avrundetMedToDesimaler
-            val samværsfradragNok = (beregning?.beløpSamvær ?: BigDecimal.ZERO)
-                .multiply(valutakursTilNok)
-                .avrundetMedToDesimaler
-            val reduksjonUnderholdskostnadNok = reduksjonUnderholdskostnad
-                .multiply(valutakursTilNok)
-                .avrundetMedToDesimaler
-            val beregnetTotalbidrag = løpendeBeløpNok
-                .add(samværsfradragNok)
-                .let {
-                    if (BarnebidragUnleashFeatures.BIDRAG_REDUKSJON_UNDERHOLDSKOSTNAD.isEnabled) {
-                        it.add(reduksjonUnderholdskostnadNok)
+        return løpendeBidragNyBeregning.flatMap { bidrag ->
+            bidrag.periodeListe.mapNotNull { periode ->
+                if (snittHalvåpent(periode.periode, bruddperiode) == null) return@mapNotNull null
+
+                val valutakode = Valutakode.valueOf(periode.valutakode)
+                val valutakursTilNok = valutakursGrunnlagListe.finnValutakursTilNok(
+                    valutakode = valutakode,
+                    periode = bruddperiode,
+                )
+                val beregning = periode.beregning
+                val reduksjonUnderholdskostnad = beregning?.let {
+                    if (it.erVedtakKildeBBM) {
+                        (it.beregnetBeløp.avrundetTilNærmesteTier - it.faktiskBeløp).coerceAtLeast(BigDecimal.ZERO)
                     } else {
-                        it
+                        (
+                            (it.bruttoBidragEtterBarnetilleggBM ?: BigDecimal.ZERO) -
+                                (it.bruttoBidragEtterBarnetilleggBP ?: BigDecimal.ZERO)
+                            ).coerceAtLeast(BigDecimal.ZERO)
                     }
-                }
-                .setScale(2, RoundingMode.HALF_UP)
+                } ?: BigDecimal.ZERO
+                val samværsfradrag = finnSamværsfradragFraSjablon(
+                    samværsklasse = beregning?.samværsklasse,
+                    fødselsdatoBarn = fødselsdatoPerIdent[bidrag.kravhaver.verdi],
+                    bruddperiode = bruddperiode,
+                    sjablonSamværsfradragListe = sjablonSamværsfradragListe,
+                ) ?: (beregning?.beløpSamvær ?: BigDecimal.ZERO)
 
-            LøpendeBidragPeriodeResultat(
-                saksnummer = bidrag.sak.verdi,
-                barnIdent = bidrag.kravhaver.verdi,
-                stønadstype = bidrag.type,
-                vedtaksid = beregning?.vedtaksid ?: periode.periodeVedtaksid,
-                løpendeBeløp = løpendeBeløpNok,
-                samværsklasse = beregning?.samværsklasse,
-                samværsfradrag = samværsfradragNok,
-                reduksjonUnderholdskostnad = reduksjonUnderholdskostnadNok,
-                beregnetTotalbidrag = beregnetTotalbidrag,
-            )
+                val løpendeBeløpNok = periode.løpendeBeløp.multiply(valutakursTilNok)
+                    .avrundetMedToDesimaler
+                val samværsfradragNok = samværsfradrag.avrundetMedToDesimaler
+                val reduksjonUnderholdskostnadNok = if (erSærbidrag) {
+                    reduksjonUnderholdskostnad.avrundetMedToDesimaler
+                } else {
+                    reduksjonUnderholdskostnad.multiply(valutakursTilNok).avrundetMedToDesimaler
+                }
+                val inkluderReduksjonUnderholdskostnad =
+                    erSærbidrag || BarnebidragUnleashFeatures.BIDRAG_REDUKSJON_UNDERHOLDSKOSTNAD.isEnabled
+                val beregnetTotalbidrag = løpendeBeløpNok
+                    .add(samværsfradragNok)
+                    .let {
+                        if (inkluderReduksjonUnderholdskostnad) {
+                            it.add(reduksjonUnderholdskostnadNok)
+                        } else {
+                            it
+                        }
+                    }
+                    .setScale(2, RoundingMode.HALF_UP)
+
+                LøpendeBidragPeriodeResultat(
+                    saksnummer = bidrag.sak.verdi,
+                    barnIdent = bidrag.kravhaver.verdi,
+                    stønadstype = bidrag.type,
+                    vedtaksid = beregning?.vedtaksid ?: periode.periodeVedtaksid,
+                    løpendeBeløp = løpendeBeløpNok,
+                    samværsklasse = beregning?.samværsklasse,
+                    samværsfradrag = samværsfradragNok,
+                    reduksjonUnderholdskostnad = reduksjonUnderholdskostnadNok,
+                    beregnetTotalbidrag = beregnetTotalbidrag,
+                )
+            }
         }
+    }
+
+    private fun hentSjablonSamværsfradrag(grunnlagListe: List<GrunnlagDto>): List<Samværsfradrag> {
+        val fraProvider = SjablonProvider.hentSjablonSamværsfradrag()
+        if (fraProvider.isNotEmpty()) return fraProvider
+
+        return grunnlagListe
+            .filter { it.type == Grunnlagstype.SJABLON_SAMVARSFRADRAG }
+            .mapNotNull { grunnlag ->
+                runCatching { grunnlag.innholdTilObjekt<SjablonSamværsfradragPeriode>() }.getOrNull()
+            }
+            .map { sjablon ->
+                Samværsfradrag(
+                    samvaersklasse = sjablon.samværsklasse,
+                    alderTom = sjablon.alderTom,
+                    datoFom = sjablon.periode.fom.atDay(1),
+                    datoTom = sjablon.periode.til?.minusMonths(1)?.atEndOfMonth(),
+                    belopFradrag = sjablon.beløpFradrag,
+                )
+            }
+    }
+
+    private fun finnSamværsfradragFraSjablon(
+        samværsklasse: Samværsklasse?,
+        fødselsdatoBarn: LocalDate?,
+        bruddperiode: ÅrMånedsperiode,
+        sjablonSamværsfradragListe: List<Samværsfradrag>,
+    ): BigDecimal? {
+        if (samværsklasse == null || fødselsdatoBarn == null || sjablonSamværsfradragListe.isEmpty()) return null
+        val referanseDato = bruddperiode.fom.atDay(1)
+        val justertFødselsdato = fødselsdatoBarn.withMonth(7).withDayOfMonth(1)
+        val alderBarn = justertFødselsdato.until(referanseDato).years
+
+        val gjeldendeForKlasse = sjablonSamværsfradragListe.filter { sjablon ->
+            sjablon.samvaersklasse == samværsklasse.bisysKode &&
+                (sjablon.datoFom == null || !sjablon.datoFom!!.isAfter(referanseDato)) &&
+                (sjablon.datoTom == null || !sjablon.datoTom!!.isBefore(referanseDato))
+        }
+        if (gjeldendeForKlasse.isEmpty()) return BigDecimal.ZERO
+
+        return gjeldendeForKlasse
+            .filter { (it.alderTom ?: Int.MAX_VALUE) >= alderBarn }
+            .minByOrNull { it.alderTom ?: Int.MAX_VALUE }
+            ?.belopFradrag
+            ?: BigDecimal.ZERO
     }
 
     private fun List<GrunnlagDto>.finnValutakursTilNok(
@@ -816,13 +892,8 @@ class ValiderBidragBeregningService(
     }
 
     private fun LøpendeBidragPeriodeResultat.harSammeResultatSom(annen: LøpendeBidragPeriodeResultat): Boolean = saksnummer == annen.saksnummer &&
-        barnIdent == annen.barnIdent &&
-        stønadstype == annen.stønadstype &&
-        vedtaksid == annen.vedtaksid &&
         !erBeløpUlik(løpendeBeløp, annen.løpendeBeløp) &&
-        samværsklasse == annen.samværsklasse &&
         !erBeløpUlik(samværsfradrag, annen.samværsfradrag) &&
-        reduksjonUnderholdskostnad.compareTo(annen.reduksjonUnderholdskostnad) == 0 &&
         !erBeløpUlik(beregnetTotalbidrag, annen.beregnetTotalbidrag)
 
     private fun GrunnlagDto.erGrunnlagFraBeregning(): Boolean = type.name.startsWith("DELBEREGNING_") ||
@@ -899,7 +970,9 @@ class ValiderBidragBeregningService(
         val løpendeNy = finnNyberegnetLøpendeBidragForPeriode(
             løpendeBidragNyBeregning = løpendeBidragNyBeregning,
             valutakursGrunnlagListe = valutakursGrunnlagListe,
+            grunnlagListe = vedtak.grunnlagListe,
             bruddperiode = beregningsperiode,
+            erSærbidrag = true,
         )
 
         val harAvvik = parLøpendeBidrag(løpendeVedtak, løpendeNy).any { (gammel, ny) ->

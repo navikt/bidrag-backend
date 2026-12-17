@@ -417,12 +417,12 @@ class VedtakController(private val vedtakService: VedtakService) {
         return ResponseEntity(vedtaksider, HttpStatus.OK)
     }
 
-    @GetMapping(HENT_VEDTAKSIDER_MED_LØPENDE_BIDRAG_I_EVNESPREKK)
+    @GetMapping(HENT_VEDTAKSIDER_FOR_VALIDERING_AV_LØPENDE_BIDRAG, HENT_VEDTAKSIDER_MED_LØPENDE_BIDRAG_I_EVNESPREKK)
     @Operation(
         security = [SecurityRequirement(name = "bearer-key")],
-        summary = "Henter vedtaksider med løpende bidrag i 2A-evnesprekk",
+        summary = "Henter vedtaksider for validering av løpende bidrag",
     )
-    fun hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+    fun hentVedtaksiderForValideringAvLøpendeBidrag(
         @RequestParam(required = false, defaultValue = "0")
         @Min(0)
         fraVedtaksid: Int = 0,
@@ -433,14 +433,14 @@ class VedtakController(private val vedtakService: VedtakService) {
         @Min(1)
         @Max(100000)
         scanSize: Int = 50000,
-    ): ResponseEntity<VedtakService.VedtaksiderMedLøpendeBidragIEvnesprekk> {
-        val resultat = vedtakService.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+    ): ResponseEntity<VedtakService.VedtaksiderForValideringAvLøpendeBidrag> {
+        val resultat = vedtakService.hentVedtaksiderForValideringAvLøpendeBidrag(
             fraVedtaksid = fraVedtaksid,
             fraVedtakstidspunkt = fraVedtakstidspunkt?.atStartOfDay(),
             scanSize = scanSize,
         )
         LOGGER.info {
-            "Fant ${resultat.vedtaksider.size} vedtaksider med løpende bidrag i 2A-evnesprekk " +
+            "Fant ${resultat.vedtaksider.size} vedtaksider for validering av løpende bidrag " +
                 "etter fraVedtaksid=$fraVedtaksid til sistSkannetVedtaksid=${resultat.sistSkannetVedtaksid}"
         }
         return ResponseEntity(resultat, HttpStatus.OK)
@@ -458,6 +458,7 @@ class VedtakController(private val vedtakService: VedtakService) {
         const val VEDTAKSFORSLAG = "/vedtaksforslag/{vedtaksid}"
         const val HENT_MANUELLE_VEDTAK = "/vedtak/hent-manuelle-vedtak"
         const val HENT_VEDTAKSIDER_MED_GRUNNLAGSTYPE = "/vedtak/grunnlagstype/{grunnlagstype}"
+        const val HENT_VEDTAKSIDER_FOR_VALIDERING_AV_LØPENDE_BIDRAG = "/vedtak/validering-lopende-bidrag"
         const val HENT_VEDTAKSIDER_MED_LØPENDE_BIDRAG_I_EVNESPREKK = "/vedtak/med-lopende-bidrag-i-evnesprekk"
         private val LOGGER = KotlinLogging.logger {}
     }

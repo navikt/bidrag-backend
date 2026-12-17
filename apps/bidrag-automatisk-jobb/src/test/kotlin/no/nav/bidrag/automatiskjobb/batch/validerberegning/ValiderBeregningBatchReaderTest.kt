@@ -8,7 +8,7 @@ import no.nav.bidrag.automatiskjobb.batch.validerberegning.ValiderBeregningBatch
 import no.nav.bidrag.automatiskjobb.batch.validerberegning.ValiderBeregningBatchReader.Companion.PARAM_MAKS_ANTALL
 import no.nav.bidrag.automatiskjobb.batch.validerberegning.ValiderBeregningBatchReader.Companion.PARAM_VEDTAKSIDER
 import no.nav.bidrag.automatiskjobb.consumer.BidragVedtakConsumer
-import no.nav.bidrag.automatiskjobb.consumer.VedtaksiderMedLøpendeBidragIEvnesprekkResponse
+import no.nav.bidrag.automatiskjobb.consumer.VedtaksiderForValideringAvLøpendeBidragResponse
 import org.junit.jupiter.api.Test
 import org.springframework.batch.core.job.JobExecution
 import org.springframework.batch.core.job.JobInstance
@@ -23,14 +23,14 @@ class ValiderBeregningBatchReaderTest {
     fun `skal paginere gjennom vedtaksider fra bidrag-vedtak til tom side`() {
         // Given
         every {
-            bidragVedtakConsumer.hentVedtaksiderMedLøpendeBidragIEvnesprekk(0, 2)
-        } returns VedtaksiderMedLøpendeBidragIEvnesprekkResponse(
+            bidragVedtakConsumer.hentVedtaksiderForValideringAvLøpendeBidrag(0, 2)
+        } returns VedtaksiderForValideringAvLøpendeBidragResponse(
             vedtaksider = listOf(10, 20),
             sistSkannetVedtaksid = 20,
         )
         every {
-            bidragVedtakConsumer.hentVedtaksiderMedLøpendeBidragIEvnesprekk(20, 2)
-        } returns VedtaksiderMedLøpendeBidragIEvnesprekkResponse(
+            bidragVedtakConsumer.hentVedtaksiderForValideringAvLøpendeBidrag(20, 2)
+        } returns VedtaksiderForValideringAvLøpendeBidragResponse(
             vedtaksider = listOf(30),
             sistSkannetVedtaksid = 30,
             ferdig = true,
@@ -51,8 +51,8 @@ class ValiderBeregningBatchReaderTest {
     fun `skal stoppe etter maksAntall vedtaksider`() {
         // Given
         every {
-            bidragVedtakConsumer.hentVedtaksiderMedLøpendeBidragIEvnesprekk(0, 5)
-        } returns VedtaksiderMedLøpendeBidragIEvnesprekkResponse(
+            bidragVedtakConsumer.hentVedtaksiderForValideringAvLøpendeBidrag(0, 5)
+        } returns VedtaksiderForValideringAvLøpendeBidragResponse(
             vedtaksider = listOf(1, 2, 3, 4, 5),
             sistSkannetVedtaksid = 5,
         )
@@ -75,13 +75,13 @@ class ValiderBeregningBatchReaderTest {
     fun `skal fortsette når et scan-vindu ikke har kandidater`() {
         // Given
         every {
-            bidragVedtakConsumer.hentVedtaksiderMedLøpendeBidragIEvnesprekk(0, 10)
-        } returns VedtaksiderMedLøpendeBidragIEvnesprekkResponse(
+            bidragVedtakConsumer.hentVedtaksiderForValideringAvLøpendeBidrag(0, 10)
+        } returns VedtaksiderForValideringAvLøpendeBidragResponse(
             sistSkannetVedtaksid = 10,
         )
         every {
-            bidragVedtakConsumer.hentVedtaksiderMedLøpendeBidragIEvnesprekk(10, 10)
-        } returns VedtaksiderMedLøpendeBidragIEvnesprekkResponse(
+            bidragVedtakConsumer.hentVedtaksiderForValideringAvLøpendeBidrag(10, 10)
+        } returns VedtaksiderForValideringAvLøpendeBidragResponse(
             vedtaksider = listOf(15),
             sistSkannetVedtaksid = 20,
             ferdig = true,
@@ -102,12 +102,12 @@ class ValiderBeregningBatchReaderTest {
         // Given
         val fraVedtakstidspunkt = LocalDate.of(2026, 5, 1)
         every {
-            bidragVedtakConsumer.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+            bidragVedtakConsumer.hentVedtaksiderForValideringAvLøpendeBidrag(
                 fraVedtaksid = 0,
                 scanSize = 10,
                 fraVedtakstidspunkt = fraVedtakstidspunkt,
             )
-        } returns VedtaksiderMedLøpendeBidragIEvnesprekkResponse(ferdig = true)
+        } returns VedtaksiderForValideringAvLøpendeBidragResponse(ferdig = true)
 
         val reader = ValiderBeregningBatchReader(bidragVedtakConsumer, pageSize = 10)
         val params = JobParametersBuilder()

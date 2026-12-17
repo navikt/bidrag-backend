@@ -177,20 +177,23 @@ class VedtakServiceTest {
         )
 
         // When
-        val resultat = grunnlagRepository.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+        val resultat = grunnlagRepository.skannVedtaksiderForValideringAvLøpendeBidrag(
             fraVedtaksid = 0,
             fraVedtakstidspunkt = null,
-            tilVedtaksid = Int.MAX_VALUE,
+            scanSize = 100,
         )
 
         // Then
-        assertThat(resultat).containsExactly(komplett2A.id, nesteKomplett2A.id, særbidragMedLøpende.id)
+        assertThat(resultat.filter { it.kandidat }.map { it.vedtaksid })
+            .containsExactly(komplett2A.id, nesteKomplett2A.id, særbidragMedLøpende.id)
+        assertThat(resultat.map { it.vedtaksid })
+            .containsExactly(komplett2A.id, nesteKomplett2A.id, bare2B.id, ufullstendig2A.id, vedtaksforslag.id, særbidragMedLøpende.id, gebyrMedLøpende.id)
         assertThat(
-            grunnlagRepository.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+            grunnlagRepository.skannVedtaksiderForValideringAvLøpendeBidrag(
                 fraVedtaksid = komplett2A.id,
                 fraVedtakstidspunkt = null,
-                tilVedtaksid = Int.MAX_VALUE,
-            ),
+                scanSize = 100,
+            ).filter { it.kandidat }.map { it.vedtaksid },
         ).containsExactly(nesteKomplett2A.id, særbidragMedLøpende.id)
         assertThat(
             grunnlagRepository.finnFørsteVedtaksidFraVedtakstidspunkt(
@@ -198,12 +201,20 @@ class VedtakServiceTest {
             ),
         ).isEqualTo(nesteKomplett2A.id)
         assertThat(
-            grunnlagRepository.finnSistSkannetVedtaksid(
+            grunnlagRepository.skannVedtaksiderForValideringAvLøpendeBidrag(
                 fraVedtaksid = 0,
                 fraVedtakstidspunkt = java.time.LocalDateTime.of(2026, 5, 1, 0, 0),
                 scanSize = 1,
-            ),
-        ).isEqualTo(nesteKomplett2A.id)
+            ).map { it.vedtaksid },
+        ).containsExactly(nesteKomplett2A.id)
+        val tomtVindu = vedtakService.hentVedtaksiderForValideringAvLøpendeBidrag(nesteKomplett2A.id, null, 3)
+        assertThat(tomtVindu.vedtaksider).isEmpty()
+        assertThat(tomtVindu.sistSkannetVedtaksid).isEqualTo(vedtaksforslag.id)
+        assertThat(tomtVindu.ferdig).isFalse()
+        val nesteVindu = vedtakService.hentVedtaksiderForValideringAvLøpendeBidrag(vedtaksforslag.id, null, 10)
+        assertThat(nesteVindu.vedtaksider).containsExactly(særbidragMedLøpende.id)
+        assertThat(nesteVindu.sistSkannetVedtaksid).isEqualTo(gebyrMedLøpende.id)
+        assertThat(vedtakService.hentVedtaksiderForValideringAvLøpendeBidrag(gebyrMedLøpende.id, null, 10).ferdig).isTrue()
     }
 
     private fun lagreGrunnlagKjede(

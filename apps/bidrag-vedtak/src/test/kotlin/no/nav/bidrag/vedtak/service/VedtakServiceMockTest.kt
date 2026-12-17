@@ -38,6 +38,7 @@ import no.nav.bidrag.vedtak.persistence.entity.Grunnlag
 import no.nav.bidrag.vedtak.persistence.entity.Periode
 import no.nav.bidrag.vedtak.persistence.entity.Stønadsendring
 import no.nav.bidrag.vedtak.persistence.entity.Vedtak
+import no.nav.bidrag.vedtak.persistence.repository.SkannetVedtak
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertAll
 import org.junit.jupiter.api.DisplayName
@@ -565,23 +566,22 @@ class VedtakServiceMockTest {
     }
 
     @Test
-    fun `skal hente vedtaksider med løpende bidrag i 2A og begrense limit`() {
+    fun `skal hente kandidater og siste skannede vedtaksid og begrense scanSize`() {
         Mockito.`when`(
-            persistenceServiceMock.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
-                fraVedtaksid = 100,
-                fraVedtakstidspunkt = null,
-                tilVedtaksid = 50100,
-            ),
-        ).thenReturn(listOf(101, 102))
-        Mockito.`when`(
-            persistenceServiceMock.finnSistSkannetVedtaksid(
+            persistenceServiceMock.skannVedtaksiderForValideringAvLøpendeBidrag(
                 fraVedtaksid = 100,
                 fraVedtakstidspunkt = null,
                 scanSize = 100000,
             ),
-        ).thenReturn(50100)
+        ).thenReturn(
+            listOf(
+                skannetVedtak(101, true),
+                skannetVedtak(102, true),
+                skannetVedtak(50100, false),
+            ),
+        )
 
-        val resultat = vedtakService.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+        val resultat = vedtakService.hentVedtaksiderForValideringAvLøpendeBidrag(
             fraVedtaksid = 100,
             fraVedtakstidspunkt = null,
             scanSize = 500000,
@@ -597,21 +597,14 @@ class VedtakServiceMockTest {
         Mockito.`when`(persistenceServiceMock.finnFørsteVedtaksidFraVedtakstidspunkt(fraVedtakstidspunkt))
             .thenReturn(2000000)
         Mockito.`when`(
-            persistenceServiceMock.finnSistSkannetVedtaksid(
+            persistenceServiceMock.skannVedtaksiderForValideringAvLøpendeBidrag(
                 fraVedtaksid = 1999999,
                 fraVedtakstidspunkt = fraVedtakstidspunkt,
                 scanSize = 50000,
             ),
-        ).thenReturn(2050000)
-        Mockito.`when`(
-            persistenceServiceMock.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
-                fraVedtaksid = 1999999,
-                fraVedtakstidspunkt = fraVedtakstidspunkt,
-                tilVedtaksid = 2050000,
-            ),
-        ).thenReturn(emptyList())
+        ).thenReturn(listOf(skannetVedtak(2050000, false)))
 
-        val resultat = vedtakService.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+        val resultat = vedtakService.hentVedtaksiderForValideringAvLøpendeBidrag(
             fraVedtaksid = 0,
             fraVedtakstidspunkt = fraVedtakstidspunkt,
             scanSize = 50000,
@@ -619,6 +612,24 @@ class VedtakServiceMockTest {
 
         assertThat(resultat.vedtaksider).isEmpty()
         assertThat(resultat.sistSkannetVedtaksid).isEqualTo(2050000)
+        assertThat(resultat.ferdig).isFalse()
+    }
+
+    @Test
+    fun `skal markere skanning som ferdig når vinduet er tomt`() {
+        Mockito.`when`(persistenceServiceMock.skannVedtaksiderForValideringAvLøpendeBidrag(100, null, 50))
+            .thenReturn(emptyList())
+
+        val resultat = vedtakService.hentVedtaksiderForValideringAvLøpendeBidrag(100, null, 50)
+
+        assertThat(resultat.ferdig).isTrue()
+        assertThat(resultat.sistSkannetVedtaksid).isNull()
+        assertThat(resultat.vedtaksider).isEmpty()
+    }
+
+    private fun skannetVedtak(id: Int, erKandidat: Boolean): SkannetVedtak = object : SkannetVedtak {
+        override val vedtaksid = id
+        override val kandidat = erKandidat
     }
 
     object MockitoHelper {

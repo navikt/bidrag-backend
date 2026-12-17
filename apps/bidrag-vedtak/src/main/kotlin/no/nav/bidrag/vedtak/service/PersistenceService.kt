@@ -66,21 +66,15 @@ class PersistenceService(
     )
 
     @Timed
-    fun hentVedtaksiderMedLøpendeBidragIEvnesprekk(
-        fraVedtaksid: Int,
-        fraVedtakstidspunkt: LocalDateTime?,
-        tilVedtaksid: Int,
-    ): List<Int> = grunnlagRepository.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
-        fraVedtaksid = fraVedtaksid,
-        fraVedtakstidspunkt = fraVedtakstidspunkt,
-        tilVedtaksid = tilVedtaksid,
-    )
-
-    fun finnSistSkannetVedtaksid(
+    fun skannVedtaksiderForValideringAvLøpendeBidrag(
         fraVedtaksid: Int,
         fraVedtakstidspunkt: LocalDateTime?,
         scanSize: Int,
-    ): Int? = grunnlagRepository.finnSistSkannetVedtaksid(fraVedtaksid, fraVedtakstidspunkt, scanSize)
+    ) = grunnlagRepository.skannVedtaksiderForValideringAvLøpendeBidrag(
+        fraVedtaksid = fraVedtaksid,
+        fraVedtakstidspunkt = fraVedtakstidspunkt,
+        scanSize = scanSize,
+    )
 
     fun finnFørsteVedtaksidFraVedtakstidspunkt(fraVedtakstidspunkt: LocalDateTime): Int? = grunnlagRepository.finnFørsteVedtaksidFraVedtakstidspunkt(fraVedtakstidspunkt)
 
