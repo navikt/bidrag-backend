@@ -602,8 +602,8 @@ private data class ManuelleVedtakData(
     // (f.eks. når den løpende perioden skyldes indeksregulering eller aldersjustering).
     fun finnManueltVedtakFor(stønadsid: Stønadsid, løpendePeriode: BidragPeriode): VedtakForStønad? {
         val vedtaksid = løpendePeriode.vedtaksid ?: return null
-        return vedtakStønadsider[VedtakStønadsid(vedtaksid = vedtaksid, stønadsid = stønadsid)]
-            ?: finnNyesteOverlappendeVedtak(stønadsid, løpendePeriode.periode)
+        return løpendePeriode.vedtaksid
+            ?.let { vedtakStønadsider[VedtakStønadsid(vedtaksid = it, stønadsid = stønadsid)] }
     }
 
     fun finnNyesteOverlappendeVedtak(
