@@ -5,6 +5,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import jakarta.transaction.Transactional
 import no.nav.bidrag.commons.CorrelationId
 import no.nav.bidrag.commons.security.utils.TokenUtils
+import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.dokument.forsendelse.config.UnleashFeatures
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragDokumentBestillingConsumer
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragVedtakConsumer
@@ -191,8 +192,15 @@ class DokumentBestillingLytter(
             }
             return respons?.arkivSystem
         } else {
+            if (!UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.isEnabled) {
+                secureLogger.info {
+                    "Bestilling av dokument via BBM er skrudd av. Bestiller ikke dokument med mal ${dokument.dokumentmalId} og tittel ${dokument.tittel} " +
+                        "for dokumentreferanse ${dokument.dokumentreferanse}"
+                }
+                return null
+            }
             // Bisys lytter på kafka melding og produserer brev. Dette trigger deretter kvittering fra brevserver som bidrag-dokument-forsendelse lytter på og oppdaterer status når brevet er produsert og klar for redigering
-            LOGGER.info {
+            secureLogger.info {
                 "Sender bestilling av nytt dokument med mal ${dokument.dokumentmalId} og tittel ${dokument.tittel} " +
                     "for dokumentreferanse ${dokument.dokumentreferanse} " +
                     "som Kafka melding. Venter på at Bisys oppretter brevet og kvittering sendt for produkjson av brev."
@@ -253,8 +261,12 @@ class DokumentBestillingLytter(
                 ?: DokumentMalDetaljer(dokumentMal, tittel = "", type = DokumentMalType.UTGÅENDE)
         val erFattetGjennomNyLøsning =
             behandlingInfo?.behandlingId != null && behandlingInfo?.vedtakId != null
+        val erVarselbrev = behandlingInfo != null && behandlingInfo?.vedtakId == null && behandlingInfo?.soknadId != null
         val erOpprettetGjennomNyLøsning = behandlingInfo?.behandlingId != null
         val erAldersjusteringFattetGjennomNyLøsning = behandlingInfo.erAldersjusteringFattetGjennomNyLøsning()
+        if (dokumentDetaljer.kanBestilles && !erVarselbrev && !erFattetGjennomNyLøsning) {
+            return vedtakFattetIBBMHarNokGrunnlag()
+        }
         return dokumentDetaljer.kanBestilles ||
             erFattetGjennomNyLøsning ||
             vedtakFattetIBBMHarNokGrunnlag() ||
@@ -263,7 +275,7 @@ class DokumentBestillingLytter(
     }
 
     private fun Forsendelse.vedtakFattetIBBMHarNokGrunnlag(): Boolean {
-        if (behandlingInfo == null || !UnleashFeatures.BESTILL_VEDTAK_MED_OVERFØRT_GRUNNLAG_GJENNOM_NY_LØSNING.isEnabled) return false
+        if (behandlingInfo == null) return false
         val erFattetGjennomNyLøsning =
             behandlingInfo?.behandlingId != null && behandlingInfo?.vedtakId != null
         if (erFattetGjennomNyLøsning) return true

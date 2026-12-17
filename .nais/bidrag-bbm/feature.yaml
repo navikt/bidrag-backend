@@ -27,6 +27,9 @@ azure_access_inbound:
   - application: bidrag-dokument-forsendelse-feature
     namespace: bidrag
     cluster: dev-gcp
+  - application: bidrag-dokument-bestilling-feature
+    namespace: bidrag
+    cluster: dev-gcp
   - application: bidrag-sak-q1
     namespace: bidrag
     cluster: dev-fss
