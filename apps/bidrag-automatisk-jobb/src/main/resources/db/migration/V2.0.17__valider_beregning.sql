@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS valider_beregning
     saksnummer          TEXT,
     enhetsnummer        TEXT,
     stonadstype         TEXT,
+    engangsbelopstype   TEXT,
     status              TEXT      NOT NULL,
     evnesprekk_opprinnelig BOOLEAN,
     evnesprekk_ny_beregning BOOLEAN,
