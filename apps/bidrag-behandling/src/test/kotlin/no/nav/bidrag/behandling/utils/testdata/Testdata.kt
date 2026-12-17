@@ -1898,10 +1898,12 @@ fun opprettEvnevurderingResultat(sakerFor: List<Pair<TestDataPerson, Stønadstyp
 fun Behandling.taMedInntekt(
     rolle: Rolle,
     type: Inntektsrapportering,
+    beløp: BigDecimal? = null,
 ) {
     val inntekt = inntekter.find { it.erSammeRolle(rolle) && type == it.type }!!
     inntekt.taMed = true
     inntekt.datoFom = virkningstidspunkt
+    inntekt.belop = beløp ?: inntekt.belop
 }
 
 fun Behandling.leggTilFaktiskTilsynsutgift(

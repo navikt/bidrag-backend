@@ -139,7 +139,6 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.SjablonMaksTilsynPerio
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SjablonSjablontallPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidrag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragAldersjustering
-import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragV2
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningIndeksregulering
 import no.nav.bidrag.transport.behandling.felles.grunnlag.TilleggsstønadPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.TilsynsutgiftBarn
@@ -1854,6 +1853,8 @@ internal fun List<InnholdMedReferanse<DelberegningSumBidragTilFordeling>>.finnF�
         (periode.til == null || bidragTilFordelingPeriode.fom < periode.til)
 }
 
+internal fun List<InnholdMedReferanse<DelberegningSumBidragTilFordeling>>.filtrerUtEvnesjekk2A() = filter { !it.referanse.endsWith(BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX) }
+
 private fun List<GrunnlagDto>.byggForholdsmessigFordelingBeregningSumFordeling(
     fraGrunnlag: InnholdMedReferanse<DelberegningSumBidragTilFordeling>,
 ): ForholdsmessigFordelingBidragTilFordeling {
@@ -1958,7 +1959,7 @@ private fun List<GrunnlagDto>.finnBidragTilFordelingSøknadsbarn(
         finnOgKonverterGrunnlagSomErReferertFraGrunnlagsreferanseListe<DelberegningSumBidragTilFordeling>(
             Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
             sluttberegning.grunnlagsreferanseListe,
-        ).flatMap {
+        ).filtrerUtEvnesjekk2A().flatMap {
             finnOgKonverterGrunnlagSomErReferertAv<DelberegningBidragTilFordeling>(
                 Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING,
                 it.grunnlag,
@@ -2023,7 +2024,7 @@ private fun List<GrunnlagDto>.finnDelberegningEvneRevurderingsbarn(
         finnOgKonverterGrunnlagSomErReferertFraGrunnlagsreferanseListe<DelberegningSumBidragTilFordeling>(
             Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
             sluttberegning.grunnlagsreferanseListe,
-        )
+        ).filtrerUtEvnesjekk2A()
 
     val bidragTilfordelingListe = sumBidragTilBeregning.flatMap { finnBidragTilFordelingLøpendeBidrag(it.grunnlag, it.innhold.periode) }
 

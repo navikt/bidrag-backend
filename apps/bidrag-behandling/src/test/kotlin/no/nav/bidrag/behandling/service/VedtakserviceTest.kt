@@ -299,6 +299,7 @@ class VedtakserviceTest : TestContainerRunner() {
         every { tilgangskontrollService.sjekkTilgangVedtak(any()) } returns Unit
         every { vedtakService2.hentAlleVedtakForStønad(any(), any(), any()) } returns emptyList()
         every { vedtakService2.hentAlleStønaderForBidragspliktig(any()) } returns LøpendeBidragPeriodeResponse()
+        every { hentLøpendeBidragService.hentLøpendeBidragForPeriode(any(), any()) } returns emptyList()
         stubSjablonProvider()
         stubKodeverkProvider()
         stubPersonConsumer()
