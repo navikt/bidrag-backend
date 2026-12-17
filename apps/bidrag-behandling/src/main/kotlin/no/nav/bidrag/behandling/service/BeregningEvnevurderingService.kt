@@ -46,7 +46,7 @@ class BeregningEvnevurderingService(
                     type = bidrag.type,
                     kravhaver = bidrag.kravhaver,
                     løpendeBeløp = periode.løpendeBeløp,
-                    valutakode = Valutakode.valueOf(periode.valutakode),
+                    valutakode = periode.valutakode.takeIf { it.isNotEmpty() }?.let { Valutakode.valueOf(it) } ?: Valutakode.NOK,
                 )
             },
         )
