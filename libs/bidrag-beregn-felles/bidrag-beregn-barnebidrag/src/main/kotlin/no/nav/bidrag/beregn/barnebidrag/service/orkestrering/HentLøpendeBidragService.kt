@@ -358,6 +358,8 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
 
                 erOpphørsperiode -> emptySet()
 
+                vedtakDto.erAutomatiskJusteringsvedtak() -> emptyList()
+
                 else -> throw IllegalArgumentException("Fant ikke grunnlag i vedtaket for periode ${vedtaksperiode.periode} i vedtak ${vedtakDto.vedtaksid}")
             }
         }
