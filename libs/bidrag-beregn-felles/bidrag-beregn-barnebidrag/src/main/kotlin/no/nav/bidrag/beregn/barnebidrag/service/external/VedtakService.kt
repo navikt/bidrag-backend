@@ -234,6 +234,9 @@ class VedtakService(
         ?.vedtaksid
 
     fun hentVedtak(vedtaksId: Int) = vedtakConsumer.hentVedtak(vedtaksId)
+    fun erSammeIdent(lagretIdent: Personident, søktIdent: Personident): Boolean = lagretIdent == søktIdent ||
+        identUtils.hentAlleIdenter(søktIdent)?.contains(lagretIdent.verdi) == true
+
     fun oppdaterIdenterStønadsendringer(vedtak: VedtakDto) = vedtak.copy(
         stønadsendringListe = vedtak.stønadsendringListe.map { oppdaterIdenter(it) },
     )

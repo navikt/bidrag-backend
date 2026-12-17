@@ -152,7 +152,11 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
             ),
         )
 
-        val resultat = hentLøpendeBidragService.hentLøpendeBidragForPeriode(bidragspliktig, måned)
+        val resultat =
+            hentLøpendeBidragService.hentLøpendeBidragForPeriode(
+                bidragspliktig,
+                ÅrMånedsperiode(måned, måned.plusMonths(1)),
+            )
 
         resultat.single().periodeListe.single().beregning.shouldBeNull()
         resultat.single().periodeListe.single().løpendeBeløp shouldBe BigDecimal(3100)
@@ -179,7 +183,11 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
                 ),
             ),
         )
-        val valgtPeriode = hentLøpendeBidragService.hentLøpendeBidragForPeriode(bidragspliktig, måned).single().periodeListe.single()
+        val valgtPeriode =
+            hentLøpendeBidragService.hentLøpendeBidragForPeriode(
+                bidragspliktig,
+                ÅrMånedsperiode(måned, måned.plusMonths(1)),
+            ).single().periodeListe.single()
 
         valgtPeriode.periode shouldBe ÅrMånedsperiode(måned, måned.plusMonths(1))
         valgtPeriode.beregning.shouldNotBeNull()
@@ -189,6 +197,71 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
                 match { it.skyldner == bidragspliktig && it.periode == ÅrMånedsperiode(måned, måned.plusMonths(1)) },
             )
         }
+    }
+
+    @Test
+    fun `skal bruke lagret ident for direkte oppslag etter identbytte`() {
+        val måned = YearMonth.of(2024, 7)
+        val tidligereBpIdent = Personident("01010012345")
+        val gjeldendeBpIdent = Personident(personIdentBidragspliktig)
+        val manueltVedtak =
+            opprettManueltBehandlingVedtakForBarn1(
+                vedtaksid = 3,
+                vedtakstidspunkt = LocalDateTime.of(2023, 6, 1, 10, 0),
+                fom = YearMonth.of(2023, 7),
+                til = måned.plusMonths(1),
+                beløp = BigDecimal(2500),
+            ).copy(
+                stønadsendring =
+                opprettManueltBehandlingVedtakForBarn1(
+                    vedtaksid = 3,
+                    vedtakstidspunkt = LocalDateTime.of(2023, 6, 1, 10, 0),
+                    fom = YearMonth.of(2023, 7),
+                    til = måned.plusMonths(1),
+                    beløp = BigDecimal(2500),
+                ).stønadsendring.copy(skyldner = tidligereBpIdent),
+            )
+
+        every { vedtakService.hentAlleStønaderForBidragspliktig(any()) } returns LøpendeBidragPeriodeResponse(
+            listOf(
+                LøpendeBidrag(
+                    sak = Saksnummer(saksnummer),
+                    type = Stønadstype.BIDRAG,
+                    kravhaver = Personident(personIdentSøknadsbarn1),
+                    periodeListe =
+                    listOf(
+                        BidragPeriode(
+                            periode = ÅrMånedsperiode(måned, måned.plusMonths(1)),
+                            vedtaksid = 3,
+                            løpendeBeløp = BigDecimal(2500),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        every { vedtakService.finnAlleManuelleVedtakForBp(any()) } returns listOf(manueltVedtak)
+        every {
+            vedtakService.erSammeIdent(tidligereBpIdent, gjeldendeBpIdent)
+        } returns true
+        every { vedtakService.hentVedtak(vedtaksId = 3) } returns
+            hentVedtak3().copy(
+                vedtaksid = 3,
+                stønadsendringListe =
+                hentVedtak3().stønadsendringListe.map {
+                    it.copy(skyldner = tidligereBpIdent)
+                },
+            )
+
+        val periode =
+            hentLøpendeBidragService.hentLøpendeBidragForPeriode(
+                gjeldendeBpIdent,
+                ÅrMånedsperiode(måned, måned.plusMonths(1)),
+            ).single().periodeListe.single()
+
+        periode.beregning.shouldNotBeNull()
+        periode.beregning.vedtaksid shouldBe 3
+        periode.beregning.beregnetBeløp shouldBe BigDecimal(32450)
+        periode.beregning.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_0
     }
 
     @Test
@@ -249,7 +322,11 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
         every { vedtakService.hentVedtak(vedtaksId = 10) } returns indeksregulering
         every { vedtakService.hentVedtak(vedtaksId = 3) } returns hentVedtak3().copy(vedtaksid = 3)
 
-        val periode = hentLøpendeBidragService.hentLøpendeBidragForPeriode(bp, måned).single().periodeListe.single()
+        val periode =
+            hentLøpendeBidragService.hentLøpendeBidragForPeriode(
+                bp,
+                ÅrMånedsperiode(måned, måned.plusMonths(1)),
+            ).single().periodeListe.single()
 
         periode.løpendeBeløp shouldBe BigDecimal(33500)
         periode.beregning.shouldNotBeNull()
