@@ -16,8 +16,7 @@ object SakRegler {
             "- Samme barn kan ikke sendes inn to ganger i én forespørsel.\n" +
             "- Saken kan ha maks én BM og én BP.\n" +
             "- RM kan bare registreres på barn.\n" +
-            "- Barn fra og med 18 år må ha RM. Er fødselsdatoen ukjent etter oppslag, kreves ikke RM. " +
-            "Feiler oppslaget, feiler forespørselen.\n" +
+            "- BP og BM kan ikke registreres som RM. Barn kan ha BM som mottaker uten å registrere RM, også etter fylte 18 år.\n" +
             "- Verge styres av `reellMottaker.verge`. Mangler reellMottaker, brukes `mottagerErVerge`, som er deprecated. " +
             "Verge lagres både på barnets rolle og på RM-rollen, fordi Bisys leser den fra RM-rollen. Verge krever reell mottaker og må være en person.\n" +
             "- Landkoden må finnes i kodeverket."
@@ -42,13 +41,14 @@ object SakRegler {
     const val ENDRE_REGLER =
         "**Ved endring**\n" +
             "- Saksbehandleren må ha tilgang til saken. Ellers svarer endepunktet 403.\n" +
-            "- Kjente BP-, BM- og BA-roller kan ikke fjernes eller endres. RM kan endres.\n" +
-            "- Bare roller i forespørselen valideres. Lagrede roller som ikke er med, sjekkes ikke på nytt, " +
-            "heller ikke om de finnes i bidrag-person eller om myndige barn mangler RM.\n" +
+            "- Kjente BP-, BM- og BA-roller kan ikke fjernes eller byttes ut. RM kan endres.\n" +
             "- FR kan ikke endres. FR-roller i forespørselen ignoreres.\n" +
-            "- bidrag-sak bruker gjeldende ident fra bidrag-person for alle roller unntatt FR, både i forespørselen og for lagrede roller. " +
-            "Gjeldende ident er folkeregisteridenten, eller NPID hvis personen ikke har folkeregisterident. " +
-            "Identbytter på lagrede roller lagres i rollehistorikken som `ENDRE_FNR`. Historisk og gjeldende ident regnes som samme person.\n" +
+            "- BP og BM kan ikke være RM. Dette sjekkes for barn i forespørselen.\n" +
+            "- Personer i forespørselen må finnes i bidrag-person. Lagrede personer sjekkes ikke for dette på nytt.\n" +
+            "- Ved enhver endring oppdaterer bidrag-sak personidenter til gjeldende ident når den finnes, " +
+            "også for lagrede roller som ikke er med i forespørselen. FR er unntatt. " +
+            "Gjeldende ident er folkeregisteridenten, eller NPID hvis personen ikke har folkeregisterident.\n" +
+            "- Historisk og gjeldende ident regnes som samme person. Identbytter på lagrede roller lagres i rollehistorikken som `ENDRE_FNR`.\n" +
             "- Forespørselen har ikke `ansatt` eller `inhabilitet`. Sendes feltene, ignoreres de."
 
     private const val AVSNITT = "\n\n"

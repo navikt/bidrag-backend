@@ -446,12 +446,49 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
         }
 
         @Test
-        fun `INH avviser myndig barn uten reell mottaker`() {
+        fun `INH godtar myndig barn uten reell mottaker`() {
             val request = forespørsel(Arbeidsfordeling.SETTEKONTOR, setOf(RolleDto(fødselsnummer = forelder, type = Rolletype.BARN)))
 
             val response = testRestTemplate.postForEntity(url("sak"), medToken(request), String::class.java)
 
+            response.statusCode shouldBe HttpStatus.OK
+        }
+
+        @Test
+        fun `avviser BM som RM ved opprettelse`() {
+            val barnMedBmSomRm = barnMedMottaker(verge = false).copy(
+                reellMottaker = ReellMottakerDto(ReellMottaker(forelder.verdi), type = ReellMottakerType.PERSON),
+            )
+            val request = forespørsel(
+                Arbeidsfordeling.EIERENHET,
+                setOf(RolleDto(fødselsnummer = forelder, type = Rolletype.BIDRAGSMOTTAKER), barnMedBmSomRm),
+            )
+
+            val response = testRestTemplate.postForEntity(url("sak"), medToken(request), String::class.java)
+
             response.statusCode shouldBe HttpStatus.BAD_REQUEST
+        }
+
+        @Test
+        fun `kan legge til barn selv om et annet barn har BM som RM`() {
+            val opprettet = bidragssakService.opprettSak(
+                forespørsel(
+                    Arbeidsfordeling.EIERENHET,
+                    setOf(RolleDto(fødselsnummer = forelder, type = Rolletype.BIDRAGSMOTTAKER), barnMedMottaker(verge = false)),
+                ),
+            )
+            th.transactional {
+                val sak = bidragssakRepository.findByIdOrThrow(opprettet.saksnummer.verdi)
+                sak.roller.single { it.rolleType == Rolletype.REELMOTTAKER }.fødselsnummer = forelder.verdi
+                bidragssakRepository.save(sak)
+            }
+
+            val nyttBarn = genererPersonident()
+            stubPerson(nyttBarn, LocalDate.now().minusYears(10))
+            val svar = bidragssakService.oppdaterRollerISak(
+                OppdaterRollerISakRequest(opprettet.saksnummer, setOf(RolleDto(fødselsnummer = nyttBarn, type = Rolletype.BARN))),
+            )
+            svar.roller.single { it.fødselsnummer == nyttBarn }.type shouldBe Rolletype.BARN
         }
 
         @Test
@@ -517,7 +554,6 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
             stubPerson(fnrBM2, LocalDate.now().minusYears(30))
             stubPerson(fnrBP, LocalDate.now().minusYears(30))
 
-            // Myndige barn (18+): må ha RM i request
             stubPerson(fnrBA1, LocalDate.now().minusYears(18).minusDays(1))
             stubPerson(fnrBA2, LocalDate.now().minusYears(18).minusDays(1))
 
@@ -544,7 +580,6 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
                         ),
                     ).saksnummer
 
-            // Sak 2 (samhandlere): OGSÅ må BA1/BA2 som er myndige ha RM!
             saksnummerMedSamhandlere =
                 bidragssakService
                     .opprettSak(
@@ -653,7 +688,7 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
             val rmFnr = genererPersonident()
             stubPerson(rmFnr, LocalDate.now().minusYears(40))
 
-            stubPerson(nyttBarnFnr, LocalDate.now().minusYears(18).minusDays(1)) // myndig -> må ha RM
+            stubPerson(nyttBarnFnr, LocalDate.now().minusYears(18).minusDays(1))
 
             bidragssakService.oppdaterSak(
                 OppdaterSakRequest(
@@ -968,7 +1003,7 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
         @Test
         fun `skal lagre nytt barn med reell mottager som er samhandler`() {
             val nyttBarnFnr = genererPersonident()
-            stubPerson(nyttBarnFnr, LocalDate.now().minusYears(18).minusDays(1)) // myndig -> må ha RM
+            stubPerson(nyttBarnFnr, LocalDate.now().minusYears(18).minusDays(1))
 
             bidragssakService.oppdaterSak(
                 OppdaterSakRequest(
