@@ -229,9 +229,9 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
                 )
             },
         )
-        secureLogger.info { "Henter beregninger fra BBM: $bbmForespørsel" }
+        log.info { "Henter beregninger fra BBM for ${bbmForespørsel.søknadListe.size} søknader" }
         val bbmRespons = bbmConsumer.hentBeregningForSøknader(bbmForespørsel)
-        secureLogger.info { "Respons fra BBM: $bbmRespons" }
+        log.info { "Mottok beregninger fra BBM for ${bbmRespons.søknadListe.size} søknader" }
 
         check(bbmRespons.søknadListe.size == vedtakMedSøknadsid.size) {
             "Antall søknader i respons fra BBM (${bbmRespons.søknadListe.size}) samsvarer ikke med antall i forespørselen (${vedtakMedSøknadsid.size})"
