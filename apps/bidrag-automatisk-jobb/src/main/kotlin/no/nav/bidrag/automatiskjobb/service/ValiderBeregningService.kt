@@ -7,6 +7,7 @@ import no.nav.bidrag.automatiskjobb.persistence.entity.LøpendeBidragAndreBarnDa
 import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningAvvikData
 import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningResultatData
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.HentLøpendeBidragService
+import no.nav.bidrag.beregn.core.util.justerVedtakstidspunktVedtak
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
@@ -54,7 +55,7 @@ class ValiderBeregningService(
             return emptyList()
         }
 
-        val vedtak = bidragVedtakConsumer.hentVedtak(vedtaksid)
+        val vedtak = bidragVedtakConsumer.hentVedtak(vedtaksid)?.justerVedtakstidspunktVedtak()
         if (vedtak == null) {
             persistenceService.lagreFeil(vedtaksid, null, "Fant ikke vedtak i bidrag-vedtak")
             return emptyList()
