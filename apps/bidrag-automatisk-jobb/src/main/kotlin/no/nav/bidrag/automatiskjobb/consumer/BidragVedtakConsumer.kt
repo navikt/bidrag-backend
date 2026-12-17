@@ -159,14 +159,14 @@ class BidragVedtakConsumer(
         maxAttempts = 3,
         backoff = Backoff(delay = 200, maxDelay = 1000, multiplier = 2.0),
     )
-    fun hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+    fun hentVedtaksiderForValideringAvLøpendeBidrag(
         fraVedtaksid: Int = 0,
         scanSize: Int = 50000,
         fraVedtakstidspunkt: LocalDate? = null,
-    ): VedtaksiderMedLøpendeBidragIEvnesprekkResponse {
+    ): VedtaksiderForValideringAvLøpendeBidragResponse {
         val uriBuilder = bidragVedtakUri
             .pathSegment("vedtak")
-            .pathSegment("med-lopende-bidrag-i-evnesprekk")
+            .pathSegment("validering-lopende-bidrag")
             .queryParam("fraVedtaksid", fraVedtaksid)
             .queryParam("scanSize", scanSize)
         fraVedtakstidspunkt?.let { uriBuilder.queryParam("fraVedtakstidspunkt", it) }
@@ -188,7 +188,7 @@ class BidragVedtakConsumer(
     )
 }
 
-data class VedtaksiderMedLøpendeBidragIEvnesprekkResponse(
+data class VedtaksiderForValideringAvLøpendeBidragResponse(
     val vedtaksider: List<Int> = emptyList(),
     val sistSkannetVedtaksid: Int? = null,
     val ferdig: Boolean = false,

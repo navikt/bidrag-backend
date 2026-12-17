@@ -59,7 +59,7 @@ class ValiderBeregningBatchReader(
         if (ferdig) return null
 
         while (!side.hasNext() && !ferdig) {
-            val respons = bidragVedtakConsumer.hentVedtaksiderMedLøpendeBidragIEvnesprekk(
+            val respons = bidragVedtakConsumer.hentVedtaksiderForValideringAvLøpendeBidrag(
                 fraVedtaksid = sisteVedtaksid,
                 fraVedtakstidspunkt = fraVedtakstidspunkt,
                 scanSize = pageSize,

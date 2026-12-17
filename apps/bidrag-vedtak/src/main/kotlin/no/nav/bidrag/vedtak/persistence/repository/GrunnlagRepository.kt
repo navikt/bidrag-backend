@@ -38,68 +38,51 @@ interface GrunnlagRepository : JpaRepository<Grunnlag, Int> {
 
     @Query(
         value = """
-        select distinct vedtaksid
-        from (
-            select sum_2a.vedtaksid
-            from grunnlag sum_2a
-            join vedtak v on v.vedtaksid = sum_2a.vedtaksid
+        with vedtaksvindu as (
+            select vedtaksid, vedtakstidspunkt
+            from vedtak
+            where vedtaksid > :fraVedtaksid
+              and (cast(:fraVedtakstidspunkt as timestamp) is null or vedtakstidspunkt >= cast(:fraVedtakstidspunkt as timestamp))
+            order by vedtaksid
+            limit :scanSize
+        )
+        select v.vedtaksid as "vedtaksid",
+          (v.vedtakstidspunkt is not null and (
+            exists (
+              select 1
+              from grunnlag sum_2a
             join grunnlag lopende_delberegning
               on lopende_delberegning.vedtaksid = sum_2a.vedtaksid
              and lopende_delberegning.referanse = any(sum_2a.grunnlagsreferanse_liste)
             join grunnlag lopende_periode
               on lopende_periode.vedtaksid = sum_2a.vedtaksid
              and lopende_periode.referanse = any(lopende_delberegning.grunnlagsreferanse_liste)
-            where v.vedtakstidspunkt is not null
-              and (cast(:fraVedtakstidspunkt as timestamp) is null or v.vedtakstidspunkt >= cast(:fraVedtakstidspunkt as timestamp))
-              and sum_2a.vedtaksid > :fraVedtaksid
-              and sum_2a.vedtaksid <= :tilVedtaksid
+            where sum_2a.vedtaksid = v.vedtaksid
               and sum_2a.type = 'DELBEREGNING_SUM_BIDRAG_TIL_FORDELING'
               and right(sum_2a.referanse, 3) = '_2A'
               and lopende_delberegning.type = 'DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG'
               and right(lopende_delberegning.referanse, 3) = '_2A'
               and lopende_periode.type = 'LØPENDE_BIDRAG_PERIODE'
               and right(lopende_periode.referanse, 3) = '_2A'
-            union
-            select lopende.vedtaksid
-            from grunnlag lopende
-            join vedtak v on v.vedtaksid = lopende.vedtaksid
-            join engangsbeløp e on e.vedtaksid = lopende.vedtaksid
-            where v.vedtakstidspunkt is not null
-              and (cast(:fraVedtakstidspunkt as timestamp) is null or v.vedtakstidspunkt >= cast(:fraVedtakstidspunkt as timestamp))
-              and lopende.vedtaksid > :fraVedtaksid
-              and lopende.vedtaksid <= :tilVedtaksid
-              and lopende.type = 'LØPENDE_BIDRAG'
-              and e.type in ('SÆRBIDRAG', 'SÆRTILSKUDD', 'SAERTILSKUDD')
-        ) resultat
-        order by vedtaksid asc
+            )
+            or (
+              exists (select 1 from grunnlag g where g.vedtaksid = v.vedtaksid and g.type = 'LØPENDE_BIDRAG')
+              and exists (
+                select 1 from engangsbeløp e
+                where e.vedtaksid = v.vedtaksid and e.type in ('SÆRBIDRAG', 'SÆRTILSKUDD', 'SAERTILSKUDD')
+              )
+            )
+          )) as "kandidat"
+        from vedtaksvindu v
+        order by v.vedtaksid
         """,
         nativeQuery = true,
     )
-    fun hentVedtaksiderMedLøpendeBidragIEvnesprekk(
-        @Param("fraVedtaksid") fraVedtaksid: Int,
-        @Param("fraVedtakstidspunkt") fraVedtakstidspunkt: LocalDateTime?,
-        @Param("tilVedtaksid") tilVedtaksid: Int,
-    ): List<Int>
-
-    @Query(
-        value = """
-        select max(vedtaksid)
-        from (
-            select vedtaksid
-            from vedtak
-            where vedtaksid > :fraVedtaksid
-              and (cast(:fraVedtakstidspunkt as timestamp) is null or vedtakstidspunkt >= cast(:fraVedtakstidspunkt as timestamp))
-            order by vedtaksid asc
-            limit :scanSize
-        ) vedtaksvindu
-        """,
-        nativeQuery = true,
-    )
-    fun finnSistSkannetVedtaksid(
+    fun skannVedtaksiderForValideringAvLøpendeBidrag(
         @Param("fraVedtaksid") fraVedtaksid: Int,
         @Param("fraVedtakstidspunkt") fraVedtakstidspunkt: LocalDateTime?,
         @Param("scanSize") scanSize: Int,
-    ): Int?
+    ): List<SkannetVedtak>
 
     @Query(
         """
@@ -117,4 +100,9 @@ interface GrunnlagRepository : JpaRepository<Grunnlag, Int> {
         "delete from Grunnlag gr where gr.vedtak.id = :vedtaksid",
     )
     fun slettAlleGrunnlagForVedtak(@Param("vedtaksid") vedtaksid: Int): Int
+}
+
+interface SkannetVedtak {
+    val vedtaksid: Int
+    val kandidat: Boolean
 }
