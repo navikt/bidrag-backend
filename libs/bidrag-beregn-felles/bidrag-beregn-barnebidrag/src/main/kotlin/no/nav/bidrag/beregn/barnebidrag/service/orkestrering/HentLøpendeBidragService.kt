@@ -356,6 +356,7 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
                     // til vedtaksperioden, så en åpen periode fra kildevedtaket ikke overskygger etterfølgende perioder.
                     beregning.periode?.snittHalvåpent(vedtaksperiode.periode)?.let { beregning.copy(periode = it) }
                 }
+            ?.takeUnless { it.kildeapplikasjon == "bisys" && it.grunnlagListe.isEmpty() }
 
                 erOpphørsperiode -> emptySet()
 
