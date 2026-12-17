@@ -1101,7 +1101,7 @@ class BeregningDtoMappingTest {
         val evnesjekkSummer = listOf(sum2A, sum2B).filtrerUtEvnesjekk2A()
 
         evnesjekkSummer shouldHaveSize 1
-        evnesjekkSummer.single().referanse shouldBe sum2A.referanse
+        evnesjekkSummer.single().referanse shouldBe sum2B.referanse
         evnesjekkSummer.single().innhold.sumBidragTilFordeling shouldBe løpendeBidrag
     }
 
