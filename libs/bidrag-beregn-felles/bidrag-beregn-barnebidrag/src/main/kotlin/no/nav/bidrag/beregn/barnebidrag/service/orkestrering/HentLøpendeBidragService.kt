@@ -329,7 +329,7 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
             return emptyList()
         }
         secureLogger.info { "Fant stønadsendring for vedtak ${vedtakDto.vedtaksid} i bidrag-vedtak: $stønadsendring" }
-
+                else -> throw IllegalArgumentException("Fant ikke grunnlag for periode i vedtak ${vedtakDto.vedtaksid}")
         val nesteSjekketVedtaksider = sjekketVedtaksider + vedtakDto.vedtaksid
         val kildevedtakCache = mutableMapOf<Int, VedtakDto?>()
 
