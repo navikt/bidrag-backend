@@ -69,12 +69,9 @@ import no.nav.bidrag.transport.behandling.beregning.felles.BidragBeregningRespon
 import no.nav.bidrag.transport.behandling.beregning.felles.HentBeregningForSøknad
 import no.nav.bidrag.transport.behandling.beregning.felles.HentBeregningForSøknaderRequest
 import no.nav.bidrag.transport.behandling.beregning.felles.HentBeregningForSøknaderRespons
-import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningSamværsfradrag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
-import no.nav.bidrag.transport.behandling.felles.grunnlag.KopiSamværsperiodeGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ResultatFraVedtakGrunnlag
-import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragAldersjustering
 import no.nav.bidrag.transport.behandling.felles.grunnlag.filtrerOgKonverterBasertPåEgenReferanse
 import no.nav.bidrag.transport.behandling.vedtak.request.HentManuelleVedtakRequest
 import no.nav.bidrag.transport.behandling.vedtak.response.BehandlingsreferanseDto
@@ -111,6 +108,153 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
         every { personConsumer.hentFødselsdatoForPerson(any()) }.answers {
             LocalDate.now().minusYears(30)
         }
+    }
+
+    @Test
+    fun `skal bare bruke beregning som dekker vurderingsmåneden for særbidrag`() {
+        val måned = YearMonth.of(2024, 7)
+        val bidragspliktig = Personident(personIdentBidragspliktig)
+        val manueltVedtak = opprettManueltBbmVedtakForBarn1(
+            vedtaksid = 1,
+            søknadsid = "101",
+            vedtakstidspunkt = LocalDateTime.of(2023, 5, 1, 10, 0),
+            fom = YearMonth.of(2023, 5),
+            beløp = BigDecimal(2500),
+        )
+        every { vedtakService.hentAlleStønaderForBidragspliktig(any()) } returns LøpendeBidragPeriodeResponse(
+            listOf(
+                LøpendeBidrag(
+                    sak = Saksnummer(saksnummer),
+                    type = Stønadstype.BIDRAG,
+                    kravhaver = Personident(personIdentSøknadsbarn1),
+                    periodeListe = listOf(
+                        BidragPeriode(
+                            periode = ÅrMånedsperiode(YearMonth.of(2023, 5), null),
+                            vedtaksid = 1,
+                            løpendeBeløp = BigDecimal(3100),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        every { vedtakService.finnAlleManuelleVedtakForBp(any()) } returns listOf(manueltVedtak)
+        mockBeregningerFraBBM(
+            listOf(
+                BidragBeregningResponsDto.BidragBeregning(
+                    periode = ÅrMånedsperiode(YearMonth.of(2023, 5), måned),
+                    saksnummer = saksnummer,
+                    personidentBarn = Personident(personIdentSøknadsbarn1),
+                    datoSøknad = SØKNAD_MOTTATT_DATO,
+                    beregnetBeløp = BigDecimal(2500),
+                    faktiskBeløp = BigDecimal(2500),
+                    beløpSamvær = BigDecimal.ZERO,
+                ),
+            ),
+        )
+
+        val resultat = hentLøpendeBidragService.hentLøpendeBidragForPeriode(bidragspliktig, måned)
+
+        resultat.single().periodeListe.single().beregning.shouldBeNull()
+        resultat.single().periodeListe.single().løpendeBeløp shouldBe BigDecimal(3100)
+
+        mockBeregningerFraBBM(
+            listOf(
+                BidragBeregningResponsDto.BidragBeregning(
+                    periode = ÅrMånedsperiode(YearMonth.of(2023, 5), måned),
+                    saksnummer = saksnummer,
+                    personidentBarn = Personident(personIdentSøknadsbarn1),
+                    datoSøknad = SØKNAD_MOTTATT_DATO,
+                    beregnetBeløp = BigDecimal(2500),
+                    faktiskBeløp = BigDecimal(2500),
+                    beløpSamvær = BigDecimal.ZERO,
+                ),
+                BidragBeregningResponsDto.BidragBeregning(
+                    periode = ÅrMånedsperiode(måned, null),
+                    saksnummer = saksnummer,
+                    personidentBarn = Personident(personIdentSøknadsbarn1),
+                    datoSøknad = SØKNAD_MOTTATT_DATO,
+                    beregnetBeløp = BigDecimal(2700),
+                    faktiskBeløp = BigDecimal(2700),
+                    beløpSamvær = BigDecimal.ZERO,
+                ),
+            ),
+        )
+        val valgtPeriode = hentLøpendeBidragService.hentLøpendeBidragForPeriode(bidragspliktig, måned).single().periodeListe.single()
+
+        valgtPeriode.periode shouldBe ÅrMånedsperiode(måned, måned.plusMonths(1))
+        valgtPeriode.beregning.shouldNotBeNull()
+        valgtPeriode.beregning.beregnetBeløp shouldBe BigDecimal(2700)
+        verify(exactly = 2) {
+            vedtakService.hentAlleStønaderForBidragspliktig(
+                match { it.skyldner == bidragspliktig && it.periode == ÅrMånedsperiode(måned, måned.plusMonths(1)) },
+            )
+        }
+    }
+
+    @Test
+    fun `skal finne grunnlagsvedtak bak indeksregulering for særbidrag`() {
+        val måned = YearMonth.of(2024, 7)
+        val bp = Personident(personIdentBidragspliktig)
+        val opprinneligVedtak = opprettManueltBehandlingVedtakForBarn1(
+            vedtaksid = 3,
+            vedtakstidspunkt = LocalDateTime.of(2023, 6, 1, 10, 0),
+            fom = YearMonth.of(2023, 7),
+            til = måned.plusMonths(1),
+            beløp = BigDecimal(32450),
+        )
+        val klage = opprettManueltBehandlingVedtakForBarn1(
+            vedtaksid = 60,
+            vedtakstidspunkt = LocalDateTime.of(2024, 8, 1, 10, 0),
+            fom = måned,
+            beløp = BigDecimal(33500),
+            type = Vedtakstype.KLAGE,
+        )
+        val referanse = "resultat_fra_vedtak_10"
+        val klageDto = opprettAutomatiskVedtakDto(
+            vedtaksid = 60,
+            type = Vedtakstype.KLAGE,
+            kilde = Vedtakskilde.MANUELT,
+            kildeapplikasjon = "bidrag-behandling",
+            vedtakstidspunkt = LocalDateTime.of(2024, 8, 1, 10, 0),
+            fom = måned,
+            beløp = BigDecimal(33500),
+            grunnlagListe = listOf(
+                GrunnlagDto(
+                    referanse = referanse,
+                    type = Grunnlagstype.RESULTAT_FRA_VEDTAK,
+                    innhold = POJONode(ResultatFraVedtakGrunnlag(vedtaksid = 10, vedtakstype = Vedtakstype.INDEKSREGULERING)),
+                ),
+            ),
+            periodeGrunnlagReferanser = listOf(referanse),
+        )
+        val indeksregulering = opprettAutomatiskVedtakDto(
+            vedtaksid = 10,
+            type = Vedtakstype.INDEKSREGULERING,
+            vedtakstidspunkt = LocalDateTime.of(2024, 7, 1, 8, 0),
+            fom = måned,
+            beløp = BigDecimal(33500),
+        )
+        every { vedtakService.hentAlleStønaderForBidragspliktig(any()) } returns LøpendeBidragPeriodeResponse(
+            listOf(
+                LøpendeBidrag(
+                    sak = Saksnummer(saksnummer),
+                    type = Stønadstype.BIDRAG,
+                    kravhaver = Personident(personIdentSøknadsbarn1),
+                    periodeListe = listOf(BidragPeriode(ÅrMånedsperiode(måned, null), 60, BigDecimal(33500))),
+                ),
+            ),
+        )
+        every { vedtakService.finnAlleManuelleVedtakForBp(any()) } returns listOf(opprinneligVedtak, klage)
+        every { vedtakService.hentVedtak(vedtaksId = 60) } returns klageDto
+        every { vedtakService.hentVedtak(vedtaksId = 10) } returns indeksregulering
+        every { vedtakService.hentVedtak(vedtaksId = 3) } returns hentVedtak3().copy(vedtaksid = 3)
+
+        val periode = hentLøpendeBidragService.hentLøpendeBidragForPeriode(bp, måned).single().periodeListe.single()
+
+        periode.løpendeBeløp shouldBe BigDecimal(33500)
+        periode.beregning.shouldNotBeNull()
+        periode.beregning.vedtaksid shouldBe 3
+        periode.beregning.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_0
     }
 
     @Test
