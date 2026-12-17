@@ -46,6 +46,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.Person
+import no.nav.bidrag.transport.behandling.felles.grunnlag.SjablonSamværsfradragPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragV2
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutaPar
 import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutakursGrunnlag
@@ -1235,7 +1236,7 @@ class ValiderBidragBeregningServiceTest {
                 løpendeBeløp = BigDecimal("1500.00"),
                 valutakode = "SEK",
                 samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1,
-                beløpSamvær = BigDecimal("200.00"),
+                beløpSamvær = BigDecimal("400.00"),
             ),
         )
 
@@ -1348,6 +1349,124 @@ class ValiderBidragBeregningServiceTest {
         resultat.sumBeregnetTotalbidragDiff shouldBe BigDecimal("0.00")
     }
 
+    @Test
+    fun `skal inkludere reduksjonUnderholdskostnad med avrundet beregnetBeløp og sjablon samværsfradrag for særbidrag`() {
+        // Given
+        val periode = ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 3))
+        val barnRef = "person_barn_1"
+        val vedtak = VedtakDto(
+            vedtaksid = 302,
+            kilde = Vedtakskilde.MANUELT,
+            type = Vedtakstype.FASTSETTELSE,
+            opprettetAv = "Z999999",
+            opprettetAvNavn = "Test",
+            kildeapplikasjon = "bidrag-behandling",
+            vedtakstidspunkt = LocalDateTime.of(2025, 2, 10, 12, 0),
+            enhetsnummer = Enhetsnummer("4806"),
+            innkrevingUtsattTilDato = null,
+            fastsattILand = null,
+            opprettetTidspunkt = LocalDateTime.of(2025, 2, 10, 12, 0),
+            unikReferanse = null,
+            grunnlagListe = listOf(
+                GrunnlagDto(
+                    referanse = barnRef,
+                    type = Grunnlagstype.PERSON_SØKNADSBARN,
+                    innhold = POJONode(Person(ident = Personident("22222222222"), fødselsdato = LocalDate.of(2016, 1, 1))),
+                ),
+                GrunnlagDto(
+                    referanse = "sjablon_samvaer",
+                    type = Grunnlagstype.SJABLON_SAMVARSFRADRAG,
+                    innhold = POJONode(
+                        SjablonSamværsfradragPeriode(
+                            periode = ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2025, 7)),
+                            samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2.bisysKode,
+                            alderTom = 10,
+                            antallDagerTom = 8,
+                            antallNetterTom = 8,
+                            beløpFradrag = BigDecimal("1200.00"),
+                        ),
+                    ),
+                ),
+                GrunnlagDto(
+                    referanse = "lopende_bidrag",
+                    type = Grunnlagstype.LØPENDE_BIDRAG,
+                    innhold = POJONode(
+                        LøpendeBidragGrunnlag(
+                            løpendeBidragListe = listOf(
+                                LøpendeBidragGrunnlagItem(
+                                    saksnummer = Saksnummer("2300009"),
+                                    type = Stønadstype.BIDRAG,
+                                    løpendeBeløp = BigDecimal("2000.00"),
+                                    valutakode = Valutakode.NOK,
+                                    samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
+                                    beregnetBeløp = BigDecimal("2604.00"),
+                                    faktiskBeløp = BigDecimal("2000.00"),
+                                    gjelderBarn = barnRef,
+                                    vedtaksid = 55,
+                                    erVedtakKildeBBM = true,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+                GrunnlagDto(
+                    referanse = "delberegning_totalbidrag",
+                    type = Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_BEREGNEDE_TOTALBIDRAG,
+                    innhold = POJONode(
+                        DelberegningBidragspliktigesBeregnedeTotalbidrag(
+                            periode = periode,
+                            bidragspliktigesBeregnedeTotalbidrag = BigDecimal("3800.00"),
+                            beregnetBidragPerBarnListe = listOf(
+                                BeregnetBidragPerBarn(
+                                    gjelderBarn = barnRef,
+                                    saksnummer = Saksnummer("2300009"),
+                                    løpendeBeløp = BigDecimal("2000.00"),
+                                    valutakode = Valutakode.NOK,
+                                    samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
+                                    samværsfradrag = BigDecimal("1200.00"),
+                                    beregnetBeløp = BigDecimal("2600.00"),
+                                    faktiskBeløp = BigDecimal("2000.00"),
+                                    reduksjonUnderholdskostnad = BigDecimal("600.00"),
+                                    beregnetBidrag = BigDecimal("3800.00"),
+                                    beregnetBidragNOK = BigDecimal("3800.00"),
+                                    vedtaksid = 55,
+                                    erVedtakKildeBBM = true,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            stønadsendringListe = emptyList(),
+            engangsbeløpListe = emptyList(),
+            behandlingsreferanseListe = emptyList(),
+        )
+        val nyBeregning = listOf(
+            opprettNyberegnetLøpendeBidrag(
+                periode = periode,
+                saksnummer = "2300009",
+                barnIdent = "22222222222",
+                løpendeBeløp = BigDecimal("2000.00"),
+                valutakode = "NOK",
+                samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
+                beløpSamvær = BigDecimal.ZERO,
+                beregnetBeløp = BigDecimal("2604.00"),
+                faktiskBeløp = BigDecimal("2000.00"),
+            ),
+        )
+
+        // When
+        val resultat = service.finnLøpendeBidragAvvikForSærbidrag(vedtak, nyBeregning, periode)
+
+        // Then
+        resultat.harAvvik shouldBe false
+        resultat.sumBeregnetTotalbidragVedtak shouldBe BigDecimal("3800.00")
+        resultat.sumBeregnetTotalbidragNyBeregning shouldBe BigDecimal("3800.00")
+        resultat.sumBeregnetTotalbidragDiff shouldBe BigDecimal("0.00")
+        resultat.løpendeBidragNyBeregning.single().reduksjonUnderholdskostnad shouldBe BigDecimal("600.00")
+        resultat.løpendeBidragNyBeregning.single().samværsfradrag shouldBe BigDecimal("1200.00")
+    }
+
     private fun opprettBeregningResultat(
         barnIdent: Personident,
         perioder: List<Pair<ÅrMånedsperiode, BigDecimal>>,
@@ -1400,6 +1519,8 @@ class ValiderBidragBeregningServiceTest {
         samværsklasse: Samværsklasse,
         beløpSamvær: BigDecimal,
         bruttoBidragEtterBarnetilleggBM: BigDecimal? = null,
+        beregnetBeløp: BigDecimal = BigDecimal("3000.00"),
+        faktiskBeløp: BigDecimal = BigDecimal("3000.00"),
     ) = LøpendeBidragMedBeregning(
         sak = Saksnummer(saksnummer),
         type = Stønadstype.BIDRAG,
@@ -1416,6 +1537,8 @@ class ValiderBidragBeregningServiceTest {
                     samværsklasse = samværsklasse,
                     beløpSamvær = beløpSamvær,
                     bruttoBidragEtterBarnetilleggBM = bruttoBidragEtterBarnetilleggBM,
+                    beregnetBeløp = beregnetBeløp,
+                    faktiskBeløp = faktiskBeløp,
                 ),
                 periodeVedtaksid = 55,
             ),
@@ -1429,13 +1552,15 @@ class ValiderBidragBeregningServiceTest {
         samværsklasse: Samværsklasse,
         beløpSamvær: BigDecimal,
         bruttoBidragEtterBarnetilleggBM: BigDecimal? = null,
+        beregnetBeløp: BigDecimal = BigDecimal("3000.00"),
+        faktiskBeløp: BigDecimal = BigDecimal("3000.00"),
     ) = BidragBeregningResponsDto.BidragBeregning(
         periode = periode,
         saksnummer = saksnummer,
         personidentBarn = Personident(barnIdent),
         datoSøknad = LocalDate.of(2024, 12, 1),
-        beregnetBeløp = BigDecimal("3000.00"),
-        faktiskBeløp = BigDecimal("3000.00"),
+        beregnetBeløp = beregnetBeløp,
+        faktiskBeløp = faktiskBeløp,
         beløpSamvær = beløpSamvær,
         stønadstype = Stønadstype.BIDRAG,
         samværsklasse = samværsklasse,

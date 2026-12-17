@@ -26,6 +26,8 @@ import no.nav.bidrag.commons.unleash.UnleashFeaturesProvider
 import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.commons.util.IdentUtils
 import no.nav.bidrag.domene.ident.Personident
+import no.nav.bidrag.transport.person.Identgruppe
+import no.nav.bidrag.transport.person.PersonidentDto
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -81,7 +83,8 @@ class SensitiveLoggingTest {
         val identUtils = mockk<IdentUtils>()
         every { barnRepository.findAllByKravhaver(gammelIdent) } returns listOf(Barn(kravhaver = gammelIdent))
         every { barnRepository.findAllBySkyldner(gammelIdent) } returns emptyList()
-        every { identUtils.hentNyesteIdent(Personident(gammelIdent)) } returns Personident(nyIdent)
+        every { identConsumer.hentGjeldendeIdent(gammelIdent) } returns nyIdent
+        every { identConsumer.hentPersonidenterBulk(setOf(gammelIdent)) } returns mapOf(gammelIdent to listOf(PersonidentDto(nyIdent, false, Identgruppe.FOLKEREGISTERIDENT)))
         every { barnRepository.save(any()) } answers { firstArg() }
 
         PersonHendelseService(barnRepository, identConsumer).behandlePersonHendelse(
