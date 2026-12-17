@@ -152,7 +152,11 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
             ),
         )
 
-        val resultat = hentLøpendeBidragService.hentLøpendeBidragForPeriode(bidragspliktig, måned)
+        val resultat =
+            hentLøpendeBidragService.hentLøpendeBidragForPeriode(
+                bidragspliktig,
+                ÅrMånedsperiode(måned, måned.plusMonths(1)),
+            )
 
         resultat.single().periodeListe.single().beregning.shouldBeNull()
         resultat.single().periodeListe.single().løpendeBeløp shouldBe BigDecimal(3100)
@@ -179,7 +183,11 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
                 ),
             ),
         )
-        val valgtPeriode = hentLøpendeBidragService.hentLøpendeBidragForPeriode(bidragspliktig, måned).single().periodeListe.single()
+        val valgtPeriode =
+            hentLøpendeBidragService.hentLøpendeBidragForPeriode(
+                bidragspliktig,
+                ÅrMånedsperiode(måned, måned.plusMonths(1)),
+            ).single().periodeListe.single()
 
         valgtPeriode.periode shouldBe ÅrMånedsperiode(måned, måned.plusMonths(1))
         valgtPeriode.beregning.shouldNotBeNull()
@@ -249,7 +257,11 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
         every { vedtakService.hentVedtak(vedtaksId = 10) } returns indeksregulering
         every { vedtakService.hentVedtak(vedtaksId = 3) } returns hentVedtak3().copy(vedtaksid = 3)
 
-        val periode = hentLøpendeBidragService.hentLøpendeBidragForPeriode(bp, måned).single().periodeListe.single()
+        val periode =
+            hentLøpendeBidragService.hentLøpendeBidragForPeriode(
+                bp,
+                ÅrMånedsperiode(måned, måned.plusMonths(1)),
+            ).single().periodeListe.single()
 
         periode.løpendeBeløp shouldBe BigDecimal(33500)
         periode.beregning.shouldNotBeNull()
