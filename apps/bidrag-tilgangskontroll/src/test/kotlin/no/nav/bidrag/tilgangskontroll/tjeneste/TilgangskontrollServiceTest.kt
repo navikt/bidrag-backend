@@ -17,7 +17,7 @@ import no.nav.bidrag.domene.enums.behandling.Behandlingstema
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.tilgangskontroll.konfigurasjon.UnleashFeatures
-import no.nav.bidrag.tilgangskontroll.konsumer.MicrosoftGraphConsumer
+import no.nav.bidrag.tilgangskontroll.konsumer.EntraProxyConsumer
 import no.nav.bidrag.tilgangskontroll.konsumer.SakPipKonsumer
 import no.nav.bidrag.tilgangskontroll.konsumer.TilgangsmaskinConsumer
 import no.nav.bidrag.tilgangskontroll.model.graph.BrukerGrupperResponse
@@ -46,7 +46,7 @@ class TilgangskontrollServiceTest {
     private lateinit var tilgangsmaskinConsumer: TilgangsmaskinConsumer
 
     @MockK
-    private lateinit var microsoftGraphConsumer: MicrosoftGraphConsumer
+    private lateinit var entraProxyConsumer: EntraProxyConsumer
 
     @MockK
     private lateinit var kodeverkService: KodeverkService
@@ -59,7 +59,7 @@ class TilgangskontrollServiceTest {
             TilgangskontrollService(
                 sakPipKonsumer,
                 tilgangsmaskinConsumer,
-                microsoftGraphConsumer,
+                entraProxyConsumer,
                 kodeverkService,
                 listOf("Z999999"),
             )
@@ -189,7 +189,7 @@ class TilgangskontrollServiceTest {
                         },
                     ),
                 )
-            every { microsoftGraphConsumer.hentGrupperForBruker("Z999999") } returns grupperResponse
+            every { entraProxyConsumer.hentGrupperForBruker("Z999999") } returns grupperResponse
 
             val resultat = tilgangskontrollService.sjekkTilgangTema("BID")
 
@@ -209,7 +209,7 @@ class TilgangskontrollServiceTest {
                         },
                     ),
                 )
-            every { microsoftGraphConsumer.hentGrupperForBruker("Z999999") } returns grupperResponse
+            every { entraProxyConsumer.hentGrupperForBruker("Z999999") } returns grupperResponse
 
             val resultat = tilgangskontrollService.sjekkTilgangTema("BID")
 
@@ -405,7 +405,7 @@ class TilgangskontrollServiceTest {
                         },
                     ),
                 )
-            every { microsoftGraphConsumer.hentGrupperForBruker("Z999999") } returns grupperResponse
+            every { entraProxyConsumer.hentGrupperForBruker("Z999999") } returns grupperResponse
 
             val resultat = tilgangskontrollService.sjekkTilgangSøknadsgruppe(Søknadsgruppe.BARNEBORTFØRING, null)
 
@@ -422,7 +422,7 @@ class TilgangskontrollServiceTest {
 
         private fun settOppAdgrupper(vararg grupper: String) {
             every { TokenUtils.hentSaksbehandlerIdent() } returns navident
-            every { microsoftGraphConsumer.hentGrupperForBruker(navident) } returns
+            every { entraProxyConsumer.hentGrupperForBruker(navident) } returns
                 BrukerGrupperResponse(grupper.map { mockk { every { navn } returns it } })
             every { kodeverkService.hentAdgrupper(Informasjonstilgang.BISYS) } returns listOf(bisysGruppe)
             every { kodeverkService.hentAdgrupper(Informasjonstilgang.LESE) } returns listOf(leseGruppe)
@@ -475,7 +475,7 @@ class TilgangskontrollServiceTest {
 
         private fun settOppAdgrupper(vararg grupper: String) {
             every { TokenUtils.hentSaksbehandlerIdent() } returns navident
-            every { microsoftGraphConsumer.hentGrupperForBruker(navident) } returns
+            every { entraProxyConsumer.hentGrupperForBruker(navident) } returns
                 BrukerGrupperResponse(grupper.map { mockk { every { navn } returns it } })
             every { kodeverkService.hentAdgrupper(Informasjonstilgang.BISYS) } returns listOf(bisysGruppe)
             every { kodeverkService.hentAdgrupper(Informasjonstilgang.BEHANDLE) } returns listOf(behandleGruppe)
@@ -532,7 +532,7 @@ class TilgangskontrollServiceTest {
                         mockk { every { navn } returns "0000-GA-LESE" },
                     ),
                 )
-            every { microsoftGraphConsumer.hentGrupperForBruker("Z999999") } returns grupperResponse
+            every { entraProxyConsumer.hentGrupperForBruker("Z999999") } returns grupperResponse
 
             every { kodeverkService.hentAdgrupper(Informasjonstilgang.BISYS) } returns listOf("0000-GA-BISYS")
             every { kodeverkService.hentAdgrupper(Informasjonstilgang.UTLAND) } returns listOf("0000-GA-UTLAND")
@@ -553,7 +553,7 @@ class TilgangskontrollServiceTest {
         @Test
         fun `skal gi administrasjonstilgang med alternativ AD-gruppe`() {
             every { TokenUtils.hentSaksbehandlerIdent() } returns "Z999999"
-            every { microsoftGraphConsumer.hentGrupperForBruker("Z999999") } returns
+            every { entraProxyConsumer.hentGrupperForBruker("Z999999") } returns
                 BrukerGrupperResponse(
                     listOf(
                         mockk { every { navn } returns "0000-GA-Bisys-RTV_FPA" },

@@ -67,6 +67,7 @@ import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.transport.behandling.belopshistorikk.response.LøpendeBidragPeriodeResponse
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.SkyldnerStønaderResponse
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.StønadDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.HentGrunnlagDto
@@ -323,6 +324,20 @@ class StubUtils {
                 aClosedJsonResponse()
                     .withStatus(HttpStatus.OK.value())
                     .withBody(erstattVariablerITestFil("stonad/$filnavn")),
+            ),
+        )
+    }
+
+    fun stubBidragStønaderIPeriode() {
+        WireMock.stubFor(
+            WireMock.post(urlMatching("/stonad/hent-stonader-i-periode/")).willReturn(
+                aClosedJsonResponse()
+                    .withStatus(HttpStatus.OK.value())
+                    .withBody(
+                        commonObjectmapper.writeValueAsString(
+                            LøpendeBidragPeriodeResponse(),
+                        ),
+                    ),
             ),
         )
     }

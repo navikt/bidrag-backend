@@ -108,6 +108,9 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
         every { personConsumer.hentFødselsdatoForPerson(any()) }.answers {
             LocalDate.now().minusYears(30)
         }
+        every { vedtakService.erSammeIdent(any(), any()) } answers {
+            firstArg<Personident>() == secondArg<Personident>()
+        }
     }
 
     @Test
@@ -240,9 +243,12 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
             ),
         )
         every { vedtakService.finnAlleManuelleVedtakForBp(any()) } returns listOf(manueltVedtak)
-        every {
-            vedtakService.erSammeIdent(tidligereBpIdent, gjeldendeBpIdent)
-        } returns true
+        every { vedtakService.erSammeIdent(any(), any()) } answers {
+            val lagretIdent = firstArg<Personident>()
+            val søktIdent = secondArg<Personident>()
+            lagretIdent == søktIdent ||
+                (lagretIdent == tidligereBpIdent && søktIdent == gjeldendeBpIdent)
+        }
         every { vedtakService.hentVedtak(vedtaksId = 3) } returns
             hentVedtak3().copy(
                 vedtaksid = 3,
@@ -1089,7 +1095,7 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
             { assertThat(resultat.beregninger()[0].faktiskBeløp).isEqualTo(resultatBeløp) },
         )
 
-        verify(exactly = 1) { vedtakService.hentVedtak(vedtakForStønad.vedtaksid) }
+        verify(exactly = 2) { vedtakService.hentVedtak(vedtakForStønad.vedtaksid) }
         verify(exactly = 0) { bbmConsumer.hentBeregningForSøknader(any()) }
     }
 
@@ -1377,7 +1383,7 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
         )
 
         verify(exactly = 1) { bbmConsumer.hentBeregningForSøknader(any()) }
-        verify(exactly = 1) { vedtakService.hentVedtak(any()) }
+        verify(exactly = 2) { vedtakService.hentVedtak(any()) }
     }
 
     @Test
@@ -2455,7 +2461,7 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
 
         // Then
         resultat.single().periodeListe.single().beregning?.beregnetBeløp shouldBe BigDecimal(52420)
-        verify(exactly = 1) { vedtakService.hentVedtak(vedtaksId = 5) }
+        verify(exactly = 2) { vedtakService.hentVedtak(vedtaksId = 5) }
         verify(exactly = 0) { bbmConsumer.hentBeregningForSøknader(any()) }
     }
 
@@ -2506,6 +2512,132 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
     }
 
     @Test
+    fun `skal dekke indeksregulert periode med flere vedtaksperioder i manuelt grunnlagsvedtak`() {
+        val beregningsperiode = ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2025, 6))
+        val bidragspliktigIdent = Personident(personIdentBidragspliktig)
+        val manueltVedtak =
+            opprettManueltBehandlingVedtakForBarn1(
+                vedtaksid = 3,
+                vedtakstidspunkt = LocalDateTime.of(2024, 3, 15, 10, 0),
+                fom = YearMonth.of(2024, 1),
+                beløp = BigDecimal(32450),
+            ).copy(
+                stønadsendring =
+                opprettManueltBehandlingVedtakForBarn1(
+                    vedtaksid = 3,
+                    vedtakstidspunkt = LocalDateTime.of(2024, 3, 15, 10, 0),
+                    fom = YearMonth.of(2024, 1),
+                    beløp = BigDecimal(32450),
+                ).stønadsendring.copy(
+                    periodeListe =
+                    listOf(
+                        VedtakPeriodeDto(
+                            periode = ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2024, 9)),
+                            beløp = BigDecimal(32450),
+                            valutakode = "NOK",
+                            resultatkode = "BEREGNET_BIDRAG",
+                            delytelseId = null,
+                            grunnlagReferanseListe = emptyList(),
+                        ),
+                        VedtakPeriodeDto(
+                            periode = ÅrMånedsperiode(YearMonth.of(2024, 9), null),
+                            beløp = BigDecimal(32450),
+                            valutakode = "NOK",
+                            resultatkode = "BEREGNET_BIDRAG",
+                            delytelseId = null,
+                            grunnlagReferanseListe = emptyList(),
+                        ),
+                    ),
+                ),
+            )
+
+        every { vedtakService.hentAlleStønaderForBidragspliktig(any()) } returns LøpendeBidragPeriodeResponse(
+            listOf(
+                LøpendeBidrag(
+                    sak = Saksnummer(saksnummer),
+                    type = Stønadstype.BIDRAG,
+                    kravhaver = Personident(personIdentSøknadsbarn1),
+                    mottaker = Personident(personIdentBidragsmottaker),
+                    periodeListe =
+                    listOf(
+                        BidragPeriode(
+                            periode = ÅrMånedsperiode(YearMonth.of(2024, 7), null),
+                            vedtaksid = 10,
+                            løpendeBeløp = BigDecimal(34000),
+                            valutakode = "NOK",
+                        ),
+                    ),
+                ),
+            ),
+        )
+        every { vedtakService.finnAlleManuelleVedtakForBp(any()) } returns listOf(manueltVedtak)
+
+        val referanse = "resultat_fra_vedtak_3"
+        val indeksregulertVedtak =
+            opprettAutomatiskVedtakDto(
+                vedtaksid = 10,
+                type = Vedtakstype.INDEKSREGULERING,
+                vedtakstidspunkt = LocalDateTime.of(2024, 7, 1, 8, 0),
+                fom = YearMonth.of(2024, 7),
+                beløp = BigDecimal(34000),
+                grunnlagListe =
+                listOf(
+                    GrunnlagDto(
+                        referanse = referanse,
+                        type = Grunnlagstype.RESULTAT_FRA_VEDTAK,
+                        innhold = POJONode(ResultatFraVedtakGrunnlag(vedtaksid = 3, vedtakstype = Vedtakstype.FASTSETTELSE)),
+                    ),
+                ),
+                periodeGrunnlagReferanser = listOf(referanse),
+            )
+        val fullstendigManueltVedtak =
+            hentVedtak3().copy(
+                vedtaksid = 3,
+                stønadsendringListe =
+                hentVedtak3().stønadsendringListe.map {
+                    it.copy(
+                        periodeListe =
+                        listOf(
+                            VedtakPeriodeDto(
+                                periode = ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2024, 9)),
+                                beløp = BigDecimal(32450),
+                                valutakode = "NOK",
+                                resultatkode = "BEREGNET_BIDRAG",
+                                delytelseId = null,
+                                grunnlagReferanseListe =
+                                listOf(hentVedtak3().grunnlagListe.first().referanse),
+                            ),
+                            VedtakPeriodeDto(
+                                periode = ÅrMånedsperiode(YearMonth.of(2024, 9), null),
+                                beløp = BigDecimal(32450),
+                                valutakode = "NOK",
+                                resultatkode = "BEREGNET_BIDRAG",
+                                delytelseId = null,
+                                grunnlagReferanseListe =
+                                listOf(hentVedtak3().grunnlagListe.first().referanse),
+                            ),
+                        ),
+                    )
+                },
+            )
+
+        every { vedtakService.hentVedtak(vedtaksId = 10) } returns indeksregulertVedtak
+        every { vedtakService.hentVedtak(vedtaksId = 3) } returns fullstendigManueltVedtak
+
+        val periode =
+            hentLøpendeBidragService.hentLøpendeBidragForBehandling(
+                bidragspliktigIdent,
+                beregningsperiode,
+                opprettOrkestratorRequestForAnnetBarn(beregningsperiode),
+            ).single().periodeListe.single()
+
+        periode.beregning.shouldNotBeNull()
+        periode.beregning.vedtaksid shouldBe 3
+        periode.beregning.beregnetBeløp shouldBe BigDecimal(32450)
+        periode.beregning.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_0
+    }
+
+    @Test
     @Suppress("NonAsciiCharacters")
     fun `skal bruke beregning fra grunnlagsvedtak ved indeksregulering og beholde indeksregulert løpende beløp`() {
         val beregningsperiode = ÅrMånedsperiode(YearMonth.of(2024, 5), YearMonth.of(2025, 6))
@@ -2536,6 +2668,14 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
             ),
         )
         every { vedtakService.finnAlleManuelleVedtakForBp(any()) } returns listOf(manueltVedtak)
+        every { vedtakService.hentVedtak(vedtaksId = 10) } returns
+            opprettAutomatiskVedtakDto(
+                vedtaksid = 10,
+                type = Vedtakstype.INDEKSREGULERING,
+                vedtakstidspunkt = LocalDateTime.of(2024, 7, 1, 8, 0),
+                fom = YearMonth.of(2024, 7),
+                beløp = BigDecimal(34000),
+            )
         every { vedtakService.hentVedtak(vedtaksId = 3) } returns hentVedtak3().copy(vedtaksid = 3)
 
         val resultat = hentLøpendeBidragService.hentLøpendeBidragForBehandling(
@@ -2552,8 +2692,7 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
             beregning.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_0
             beregning.erVedtakKildeBBM shouldBe false
         }
-        verify(exactly = 0) { vedtakService.hentVedtak(vedtaksId = 10) }
-        verify(exactly = 1) { vedtakService.hentVedtak(vedtaksId = 3) }
+        verify(exactly = 2) { vedtakService.hentVedtak(vedtaksId = 3) }
     }
 
     @Test
@@ -2587,6 +2726,14 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
             ),
         )
         every { vedtakService.finnAlleManuelleVedtakForBp(any()) } returns listOf(manueltVedtak)
+        every { vedtakService.hentVedtak(vedtaksId = 11) } returns
+            opprettAutomatiskVedtakDto(
+                vedtaksid = 11,
+                type = Vedtakstype.ALDERSJUSTERING,
+                vedtakstidspunkt = LocalDateTime.of(2024, 7, 1, 8, 0),
+                fom = YearMonth.of(2024, 7),
+                beløp = BigDecimal(36000),
+            )
         every { vedtakService.hentVedtak(vedtaksId = 3) } returns hentVedtak3().copy(vedtaksid = 3)
 
         val resultat = hentLøpendeBidragService.hentLøpendeBidragForBehandling(
@@ -2603,8 +2750,7 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
             beregning.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_0
             beregning.erVedtakKildeBBM shouldBe false
         }
-        verify(exactly = 0) { vedtakService.hentVedtak(vedtaksId = 11) }
-        verify(exactly = 1) { vedtakService.hentVedtak(vedtaksId = 3) }
+        verify(exactly = 2) { vedtakService.hentVedtak(vedtaksId = 3) }
     }
 
     @Test

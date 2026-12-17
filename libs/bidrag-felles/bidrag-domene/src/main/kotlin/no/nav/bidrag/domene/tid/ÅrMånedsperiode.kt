@@ -36,4 +36,31 @@ data class ÅrMånedsperiode(
     override fun lengdeIHeleMåneder(): Long = (tilEllerMax().minusMonths(1).year * 12 + tilEllerMax().monthValue) - (fom.year * 12 + fom.monthValue) + 1L
 
     fun toDatoperiode() = Datoperiode(fom, til)
+
+    /**
+     * Sjekker om denne perioden dekkes fullstendig av [perioder] til sammen.
+     *
+     * Periodene er halvåpne: `fom` er inkludert og `til` er ekskludert. Perioder kan
+     * overlappe eller følge hverandre direkte, men det må ikke være hull i dekningen.
+     * `til == null` betyr at perioden er åpen og dermed dekker resten av denne perioden.
+     */
+    fun omsluttesAvForAllePerioder(perioder: List<ÅrMånedsperiode>): Boolean {
+        var omsluttesTil = fom
+        val relevantePerioder =
+            perioder
+                .sortedBy(ÅrMånedsperiode::fom)
+                .filter { periode -> periode.til == null || periode.til > fom }
+
+        if (relevantePerioder.firstOrNull()?.fom?.let { it > fom } != false) return false
+
+        relevantePerioder.forEach { periode ->
+            if (periode.fom > omsluttesTil) return false
+
+            val periodeTil = periode.til ?: return true
+            if (periodeTil > omsluttesTil) omsluttesTil = periodeTil
+            if (til != null && omsluttesTil >= til) return true
+        }
+
+        return false
+    }
 }

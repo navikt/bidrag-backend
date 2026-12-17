@@ -180,7 +180,10 @@ class HentLøpendeBidragService(private val vedtakService: VedtakService, privat
         // Finn unike manuelle vedtak som matcher de løpende periodene og hent beregninger kun for disse.
         val relevanteManuelleVedtak = løpendeBidrag.flatMap { bidrag ->
             val stønadsid = bidrag.tilStønadsid(bpIdent)
-            bidrag.periodeListe.mapNotNull { manuelleVedtakData.finnManueltVedtakFor(stønadsid, it) }
+            bidrag.periodeListe.mapNotNull {
+                manuelleVedtakData.finnManueltVedtakFor(stønadsid, it)
+                    ?: manuelleVedtakData.finnNyesteOverlappendeVedtak(stønadsid, it.periode)
+            }
         }.distinctBy { it.tilVedtakStønadsid(bpIdent) }
             .filter { it.stønadsendring.periodeListe.isNotEmpty() }
             .filter {
@@ -570,8 +573,10 @@ private fun List<LøpendeBidrag>.medBeregning(
         kravhaver = løpendeBidrag.kravhaver,
         mottaker = løpendeBidrag.mottaker,
         periodeListe = løpendeBidrag.periodeListe.map { løpendePeriode ->
-            val beregningerForPerioden = manuelleVedtakData
-                .finnManueltVedtakFor(stønadsid, løpendePeriode)
+            val manueltVedtak =
+                manuelleVedtakData.finnManueltVedtakFor(stønadsid, løpendePeriode)
+                    ?: manuelleVedtakData.finnNyesteOverlappendeVedtak(stønadsid, løpendePeriode.periode)
+            val beregningerForPerioden = manueltVedtak
                 ?.let { beregningerPerVedtak[it.tilVedtakStønadsid(bpIdent)] }
                 .orEmpty()
             val beregning = beregningerForPerioden.firstOrNull { beregning ->
@@ -646,7 +651,10 @@ private data class ManuelleVedtakData(
         .orEmpty()
         .firstOrNull { manueltVedtak ->
             manueltVedtak.vedtaksid !in ekskluderVedtaksider &&
-                manueltVedtak.stønadsendring.periodeListe.any { periode.omsluttesAv(it.periode) }
+                periode.omsluttesAvForAllePerioder(
+                    manueltVedtak.stønadsendring.periodeListe
+                        .map { it.periode },
+                )
         }
 }
 
