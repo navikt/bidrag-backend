@@ -34,12 +34,19 @@ import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.transport.dokument.DokumentArkivSystemDto
 import no.nav.bidrag.transport.dokument.DokumentHendelse
 import no.nav.bidrag.transport.dokument.DokumentHendelseType
+import no.nav.bidrag.transport.dokument.forsendelse.DokumentBestillingHindring
 import org.springframework.context.event.EventListener
 import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Component
 import java.time.LocalDateTime
 
 private val LOGGER = KotlinLogging.logger {}
+
+private sealed interface BestillingResultat {
+    data class Sendt(val arkivsystem: DokumentArkivSystemDto?) : BestillingResultat
+
+    data object HindretAvBbm : BestillingResultat
+}
 
 @Component
 class DokumentBestillingLytter(
@@ -87,7 +94,20 @@ class DokumentBestillingLytter(
                 return
             }
 
-            val arkivSystem = sendBestilling(forsendelse, dokument, dokumentBestilling.bestiltAvBruker)
+            val arkivSystem =
+                when (val resultat = sendBestilling(forsendelse, dokument, dokumentBestilling.bestiltAvBruker)) {
+                    BestillingResultat.HindretAvBbm -> {
+                        val metadata = dokument.metadata.copy()
+                        metadata.lagreBestillingHindretAv(DokumentBestillingHindring.BBM_BESTILLING_DEAKTIVERT)
+                        if (metadata.hentBestillingHindretTidspunkt() == null) {
+                            metadata.lagreBestillingHindretTidspunkt(LocalDateTime.now())
+                        }
+                        dokumentTjeneste.lagreDokument(dokument.copy(metadata = metadata))
+                        return
+                    }
+
+                    is BestillingResultat.Sendt -> resultat.arkivsystem
+                }
             measureBestilling(forsendelse, dokument)
             dokumentTjeneste.lagreDokument(
                 dokument.copy(
@@ -99,8 +119,8 @@ class DokumentBestillingLytter(
                     metadata =
                     run {
                         val metadata = dokument.metadata
-                        metadata.lagreBestiltTidspunkt(LocalDateTime.now())
-                        metadata.inkrementerBestiltAntallGanger()
+                        metadata.lagreBestillingHindretAv(null)
+                        metadata.registrerBestillingsforsøk(LocalDateTime.now())
                         metadata.copy()
                     },
                     dokumentStatus = DokumentStatus.UNDER_PRODUKSJON,
@@ -113,8 +133,8 @@ class DokumentBestillingLytter(
                     metadata =
                     run {
                         val metadata = dokument.metadata
-                        metadata.lagreBestiltTidspunkt(LocalDateTime.now())
-                        metadata.inkrementerBestiltAntallGanger()
+                        metadata.lagreBestillingHindretAv(null)
+                        metadata.registrerBestillingsforsøk(LocalDateTime.now())
                         metadata.copy()
                     },
                 ),
@@ -144,6 +164,7 @@ class DokumentBestillingLytter(
                     metadata =
                     run {
                         val metadata = dokument.metadata
+                        metadata.lagreBestillingHindretAv(null)
                         if (erStatiskDokument) {
                             metadata.markerSomStatiskDokument()
                             if (erSkjema(dokument.dokumentmalId!!)) metadata.markerSomSkjema()
@@ -166,6 +187,7 @@ class DokumentBestillingLytter(
                     metadata =
                     run {
                         val metadata = dokument.metadata
+                        metadata.lagreBestillingHindretAv(null)
                         if (erStatiskDokument) {
                             metadata.markerSomStatiskDokument()
                         }
@@ -180,7 +202,7 @@ class DokumentBestillingLytter(
         forsendelse: Forsendelse,
         dokument: Dokument,
         bestiltAvBruker: String?,
-    ): DokumentArkivSystemDto? {
+    ): BestillingResultat {
         val dokumentMalId = dokument.dokumentmalId!!
 
         if (forsendelse.kanBestillesFraBidragDokumentBestilling(dokumentMalId)) {
@@ -190,14 +212,14 @@ class DokumentBestillingLytter(
                 "Bestilte ny dokument med mal ${dokument.dokumentmalId} og tittel ${bestilling.tittel} " +
                     "for dokumentreferanse ${bestilling.dokumentreferanse}. Dokument er satt til å bli ferdigstilt automatisk ${dokument.ferdigstill}. Dokumentet er arkivert i ${respons?.arkivSystem?.name}"
             }
-            return respons?.arkivSystem
+            return BestillingResultat.Sendt(respons?.arkivSystem)
         } else {
             if (!UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.isEnabled) {
                 secureLogger.info {
                     "Bestilling av dokument via BBM er skrudd av. Bestiller ikke dokument med mal ${dokument.dokumentmalId} og tittel ${dokument.tittel} " +
                         "for dokumentreferanse ${dokument.dokumentreferanse}"
                 }
-                return null
+                return BestillingResultat.HindretAvBbm
             }
             // Bisys lytter på kafka melding og produserer brev. Dette trigger deretter kvittering fra brevserver som bidrag-dokument-forsendelse lytter på og oppdaterer status når brevet er produsert og klar for redigering
             secureLogger.info {
@@ -207,7 +229,7 @@ class DokumentBestillingLytter(
             }
             dokumentKafkaHendelseProdusent.publiser(tilKafkaMelding(forsendelse, dokument))
         }
-        return null
+        return BestillingResultat.Sendt(null)
     }
 
     private fun measureBestilling(

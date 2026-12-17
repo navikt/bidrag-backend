@@ -19,6 +19,7 @@ import no.nav.bidrag.dokument.forsendelse.model.toStringByReflection
 import no.nav.bidrag.dokument.forsendelse.persistence.database.model.DokumentArkivSystem
 import no.nav.bidrag.dokument.forsendelse.persistence.database.model.DokumentStatus
 import no.nav.bidrag.dokument.forsendelse.persistence.database.model.DokumentTilknyttetSom
+import no.nav.bidrag.transport.dokument.forsendelse.DokumentBestillingHindring
 import no.nav.bidrag.transport.dokument.forsendelse.DokumentDetaljer
 import org.hibernate.annotations.NativeGenerator
 import org.hibernate.annotations.Type
@@ -146,6 +147,10 @@ class DokumentMetadataDo : MutableMap<String, String> by hashMapOf() {
     private val ER_SKJEMA = "er_skjema"
     private val DOKUMENT_PRODUSERT_TIDSPUNKT = "dokument_produsert_tidspunkt"
     private val DOKUMENT_BESTILT_ANTALL_GANGER = "dokument_bestilt_antall_ganger"
+    private val DOKUMENT_BESTILLING_HINDRET_AV = "dokument_bestilling_hindret_av"
+    private val DOKUMENT_BESTILLING_HINDRET_TIDSPUNKT = "dokument_bestilling_hindret_tidspunkt"
+    private val ANTALL_NYE_BESTILLINGSFORSØK = "antall_nye_bestillingsforsok"
+    private val SISTE_NYE_BESTILLINGSFORSØK = "siste_nye_bestillingsforsok"
     private val objectMapper = ObjectMapper().findAndRegisterModules()
 
     fun markerSomStatiskDokument() {
@@ -166,6 +171,30 @@ class DokumentMetadataDo : MutableMap<String, String> by hashMapOf() {
     }
 
     fun hentDokumentBestiltAntallGanger(): Int = get(DOKUMENT_BESTILT_ANTALL_GANGER)?.toInt() ?: 0
+
+    fun lagreBestillingHindretAv(hindring: DokumentBestillingHindring?) {
+        update(DOKUMENT_BESTILLING_HINDRET_AV, hindring?.name)
+        if (hindring == null) update(DOKUMENT_BESTILLING_HINDRET_TIDSPUNKT, null)
+    }
+
+    fun hentBestillingHindretAv(): DokumentBestillingHindring? = get(DOKUMENT_BESTILLING_HINDRET_AV)?.let { DokumentBestillingHindring.valueOf(it) }
+
+    fun lagreBestillingHindretTidspunkt(tidspunkt: LocalDateTime) = update(DOKUMENT_BESTILLING_HINDRET_TIDSPUNKT, tidspunkt.toString())
+
+    fun hentBestillingHindretTidspunkt(): LocalDateTime? = get(DOKUMENT_BESTILLING_HINDRET_TIDSPUNKT)?.let { LocalDateTime.parse(it) }
+
+    fun registrerBestillingsforsøk(tidspunkt: LocalDateTime) {
+        if (hentDokumentBestiltAntallGanger() > 0) {
+            update(ANTALL_NYE_BESTILLINGSFORSØK, (hentAntallNyeBestillingsforsøk() + 1).toString())
+            update(SISTE_NYE_BESTILLINGSFORSØK, tidspunkt.toString())
+        }
+        lagreBestiltTidspunkt(tidspunkt)
+        inkrementerBestiltAntallGanger()
+    }
+
+    fun hentAntallNyeBestillingsforsøk(): Int = get(ANTALL_NYE_BESTILLINGSFORSØK)?.toInt() ?: 0
+
+    fun hentSisteNyeBestillingsforsøk(): LocalDateTime? = get(SISTE_NYE_BESTILLINGSFORSØK)?.let { LocalDateTime.parse(it) }
 
     fun lagreProdusertTidspunkt(tidspunkt: LocalDateTime?) = update(DOKUMENT_PRODUSERT_TIDSPUNKT, tidspunkt.toString())
 
