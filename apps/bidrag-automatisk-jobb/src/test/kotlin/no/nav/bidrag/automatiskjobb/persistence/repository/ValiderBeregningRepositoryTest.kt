@@ -12,6 +12,7 @@ import no.nav.bidrag.automatiskjobb.persistence.entity.enums.ValiderBeregningSta
 import no.nav.bidrag.automatiskjobb.service.ValiderBeregningPersistenceService
 import no.nav.bidrag.commons.unleash.UnleashFeaturesProvider
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
+import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.security.token.support.spring.test.EnableMockOAuth2Server
@@ -232,5 +233,39 @@ class ValiderBeregningRepositoryTest {
         lagret.evnesprekkIMinstEnPeriodeOpprinnelig shouldBe null
         lagret.evnesprekkIMinstEnPeriodeNyBeregning shouldBe null
         lagret.avvik shouldBe emptyList()
+    }
+
+    @Test
+    fun `skal lagre og lese engangsbeløpstype for særbidrag`() {
+        // Given
+        val avvik = listOf(
+            ValiderBeregningAvvikData(
+                periode = ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 3)),
+                saksnummer = "2400050",
+                barnIdent = "33333333333",
+                engangsbeløpstype = Engangsbeløptype.SÆRBIDRAG,
+                sumBeregnetTotalbidragDiff = BigDecimal("-700.00"),
+            ),
+        )
+
+        // When
+        persistenceService.lagreResultat(
+            vedtaksid = 104,
+            saksnummer = "2400050",
+            enhetsnummer = "4806",
+            engangsbeløpstype = Engangsbeløptype.SÆRBIDRAG,
+            avvikListe = avvik,
+        )
+        entityManager.flush()
+        entityManager.clear()
+
+        // Then
+        val lagret = validerBeregningRepository.findByVedtaksid(104)
+        lagret.shouldNotBeNull()
+        lagret.status shouldBe ValiderBeregningStatus.AVVIK
+        lagret.stønadstype shouldBe null
+        lagret.engangsbeløpstype shouldBe Engangsbeløptype.SÆRBIDRAG
+        lagret.avvik.shouldHaveSize(1)
+        lagret.avvik.first().engangsbeløpstype shouldBe Engangsbeløptype.SÆRBIDRAG
     }
 }

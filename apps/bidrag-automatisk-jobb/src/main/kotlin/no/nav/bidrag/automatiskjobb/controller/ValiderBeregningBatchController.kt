@@ -11,6 +11,7 @@ import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningResultatD
 import no.nav.bidrag.automatiskjobb.persistence.entity.enums.ValiderBeregningStatus
 import no.nav.bidrag.automatiskjobb.persistence.repository.ValiderBeregningRepository
 import no.nav.bidrag.automatiskjobb.service.ValiderBeregningService
+import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.security.token.support.core.api.Protected
@@ -95,6 +96,7 @@ class ValiderBeregningBatchController(
                 saksnummer = resultat?.saksnummer,
                 enhetsnummer = resultat?.enhetsnummer,
                 stønadstype = resultat?.stønadstype,
+                engangsbeløpstype = resultat?.engangsbeløpstype,
                 status = resultat?.status,
                 evnesprekkIMinstEnPeriodeOpprinnelig = resultat?.evnesprekkIMinstEnPeriodeOpprinnelig,
                 evnesprekkIMinstEnPeriodeNyBeregning = resultat?.evnesprekkIMinstEnPeriodeNyBeregning,
@@ -143,7 +145,7 @@ class ValiderBeregningBatchController(
                         it.vedtaksid,
                         it.saksnummer ?: "",
                         it.enhetsnummer ?: "",
-                        it.stønadstype ?: "",
+                        it.stønadstype ?: it.engangsbeløpstype ?: "",
                         it.evnesprekkIMinstEnPeriodeOpprinnelig ?: "",
                         it.evnesprekkIMinstEnPeriodeNyBeregning ?: "",
                     ).joinToString(";"),
@@ -171,6 +173,7 @@ class ValiderBeregningBatchController(
         barnIdent = barnIdent,
         erRevurderingsbarn = erRevurderingsbarn,
         stønadstype = stønadstype,
+        engangsbeløpstype = engangsbeløpstype,
         periode = periode,
         gjeldendeVedtak = gjeldendeVedtak,
         nyBeregning = nyBeregning,
@@ -191,6 +194,7 @@ data class ValiderBeregningVedtakResponsDto(
     val saksnummer: String?,
     val enhetsnummer: String?,
     val stønadstype: Stønadstype?,
+    val engangsbeløpstype: Engangsbeløptype? = null,
     val status: ValiderBeregningStatus?,
     val evnesprekkIMinstEnPeriodeOpprinnelig: Boolean?,
     val evnesprekkIMinstEnPeriodeNyBeregning: Boolean?,
@@ -214,6 +218,7 @@ data class ValiderBeregningAvvikRapportDto(
     val barnIdent: String?,
     val erRevurderingsbarn: Boolean,
     val stønadstype: Stønadstype?,
+    val engangsbeløpstype: Engangsbeløptype? = null,
     val periode: ÅrMånedsperiode,
     val gjeldendeVedtak: ValiderBeregningResultatData = ValiderBeregningResultatData(),
     val nyBeregning: ValiderBeregningResultatData = ValiderBeregningResultatData(),

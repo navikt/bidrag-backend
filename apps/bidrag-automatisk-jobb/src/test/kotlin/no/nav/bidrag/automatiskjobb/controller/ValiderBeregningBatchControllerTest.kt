@@ -9,6 +9,7 @@ import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningAvvikData
 import no.nav.bidrag.automatiskjobb.persistence.entity.enums.ValiderBeregningStatus
 import no.nav.bidrag.automatiskjobb.persistence.repository.ValiderBeregningRepository
 import no.nav.bidrag.automatiskjobb.service.ValiderBeregningService
+import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import org.junit.jupiter.api.Test
@@ -58,6 +59,45 @@ class ValiderBeregningBatchControllerTest {
         respons.body?.evnesprekkIMinstEnPeriodeOpprinnelig shouldBe true
         respons.body?.evnesprekkIMinstEnPeriodeNyBeregning shouldBe false
         respons.body?.avvik?.size shouldBe 2
+    }
+
+    @Test
+    fun `skal returnere engangsbeløpstype for særbidrag i csv og vedtaksrespons`() {
+        // Given
+        val særbidragResultat = ValiderBeregning(
+            vedtaksid = 300,
+            saksnummer = "2400050",
+            enhetsnummer = "4806",
+            stønadstype = null,
+            engangsbeløpstype = Engangsbeløptype.SÆRBIDRAG,
+            status = ValiderBeregningStatus.AVVIK,
+            avvik = listOf(
+                ValiderBeregningAvvikData(
+                    periode = ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 3)),
+                    saksnummer = "2400050",
+                    engangsbeløpstype = Engangsbeløptype.SÆRBIDRAG,
+                ),
+            ),
+        )
+        every {
+            validerBeregningRepository.findAllByStatusOrderByVedtaksidAsc(ValiderBeregningStatus.AVVIK)
+        } returns listOf(særbidragResultat)
+        every { validerBeregningService.validerVedtak(300, true) } returns emptyList()
+        every { validerBeregningRepository.findByVedtaksid(300) } returns særbidragResultat
+
+        // When
+        val csvRespons = controller.hentRapportCsv()
+        val vedtakRespons = controller.validerEnkeltVedtak(300, true)
+
+        // Then
+        csvRespons.body shouldBe
+            """
+            vedtaksid;saksnummer;enhetsnummer;stonadstype;evnesprekkIMinstEnPeriodeOpprinnelig;evnesprekkIMinstEnPeriodeNyBeregning
+            300;2400050;4806;SÆRBIDRAG;;
+
+            """.trimIndent()
+        vedtakRespons.body?.engangsbeløpstype shouldBe Engangsbeløptype.SÆRBIDRAG
+        vedtakRespons.body?.avvik?.single()?.engangsbeløpstype shouldBe Engangsbeløptype.SÆRBIDRAG
     }
 
     private fun opprettResultatMedToPerioder() = ValiderBeregning(

@@ -17,6 +17,7 @@ import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.vedtak.Beslutningstype
+import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Innkrevingstype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakskilde
@@ -31,11 +32,15 @@ import no.nav.bidrag.transport.behandling.belopshistorikk.response.LøpendeBidra
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.StønadDto
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.StønadPeriodeDto
 import no.nav.bidrag.transport.behandling.beregning.felles.BidragBeregningResponsDto
+import no.nav.bidrag.transport.behandling.felles.grunnlag.BeregnetBidragPerBarn
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBidragTilFordelingLøpendeBidrag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBidragspliktigesBeregnedeTotalbidrag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
+import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.Person
 import no.nav.bidrag.transport.behandling.felles.grunnlag.VirkningstidspunktGrunnlag
+import no.nav.bidrag.transport.behandling.vedtak.response.EngangsbeløpDto
 import no.nav.bidrag.transport.behandling.vedtak.response.StønadsendringDto
 import no.nav.bidrag.transport.behandling.vedtak.response.VedtakDto
 import no.nav.bidrag.transport.behandling.vedtak.response.VedtakPeriodeDto
@@ -45,6 +50,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
+import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidrag as LøpendeBidragGrunnlagItem
 
 class ValiderBeregningServiceTest {
     private val bidragVedtakConsumer: BidragVedtakConsumer = mockk()
@@ -722,6 +728,294 @@ class ValiderBeregningServiceTest {
         avvik.shouldBeEmpty()
         verify(exactly = 1) { persistenceService.lagreFeil(201, null, any()) }
     }
+
+    @Test
+    fun `skal validere særbidrag med engangsbeløp og lagre avvik på løpende bidrag uten full beregning`() {
+        // Given
+        val bpIdent = Personident("11111111111")
+        val løpendeBarnIdent = Personident("22222222222")
+        val søknadsbarnIdent = Personident("33333333333")
+        val mottakerIdent = Personident("44444444444")
+        val vedtakstidspunkt = LocalDateTime.of(2025, 2, 10, 12, 0)
+        val beregningsperiode = ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 3))
+        val vedtak = opprettSærbidragVedtak(
+            vedtaksid = 300,
+            saksnummer = "2400050",
+            bpIdent = bpIdent,
+            søknadsbarnIdent = søknadsbarnIdent,
+            løpendeBarnIdent = løpendeBarnIdent,
+            beregningsperiode = beregningsperiode,
+            vedtakstidspunkt = vedtakstidspunkt,
+        )
+
+        val historiskStønad = opprettHistoriskStønad(
+            sak = "2300009",
+            bpIdent = bpIdent,
+            kravhaver = løpendeBarnIdent,
+            mottaker = mottakerIdent,
+            periode = ÅrMånedsperiode(YearMonth.of(2025, 1), null),
+            vedtaksid = 55,
+            vedtakstidspunkt = vedtakstidspunkt,
+        )
+        every { persistenceService.erValidert(300) } returns false
+        every { bidragVedtakConsumer.hentVedtak(300) } returns vedtak
+        every {
+            bidragBeløpshistorikkConsumer.hentHistoriskeStønader(
+                HentStønadHistoriskRequest(
+                    type = Stønadstype.BIDRAG,
+                    sak = Saksnummer("2300009"),
+                    skyldner = bpIdent,
+                    kravhaver = løpendeBarnIdent,
+                    gyldigTidspunkt = vedtakstidspunkt.minusSeconds(1),
+                ),
+            )
+        } returns historiskStønad
+
+        val nyBeregningListe = listOf(
+            LøpendeBidragMedBeregning(
+                sak = Saksnummer("2300009"),
+                type = Stønadstype.BIDRAG,
+                kravhaver = løpendeBarnIdent,
+                periodeListe = listOf(
+                    LøpendeBidragPeriodeMedBeregning(
+                        periode = beregningsperiode,
+                        løpendeBeløp = BigDecimal("3000.00"),
+                        valutakode = "NOK",
+                        beregning = BidragBeregningResponsDto.BidragBeregning(
+                            periode = beregningsperiode,
+                            saksnummer = "2300009",
+                            personidentBarn = løpendeBarnIdent,
+                            datoSøknad = LocalDate.of(2024, 12, 1),
+                            beregnetBeløp = BigDecimal("3000.00"),
+                            faktiskBeløp = BigDecimal("3000.00"),
+                            beløpSamvær = BigDecimal("500.00"),
+                            stønadstype = Stønadstype.BIDRAG,
+                            samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1,
+                            vedtaksid = 55,
+                        ),
+                        periodeVedtaksid = 55,
+                    ),
+                ),
+            ),
+        )
+        every {
+            hentLøpendeBidragService.hentLøpendeBidragMedBeregning(
+                bpIdent = bpIdent,
+                løpendeBidrag = any(),
+                beregningsperiode = beregningsperiode,
+                gyldigTidspunkt = vedtakstidspunkt.minusSeconds(1),
+            )
+        } returns nyBeregningListe
+
+        every {
+            validerBidragBeregningService.finnLøpendeBidragAvvikForSærbidrag(
+                vedtak = vedtak,
+                løpendeBidragNyBeregning = nyBeregningListe,
+                beregningsperiode = beregningsperiode,
+            )
+        } returns ValiderBidragBeregningService.SærbidragLøpendeBidragAvvik(
+            periode = beregningsperiode,
+            løpendeBidragVedtak = listOf(
+                opprettLøpendeBidragResultat(
+                    vedtaksid = 55,
+                    samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
+                    samværsfradrag = BigDecimal("1200.00"),
+                    sum = BigDecimal("4200.00"),
+                ),
+            ),
+            løpendeBidragNyBeregning = listOf(
+                opprettLøpendeBidragResultat(
+                    vedtaksid = 55,
+                    samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1,
+                    samværsfradrag = BigDecimal("500.00"),
+                    sum = BigDecimal("3500.00"),
+                ),
+            ),
+            sumBeregnetTotalbidragVedtak = BigDecimal("4200.00"),
+            sumBeregnetTotalbidragNyBeregning = BigDecimal("3500.00"),
+            sumBeregnetTotalbidragDiff = BigDecimal("-700.00"),
+            harAvvik = true,
+        )
+
+        // When
+        val avvik = service.validerVedtak(300, sjekkPåNytt = false)
+
+        // Then
+        avvik.shouldHaveSize(1)
+        val rad = avvik.single()
+        rad.saksnummer shouldBe "2400050"
+        rad.barnIdent shouldBe søknadsbarnIdent.verdi
+        rad.stønadstype.shouldBeNull()
+        rad.engangsbeløpstype shouldBe Engangsbeløptype.SÆRBIDRAG
+        rad.periode shouldBe beregningsperiode
+        rad.sumBeregnetTotalbidragDiff shouldBe BigDecimal("-700.00")
+        rad.gjeldendeVedtak.evnesprekk.shouldBeNull()
+        rad.nyBeregning.evnesprekk.shouldBeNull()
+        verify(exactly = 0) { validerBidragBeregningService.beregnPåNytt(any(), any()) }
+        verify(exactly = 1) {
+            persistenceService.lagreResultat(
+                vedtaksid = 300,
+                saksnummer = "2400050",
+                enhetsnummer = "4806",
+                stønadstype = null,
+                engangsbeløpstype = Engangsbeløptype.SÆRBIDRAG,
+                evnesprekkIMinstEnPeriodeOpprinnelig = null,
+                evnesprekkIMinstEnPeriodeNyBeregning = null,
+                avvikListe = avvik,
+            )
+        }
+    }
+
+    @Test
+    fun `skal lagre OK for særbidrag uten avvik på løpende bidrag`() {
+        // Given
+        val bpIdent = Personident("11111111111")
+        val løpendeBarnIdent = Personident("22222222222")
+        val søknadsbarnIdent = Personident("33333333333")
+        val vedtakstidspunkt = LocalDateTime.of(2025, 2, 10, 12, 0)
+        val beregningsperiode = ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 3))
+        val vedtak = opprettSærbidragVedtak(
+            vedtaksid = 301,
+            saksnummer = "2400051",
+            bpIdent = bpIdent,
+            søknadsbarnIdent = søknadsbarnIdent,
+            løpendeBarnIdent = løpendeBarnIdent,
+            beregningsperiode = beregningsperiode,
+            vedtakstidspunkt = vedtakstidspunkt,
+        )
+
+        every { persistenceService.erValidert(301) } returns false
+        every { bidragVedtakConsumer.hentVedtak(301) } returns vedtak
+        every { bidragBeløpshistorikkConsumer.hentHistoriskeStønader(any()) } returns null
+        every {
+            hentLøpendeBidragService.hentLøpendeBidragMedBeregning(any(), any(), any(), any())
+        } returns emptyList()
+        every {
+            validerBidragBeregningService.finnLøpendeBidragAvvikForSærbidrag(vedtak, emptyList(), beregningsperiode)
+        } returns ValiderBidragBeregningService.SærbidragLøpendeBidragAvvik(
+            periode = beregningsperiode,
+            løpendeBidragVedtak = emptyList(),
+            løpendeBidragNyBeregning = emptyList(),
+            harAvvik = false,
+        )
+
+        // When
+        val avvik = service.validerVedtak(301, sjekkPåNytt = false)
+
+        // Then
+        avvik.shouldBeEmpty()
+        verify(exactly = 1) {
+            persistenceService.lagreResultat(
+                vedtaksid = 301,
+                saksnummer = "2400051",
+                enhetsnummer = "4806",
+                stønadstype = null,
+                engangsbeløpstype = Engangsbeløptype.SÆRBIDRAG,
+                evnesprekkIMinstEnPeriodeOpprinnelig = null,
+                evnesprekkIMinstEnPeriodeNyBeregning = null,
+                avvikListe = emptyList(),
+            )
+        }
+    }
+
+    private fun opprettSærbidragVedtak(
+        vedtaksid: Int,
+        saksnummer: String,
+        bpIdent: Personident,
+        søknadsbarnIdent: Personident,
+        løpendeBarnIdent: Personident,
+        beregningsperiode: ÅrMånedsperiode,
+        vedtakstidspunkt: LocalDateTime,
+    ): VedtakDto = VedtakDto(
+        vedtaksid = vedtaksid,
+        kilde = Vedtakskilde.MANUELT,
+        type = Vedtakstype.FASTSETTELSE,
+        opprettetAv = "Z999999",
+        opprettetAvNavn = "Test",
+        kildeapplikasjon = "bidrag-behandling",
+        vedtakstidspunkt = vedtakstidspunkt,
+        enhetsnummer = Enhetsnummer("4806"),
+        innkrevingUtsattTilDato = null,
+        fastsattILand = null,
+        opprettetTidspunkt = vedtakstidspunkt,
+        unikReferanse = null,
+        grunnlagListe = listOf(
+            GrunnlagDto(
+                referanse = "person_lopende_barn",
+                type = Grunnlagstype.PERSON_SØKNADSBARN,
+                innhold = POJONode(Person(ident = løpendeBarnIdent, fødselsdato = LocalDate.of(2016, 1, 1))),
+            ),
+            GrunnlagDto(
+                referanse = "lopende_bidrag",
+                type = Grunnlagstype.LØPENDE_BIDRAG,
+                innhold = POJONode(
+                    LøpendeBidragGrunnlag(
+                        løpendeBidragListe = listOf(
+                            LøpendeBidragGrunnlagItem(
+                                saksnummer = Saksnummer("2300009"),
+                                type = Stønadstype.BIDRAG,
+                                løpendeBeløp = BigDecimal("3000.00"),
+                                valutakode = Valutakode.NOK,
+                                samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
+                                beregnetBeløp = BigDecimal("3000.00"),
+                                faktiskBeløp = BigDecimal("3000.00"),
+                                gjelderBarn = "person_lopende_barn",
+                                vedtaksid = 55,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            GrunnlagDto(
+                referanse = "delberegning_totalbidrag",
+                type = Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_BEREGNEDE_TOTALBIDRAG,
+                innhold = POJONode(
+                    DelberegningBidragspliktigesBeregnedeTotalbidrag(
+                        periode = beregningsperiode,
+                        bidragspliktigesBeregnedeTotalbidrag = BigDecimal("4200.00"),
+                        beregnetBidragPerBarnListe = listOf(
+                            BeregnetBidragPerBarn(
+                                gjelderBarn = "person_lopende_barn",
+                                saksnummer = Saksnummer("2300009"),
+                                løpendeBeløp = BigDecimal("3000.00"),
+                                valutakode = Valutakode.NOK,
+                                samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
+                                samværsfradrag = BigDecimal("1200.00"),
+                                beregnetBeløp = BigDecimal("3000.00"),
+                                faktiskBeløp = BigDecimal("3000.00"),
+                                reduksjonUnderholdskostnad = BigDecimal.ZERO,
+                                beregnetBidrag = BigDecimal("4200.00"),
+                                beregnetBidragNOK = BigDecimal("4200.00"),
+                                vedtaksid = 55,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        stønadsendringListe = emptyList(),
+        engangsbeløpListe = listOf(
+            EngangsbeløpDto(
+                type = Engangsbeløptype.SÆRBIDRAG,
+                sak = Saksnummer(saksnummer),
+                skyldner = bpIdent,
+                kravhaver = søknadsbarnIdent,
+                mottaker = Personident("44444444444"),
+                beløp = BigDecimal("2500.00"),
+                valutakode = "NOK",
+                resultatkode = "GODKJENT_BELØP_ER_LIK_KRAV",
+                innkreving = Innkrevingstype.MED_INNKREVING,
+                beslutning = Beslutningstype.ENDRING,
+                omgjørVedtakId = null,
+                referanse = "ref_1",
+                delytelseId = null,
+                eksternReferanse = null,
+                grunnlagReferanseListe = emptyList(),
+                betaltBeløp = null,
+            ),
+        ),
+        behandlingsreferanseListe = emptyList(),
+    )
 
     private fun opprettHistoriskStønad(
         sak: String,

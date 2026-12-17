@@ -4,6 +4,7 @@ import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregning
 import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningAvvikData
 import no.nav.bidrag.automatiskjobb.persistence.entity.enums.ValiderBeregningStatus
 import no.nav.bidrag.automatiskjobb.persistence.repository.ValiderBeregningRepository
+import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -22,6 +23,7 @@ class ValiderBeregningPersistenceService(
         saksnummer: String?,
         enhetsnummer: String? = null,
         stønadstype: Stønadstype? = null,
+        engangsbeløpstype: Engangsbeløptype? = null,
         evnesprekkIMinstEnPeriodeOpprinnelig: Boolean? = null,
         evnesprekkIMinstEnPeriodeNyBeregning: Boolean? = null,
         avvikListe: List<ValiderBeregningAvvikData>,
@@ -34,6 +36,7 @@ class ValiderBeregningPersistenceService(
             eksisterende.saksnummer = saksnummer
             eksisterende.enhetsnummer = enhetsnummer
             eksisterende.stønadstype = stønadstype ?: eksisterende.stønadstype
+            eksisterende.engangsbeløpstype = engangsbeløpstype ?: eksisterende.engangsbeløpstype
             eksisterende.status = status
             eksisterende.evnesprekkIMinstEnPeriodeOpprinnelig = evnesprekkIMinstEnPeriodeOpprinnelig
             eksisterende.evnesprekkIMinstEnPeriodeNyBeregning = evnesprekkIMinstEnPeriodeNyBeregning
@@ -48,6 +51,7 @@ class ValiderBeregningPersistenceService(
                     saksnummer = saksnummer,
                     enhetsnummer = enhetsnummer,
                     stønadstype = stønadstype,
+                    engangsbeløpstype = engangsbeløpstype,
                     status = status,
                     evnesprekkIMinstEnPeriodeOpprinnelig = evnesprekkIMinstEnPeriodeOpprinnelig,
                     evnesprekkIMinstEnPeriodeNyBeregning = evnesprekkIMinstEnPeriodeNyBeregning,
@@ -66,6 +70,7 @@ class ValiderBeregningPersistenceService(
         feilmelding: String,
         enhetsnummer: String? = null,
         stønadstype: Stønadstype? = null,
+        engangsbeløpstype: Engangsbeløptype? = null,
     ): ValiderBeregning {
         val nå = Timestamp(System.currentTimeMillis())
         val eksisterende = validerBeregningRepository.findByVedtaksid(vedtaksid)
@@ -73,6 +78,7 @@ class ValiderBeregningPersistenceService(
             eksisterende.saksnummer = saksnummer ?: eksisterende.saksnummer
             eksisterende.enhetsnummer = enhetsnummer ?: eksisterende.enhetsnummer
             eksisterende.stønadstype = stønadstype ?: eksisterende.stønadstype
+            eksisterende.engangsbeløpstype = engangsbeløpstype ?: eksisterende.engangsbeløpstype
             eksisterende.status = ValiderBeregningStatus.FEILET
             eksisterende.evnesprekkIMinstEnPeriodeOpprinnelig = null
             eksisterende.evnesprekkIMinstEnPeriodeNyBeregning = null
@@ -87,6 +93,7 @@ class ValiderBeregningPersistenceService(
                     saksnummer = saksnummer,
                     enhetsnummer = enhetsnummer,
                     stønadstype = stønadstype,
+                    engangsbeløpstype = engangsbeløpstype,
                     status = ValiderBeregningStatus.FEILET,
                     feilmelding = feilmelding.take(1000),
                     opprettetTidspunkt = nå,

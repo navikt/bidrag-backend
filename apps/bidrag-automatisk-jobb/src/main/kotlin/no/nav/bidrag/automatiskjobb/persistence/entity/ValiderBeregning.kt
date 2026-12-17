@@ -11,6 +11,7 @@ import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import no.nav.bidrag.automatiskjobb.persistence.entity.enums.ValiderBeregningStatus
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
+import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import org.hibernate.annotations.JdbcTypeCode
@@ -33,6 +34,9 @@ data class ValiderBeregning(
     @Enumerated(EnumType.STRING)
     @Column(name = "stonadstype")
     var stønadstype: Stønadstype? = null,
+    @Enumerated(EnumType.STRING)
+    @Column(name = "engangsbelopstype")
+    var engangsbeløpstype: Engangsbeløptype? = null,
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
     var status: ValiderBeregningStatus,
@@ -80,6 +84,7 @@ data class ValiderBeregningAvvikData(
     val erRevurderingsbarn: Boolean = false,
     val barnIdent: String? = null,
     val stønadstype: Stønadstype? = null,
+    val engangsbeløpstype: Engangsbeløptype? = null,
     @JsonAlias("resultatVedtak")
     val gjeldendeVedtak: ValiderBeregningResultatData = ValiderBeregningResultatData(),
     @JsonAlias("resultatNyBeregning")
