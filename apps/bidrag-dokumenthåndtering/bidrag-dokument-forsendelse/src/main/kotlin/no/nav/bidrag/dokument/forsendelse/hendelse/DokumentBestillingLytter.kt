@@ -261,8 +261,12 @@ class DokumentBestillingLytter(
                 ?: DokumentMalDetaljer(dokumentMal, tittel = "", type = DokumentMalType.UTGÅENDE)
         val erFattetGjennomNyLøsning =
             behandlingInfo?.behandlingId != null && behandlingInfo?.vedtakId != null
+        val erVarselbrev = behandlingInfo != null && behandlingInfo?.vedtakId == null && behandlingInfo?.soknadId != null
         val erOpprettetGjennomNyLøsning = behandlingInfo?.behandlingId != null
         val erAldersjusteringFattetGjennomNyLøsning = behandlingInfo.erAldersjusteringFattetGjennomNyLøsning()
+        if (dokumentDetaljer.kanBestilles && !erVarselbrev && !erFattetGjennomNyLøsning) {
+            return vedtakFattetIBBMHarNokGrunnlag()
+        }
         return dokumentDetaljer.kanBestilles ||
             erFattetGjennomNyLøsning ||
             vedtakFattetIBBMHarNokGrunnlag() ||
@@ -271,7 +275,7 @@ class DokumentBestillingLytter(
     }
 
     private fun Forsendelse.vedtakFattetIBBMHarNokGrunnlag(): Boolean {
-        if (behandlingInfo == null || !UnleashFeatures.BESTILL_VEDTAK_MED_OVERFØRT_GRUNNLAG_GJENNOM_NY_LØSNING.isEnabled) return false
+        if (behandlingInfo == null) return false
         val erFattetGjennomNyLøsning =
             behandlingInfo?.behandlingId != null && behandlingInfo?.vedtakId != null
         if (erFattetGjennomNyLøsning) return true
