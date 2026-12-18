@@ -199,13 +199,13 @@ class BidragssakValidatorTest {
         }
 
         @Test
-        fun `sjekker RM for myndig barn som er med i forespørselen`() {
+        fun `godtar myndig barn uten RM i forespørselen`() {
             val barn = genererPersonident()
             val grunnlag = grunnlag(barn).medFødselsdato(barn, LocalDate.now().minusYears(18))
 
-            shouldThrowMessage("Hvis barnet er myndig, må reell mottaker (RM) være satt.") {
+            assertThatCode {
                 validator.validerForespurteRoller(setOf(rolleBarnUtenRm(barn)), grunnlag)
-            }
+            }.doesNotThrowAnyException()
         }
 
         @Test
@@ -397,13 +397,13 @@ class BidragssakValidatorTest {
         }
 
         @Test
-        fun `skal kaste feil når barn er myndig og RM mangler`() {
+        fun `skal godta når barn er myndig og RM mangler`() {
             val barn = genererPersonident()
             val req = OpprettSakRequest(roller = setOf(rolleBm(), rolleBarnUtenRm(barn)))
 
-            shouldThrowMessage("Hvis barnet er myndig, må reell mottaker (RM) være satt.") {
+            assertThatCode {
                 validator.valider(req, grunnlagFor(req).medFødselsdato(barn, LocalDate.now().minusYears(18).minusDays(1)))
-            }
+            }.doesNotThrowAnyException()
         }
 
         @Test
@@ -491,14 +491,133 @@ class BidragssakValidatorTest {
         }
 
         @Test
-        fun `skal regne RM null som ikke satt og kaste feil for myndig barn`() {
+        fun `skal godta RM null for myndig barn når BM er ukjent`() {
             val barn = genererPersonident()
             val rolle = RolleDto(type = Rolletype.BARN, fødselsnummer = barn, reellMottaker = null)
-            val req = OpprettSakRequest(roller = setOf(rolleBm(), rolle))
+            val req = OpprettSakRequest(roller = setOf(rolle))
 
-            shouldThrowMessage("Hvis barnet er myndig, må reell mottaker (RM) være satt.") {
+            assertThatCode {
                 validator.valider(req, grunnlagFor(req).medFødselsdato(barn, LocalDate.now().minusYears(19)))
+            }.doesNotThrowAnyException()
+        }
+
+        @Test
+        fun `avviser BP som reell mottaker ved opprettelse`() {
+            val bp = genererPersonident()
+            val barn = genererPersonident()
+            val req = OpprettSakRequest(roller = setOf(rolleBp(bp), barnMedMottaker(barn, bp)))
+
+            shouldThrowMessage("Bidragspliktig og bidragsmottaker kan ikke registreres som reell mottaker.") {
+                validator.valider(req, grunnlagFor(req))
             }
+        }
+
+        @Test
+        fun `avviser BM som reell mottaker ved opprettelse`() {
+            val bm = genererPersonident()
+            val barn = genererPersonident()
+            val req = OpprettSakRequest(roller = setOf(rolleBm(bm), barnMedMottaker(barn, bm)))
+
+            shouldThrowMessage("Bidragspliktig og bidragsmottaker kan ikke registreres som reell mottaker.") {
+                validator.valider(req, grunnlagFor(req))
+            }
+        }
+
+        @Test
+        fun `avviser tidligere ident for BP som reell mottaker`() {
+            val bp = genererPersonident()
+            val tidligereIdent = genererPersonident()
+            val barn = genererPersonident()
+            val req = OpprettSakRequest(roller = setOf(rolleBp(bp), barnMedMottaker(barn, tidligereIdent)))
+
+            shouldThrowMessage("Bidragspliktig og bidragsmottaker kan ikke registreres som reell mottaker.") {
+                validator.valider(req, grunnlagFor(req).medSammePerson(bp, tidligereIdent))
+            }
+        }
+
+        @Test
+        fun `godtar lagret BM som RM når barnet ikke er med i forespørselen`() {
+            val bm = genererPersonident()
+            val barn = genererPersonident()
+            val lagredeRoller = listOf(
+                Rolle(rolleId = 1, rolleType = Rolletype.BIDRAGSMOTTAKER, fødselsnummer = bm.verdi),
+                Rolle(rolleId = 2, rolleType = Rolletype.BARN, fødselsnummer = barn.verdi, rmRolleId = 3),
+                Rolle(rolleId = 3, rolleType = Rolletype.REELMOTTAKER, fødselsnummer = bm.verdi),
+            )
+
+            assertThatCode {
+                validator.validerRolleendring(lagredeRoller.map { BidragssakValidator.Saksrolle(it) }, lagredeRoller, grunnlag(bm, barn))
+            }.doesNotThrowAnyException()
+        }
+
+        @Test
+        fun `avviser ny BM som er lagret RM`() {
+            val bm = genererPersonident()
+            val barn = genererPersonident()
+            val før = listOf(BidragssakValidator.Saksrolle(2, Rolletype.BARN, barn.verdi))
+            val etter = listOf(
+                Rolle(rolleId = 1, rolleType = Rolletype.BIDRAGSMOTTAKER, fødselsnummer = bm.verdi),
+                Rolle(rolleId = 2, rolleType = Rolletype.BARN, fødselsnummer = barn.verdi, rmRolleId = 3),
+                Rolle(rolleId = 3, rolleType = Rolletype.REELMOTTAKER, fødselsnummer = bm.verdi),
+            )
+
+            shouldThrowMessage("Bidragspliktig og bidragsmottaker kan ikke registreres som reell mottaker.") {
+                validator.validerRolleendring(før, etter, grunnlag(bm, barn), listOf(rolleBm(bm)))
+            }
+        }
+
+        @Test
+        fun `avviser lagret BM som RM når barnet er med i forespørselen`() {
+            val bm = genererPersonident()
+            val barn = genererPersonident()
+            val roller = listOf(
+                Rolle(rolleId = 1, rolleType = Rolletype.BIDRAGSMOTTAKER, fødselsnummer = bm.verdi),
+                Rolle(rolleId = 2, rolleType = Rolletype.BARN, fødselsnummer = barn.verdi, rmRolleId = 3),
+                Rolle(rolleId = 3, rolleType = Rolletype.REELMOTTAKER, fødselsnummer = bm.verdi),
+            )
+
+            shouldThrowMessage("Bidragspliktig og bidragsmottaker kan ikke registreres som reell mottaker.") {
+                validator.validerRolleendring(
+                    roller.map { BidragssakValidator.Saksrolle(it) },
+                    roller,
+                    grunnlag(bm, barn),
+                    listOf(barnMedMottaker(barn, bm)),
+                )
+            }
+        }
+
+        @Test
+        fun `avviser forespurt BP som RM når BP er lagret`() {
+            val bp = genererPersonident()
+            val barn = genererPersonident()
+            val lagredeRoller = listOf(
+                Rolle(rolleId = 1, rolleType = Rolletype.BIDRAGSPLIKTIG, fødselsnummer = bp.verdi),
+                Rolle(rolleId = 2, rolleType = Rolletype.BARN, fødselsnummer = barn.verdi),
+            )
+
+            shouldThrowMessage("Bidragspliktig og bidragsmottaker kan ikke registreres som reell mottaker.") {
+                validator.validerRolleendring(
+                    lagredeRoller.map { BidragssakValidator.Saksrolle(it) },
+                    lagredeRoller,
+                    grunnlag(bp, barn),
+                    listOf(barnMedMottaker(barn, bp)),
+                )
+            }
+        }
+
+        @Test
+        fun `godtar ubrukt tidligere RM som er BM`() {
+            val bm = genererPersonident()
+            val barn = genererPersonident()
+            val roller = listOf(
+                Rolle(rolleId = 1, rolleType = Rolletype.BIDRAGSMOTTAKER, fødselsnummer = bm.verdi),
+                Rolle(rolleId = 2, rolleType = Rolletype.BARN, fødselsnummer = barn.verdi),
+                Rolle(rolleId = 3, rolleType = Rolletype.REELMOTTAKER, fødselsnummer = bm.verdi),
+            )
+
+            assertThatCode {
+                validator.validerRolleendring(roller.map { BidragssakValidator.Saksrolle(it) }, roller, grunnlag(bm, barn))
+            }.doesNotThrowAnyException()
         }
     }
 
@@ -578,7 +697,11 @@ class BidragssakValidatorTest {
         landkoder = setOf(Landkode("NOR")),
     )
 
-    private fun grunnlagFor(request: OpprettSakRequest) = grunnlag(*request.roller.mapNotNull { it.fødselsnummer }.filter { it.verdi.isNotBlank() }.toTypedArray())
+    private fun grunnlagFor(request: OpprettSakRequest) = grunnlag(
+        *(request.roller.mapNotNull { it.fødselsnummer } + request.roller.mapNotNull { it.rmFødselsnummer() })
+            .filter { it.verdi.isNotBlank() }
+            .toTypedArray(),
+    )
 
     private fun Valideringsgrunnlag.medFødselsdato(ident: Personident, fødselsdato: LocalDate) = copy(personer = personer + (ident.verdi to Valideringsgrunnlag.Person(fødselsdato)))
 
@@ -594,6 +717,12 @@ class BidragssakValidatorTest {
     private fun rolleBp(fnr: Personident = genererPersonident()) = RolleDto(type = Rolletype.BIDRAGSPLIKTIG, fødselsnummer = fnr)
 
     private fun rolleBarnUtenRm(fnr: Personident = genererPersonident()) = RolleDto(type = Rolletype.BARN, fødselsnummer = fnr)
+
+    private fun barnMedMottaker(barn: Personident, mottaker: Personident) = RolleDto(
+        type = Rolletype.BARN,
+        fødselsnummer = barn,
+        reellMottaker = ReellMottakerDto(ident = ReellMottaker(mottaker.verdi), type = ReellMottakerType.PERSON),
+    )
 
     private fun rolleBarnMedRm(fnr: Personident) = RolleDto(
         type = Rolletype.BARN,

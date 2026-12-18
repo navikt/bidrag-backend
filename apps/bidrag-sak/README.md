@@ -20,7 +20,7 @@ Reglene står også i Springdoc for `POST /sak`, `POST /sak/oppdater` og `POST /
 - Samme barn kan ikke sendes inn to ganger i én forespørsel.
 - Saken kan ha maks én BM og én BP.
 - RM kan bare registreres på barn.
-- Barn fra og med 18 år må ha RM. Er fødselsdatoen ukjent etter oppslag, kreves ikke RM. Feiler oppslaget, feiler forespørselen.
+- BP og BM kan ikke registreres som RM. Barn kan ha BM som mottaker uten å registrere RM, også etter fylte 18 år.
 - Verge styres av `reellMottaker.verge`. Mangler `reellMottaker`, brukes `mottagerErVerge`, som er deprecated. Verge lagres både på barnets rolle og på RM-rollen, fordi Bisys leser den fra RM-rollen. Verge krever reell mottaker og må være en person.
 - Landkoden må finnes i kodeverket.
 
@@ -35,10 +35,12 @@ Reglene står også i Springdoc for `POST /sak`, `POST /sak/oppdater` og `POST /
 
 #### Ved endring (`POST /sak/oppdater` og `POST /sak/oppdater/roller`)
 - Saksbehandleren må ha tilgang til saken. Ellers svarer endepunktet 403.
-- Kjente BP-, BM- og BA-roller kan ikke fjernes eller endres. RM kan endres.
-- Bare roller i forespørselen valideres. Lagrede roller som ikke er med, sjekkes ikke på nytt, heller ikke om de finnes i bidrag-person eller om myndige barn mangler RM.
+- Kjente BP, BM og barn kan ikke fjernes eller byttes ut. RM kan endres.
 - FR kan ikke endres. FR-roller i forespørselen ignoreres.
-- bidrag-sak bruker gjeldende ident fra bidrag-person for alle roller unntatt FR, både i forespørselen og for lagrede roller. Gjeldende ident er folkeregisteridenten, eller NPID hvis personen ikke har folkeregisterident. Identbytter på lagrede roller lagres i rollehistorikken som `ENDRE_FNR`. Historisk og gjeldende ident regnes som samme person.
+- BP og BM kan ikke være RM. Dette sjekkes for barn i forespørselen. Når en BP eller BM legges til, sjekkes også RM på lagrede barn.
+- Personer i forespørselen må finnes i bidrag-person. Lagrede personer sjekkes ikke for dette på nytt.
+- Ved enhver endring oppdaterer bidrag-sak personidenter til gjeldende ident når den finnes, også for lagrede roller som ikke er med i forespørselen. FR er unntatt. Gjeldende ident er folkeregisteridenten, eller NPID hvis personen ikke har folkeregisterident.
+- Historisk og gjeldende ident regnes som samme person. Identbytter på lagrede roller lagres i rollehistorikken som `ENDRE_FNR`.
 - Forespørselen har ikke `ansatt` eller `inhabilitet`. Sendes feltene, ignoreres de.
 
 #### Unntak

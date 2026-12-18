@@ -77,7 +77,6 @@ internal class BidragSakServiceIntegrationIT : SpringTestRunner() {
             stubPerson(fnrBM2, LocalDate.now().minusYears(30))
             stubPerson(fnrBP, LocalDate.now().minusYears(30))
 
-            // Myndige barn (18+): må ha RM i request
             stubPerson(fnrBA1, LocalDate.now().minusYears(18).minusDays(1))
             stubPerson(fnrBA2, LocalDate.now().minusYears(18).minusDays(1))
 
@@ -104,7 +103,6 @@ internal class BidragSakServiceIntegrationIT : SpringTestRunner() {
                         ),
                     ).saksnummer
 
-            // Sak 2 (samhandlere): OGSÅ må BA1/BA2 som er myndige ha RM!
             saksnummerMedSamhandlere =
                 bidragssakService
                     .opprettSak(
@@ -159,7 +157,7 @@ internal class BidragSakServiceIntegrationIT : SpringTestRunner() {
             val nyttBarnFnr = genererPersonident()
             val rmFnr = genererPersonident()
 
-            stubPerson(nyttBarnFnr, LocalDate.now().minusYears(18).minusDays(1)) // myndig -> må ha RM
+            stubPerson(nyttBarnFnr, LocalDate.now().minusYears(18).minusDays(1))
 
             bidragssakService.oppdaterSak(
                 OppdaterSakRequest(
@@ -306,7 +304,7 @@ internal class BidragSakServiceIntegrationIT : SpringTestRunner() {
         @Test
         fun `skal lagre nytt barn med reell mottager som er samhandler`() {
             val nyttBarnFnr = genererPersonident()
-            stubPerson(nyttBarnFnr, LocalDate.now().minusYears(18).minusDays(1)) // myndig -> må ha RM
+            stubPerson(nyttBarnFnr, LocalDate.now().minusYears(18).minusDays(1))
 
             bidragssakService.oppdaterSak(
                 OppdaterSakRequest(
