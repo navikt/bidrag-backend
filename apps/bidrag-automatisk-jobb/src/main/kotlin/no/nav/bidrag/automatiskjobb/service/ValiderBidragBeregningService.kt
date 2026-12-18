@@ -195,7 +195,7 @@ class ValiderBidragBeregningService(
         return bruddPerioder.flatMap { bruddperiode ->
             beregningResultat.søknadsbarnReferanser
                 .filter { barnRef ->
-                    val virkningstidspunkt = beregningResultat.sluttberegningPerBarnNyBeregning[barnRef]?.minOf { it.periode.fom } ?: return@filter true
+                    val virkningstidspunkt = beregningResultat.sluttberegningPerBarnNyBeregning[barnRef]?.minOfOrNull { it.periode.fom } ?: return@filter true
                     virkningstidspunkt <= bruddperiode.fom
                 }.map { barnRef ->
 
@@ -695,7 +695,17 @@ class ValiderBidragBeregningService(
                     valutakode = valutakode,
                     periode = bruddperiode,
                 )
-                val beregning = periode.beregning
+                val beregning = periode.beregning.takeUnless {
+                    !erSærbidrag && (
+                        bidrag.type == Stønadstype.OPPFOSTRINGSBIDRAG ||
+                            grunnlagListe.any { grunnlag ->
+                                grunnlag.type == Grunnlagstype.LØPENDE_BIDRAG_PERIODE &&
+                                    grunnlag.innholdTilObjekt<LøpendeBidragPeriode>().let {
+                                        it.saksnummer == bidrag.sak && it.sakskategori == Sakskategori.UTLAND
+                                    }
+                            }
+                        )
+                }
                 val reduksjonUnderholdskostnad = beregning?.let {
                     if (it.erVedtakKildeBBM) {
                         (it.beregnetBeløp.avrundetTilNærmesteTier - it.faktiskBeløp).coerceAtLeast(BigDecimal.ZERO)
