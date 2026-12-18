@@ -16,10 +16,12 @@ import no.nav.bidrag.dokument.forsendelse.consumer.BidragDokumentBestillingConsu
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragDokumentConsumer
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragDokumentJournalpostConsumer
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragVedtakConsumer
+import no.nav.bidrag.dokument.forsendelse.consumer.dto.DokumentBestillingResponse
 import no.nav.bidrag.dokument.forsendelse.consumer.dto.DokumentMalDetaljer
 import no.nav.bidrag.dokument.forsendelse.consumer.dto.DokumentMalType
 import no.nav.bidrag.dokument.forsendelse.mapper.tilForsendelseRespons
 import no.nav.bidrag.dokument.forsendelse.model.DokumentBestilling
+import no.nav.bidrag.dokument.forsendelse.persistence.database.datamodell.BehandlingInfo
 import no.nav.bidrag.dokument.forsendelse.persistence.database.datamodell.Dokument
 import no.nav.bidrag.dokument.forsendelse.persistence.database.datamodell.DokumentMetadataDo
 import no.nav.bidrag.dokument.forsendelse.persistence.database.model.DokumentStatus
@@ -36,6 +38,7 @@ import no.nav.bidrag.dokument.forsendelse.utils.opprettForsendelse2
 import no.nav.bidrag.dokument.forsendelse.utils.opprettHendelse
 import no.nav.bidrag.transport.dokument.DokumentStatusDto
 import no.nav.bidrag.transport.dokument.forsendelse.DokumentBestillingHindring
+import no.nav.bidrag.transport.dokument.forsendelse.DokumentBestillingsløsning
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.junit.jupiter.api.AfterEach
@@ -90,6 +93,7 @@ class DokumentBestillingHindringTest {
         lagret.captured.metadata.hentBestillingHindretAv() shouldBe DokumentBestillingHindring.BBM_BESTILLING_DEAKTIVERT
         lagret.captured.metadata.hentDokumentBestiltAntallGanger() shouldBe 0
         lagret.captured.metadata.hentBestiltTidspunkt() shouldBe null
+        lagret.captured.metadata.hentBestillingsløsning() shouldBe DokumentBestillingsløsning.BBM
         metadata.hentBestillingHindretAv() shouldBe null
     }
 
@@ -126,7 +130,44 @@ class DokumentBestillingHindringTest {
         lagret.captured.dokumentStatus shouldBe DokumentStatus.UNDER_PRODUKSJON
         lagret.captured.metadata.hentBestiltTidspunkt() shouldBe forrigeBestilling
         lagret.captured.metadata.hentDokumentBestiltAntallGanger() shouldBe 1
+        lagret.captured.metadata.hentBestillingsløsning() shouldBe DokumentBestillingsløsning.BBM
         lagret.captured.metadata.hentAntallNyeBestillingsforsøk() shouldBe 0
+    }
+
+    @Test
+    fun `registrerer ny løsning når dokumentet bestilles gjennom dokumenttjenesten`() {
+        val mal = "NY_LOSNING_MAL"
+        every { dokumentBestillingConsumer.dokumentmalDetaljer() } returns
+            mapOf(
+                mal to
+                    DokumentMalDetaljer(
+                        mal,
+                        "Ny løsning",
+                        DokumentMalType.UTGÅENDE,
+                        kanBestilles = true,
+                    ),
+            )
+        every { dokumentBestillingConsumer.bestill(any(), mal) } returns
+            DokumentBestillingResponse("dok-1", "jp-1")
+        val dokument =
+            nyttDokument(
+                dokumentStatus = DokumentStatus.IKKE_BESTILT,
+                dokumentMalId = mal,
+            ).copy(dokumentId = 1)
+        every { repository.medForsendelseId(1) } returns
+            opprettForsendelse2(
+                medId = true,
+                behandlingInfo = BehandlingInfo(behandlingId = "behandling-1", vedtakId = "vedtak-1"),
+                dokumenter = listOf(dokument),
+            )
+        val lagret = slot<Dokument>()
+
+        lytter.bestill(DokumentBestilling(1, dokument.dokumentreferanse, waitForCommit = false))
+
+        verify { dokumentTjeneste.lagreDokument(capture(lagret)) }
+        lagret.captured.metadata.hentBestillingsløsning() shouldBe DokumentBestillingsløsning.NY_LOSNING_BREVSERVER
+        lagret.captured.metadata.hentDokumentBestiltAntallGanger() shouldBe 1
+        verify(exactly = 0) { kafka.publiser(any()) }
     }
 
     @Test
@@ -148,6 +189,7 @@ class DokumentBestillingHindringTest {
         lagret.captured.dokumentStatus shouldBe DokumentStatus.UNDER_PRODUKSJON
         lagret.captured.metadata.hentBestillingHindretAv() shouldBe null
         lagret.captured.metadata.hentDokumentBestiltAntallGanger() shouldBe 2
+        lagret.captured.metadata.hentBestillingsløsning() shouldBe DokumentBestillingsløsning.BBM
         lagret.captured.metadata.hentAntallNyeBestillingsforsøk() shouldBe 1
         lagret.captured.metadata.hentSisteNyeBestillingsforsøk() shouldBe lagret.captured.metadata.hentBestiltTidspunkt()
     }
@@ -280,6 +322,7 @@ class DokumentBestillingHindringTest {
         repeat(MAKS_FEILEDE_BESTILLINGSFORSØK - 1) { metadata.inkrementerBestiltAntallGanger() }
         val sisteForsøk = LocalDateTime.parse("2026-01-02T03:04:05")
         metadata.registrerBestillingsforsøk(sisteForsøk)
+        metadata.lagreBestillingsløsning(DokumentBestillingsløsning.NY_LOSNING_BREVSERVER)
         val dokument = nyttDokument(dokumentStatus = DokumentStatus.BESTILLING_FEILET, metadata = metadata).copy(dokumentId = 1)
         val forsendelse = opprettForsendelse2(medId = true, dokumenter = listOf(dokument))
 
@@ -287,6 +330,7 @@ class DokumentBestillingHindringTest {
 
         respons.antallNyeBestillingsforsøk shouldBe 1
         respons.sisteNyeBestillingsforsøk shouldBe sisteForsøk
+        respons.bestillingsløsning shouldBe DokumentBestillingsløsning.NY_LOSNING_BREVSERVER
         respons.automatiskeBestillingsforsøkAvsluttet shouldBe true
         metadata.lagreBestillingHindretAv(DokumentBestillingHindring.BBM_BESTILLING_DEAKTIVERT)
         forsendelse.tilForsendelseRespons().dokumenter.single().automatiskeBestillingsforsøkAvsluttet shouldBe false

@@ -20,6 +20,7 @@ import no.nav.bidrag.dokument.forsendelse.persistence.database.model.DokumentArk
 import no.nav.bidrag.dokument.forsendelse.persistence.database.model.DokumentStatus
 import no.nav.bidrag.dokument.forsendelse.persistence.database.model.DokumentTilknyttetSom
 import no.nav.bidrag.transport.dokument.forsendelse.DokumentBestillingHindring
+import no.nav.bidrag.transport.dokument.forsendelse.DokumentBestillingsløsning
 import no.nav.bidrag.transport.dokument.forsendelse.DokumentDetaljer
 import org.hibernate.annotations.NativeGenerator
 import org.hibernate.annotations.Type
@@ -151,6 +152,7 @@ class DokumentMetadataDo : MutableMap<String, String> by hashMapOf() {
     private val DOKUMENT_BESTILLING_HINDRET_TIDSPUNKT = "dokument_bestilling_hindret_tidspunkt"
     private val ANTALL_NYE_BESTILLINGSFORSØK = "antall_nye_bestillingsforsok"
     private val SISTE_NYE_BESTILLINGSFORSØK = "siste_nye_bestillingsforsok"
+    private val DOKUMENT_BESTILLINGSLØSNING = "dokument_bestillingslosning"
     private val objectMapper = ObjectMapper().findAndRegisterModules()
 
     fun markerSomStatiskDokument() {
@@ -195,6 +197,10 @@ class DokumentMetadataDo : MutableMap<String, String> by hashMapOf() {
     fun hentAntallNyeBestillingsforsøk(): Int = get(ANTALL_NYE_BESTILLINGSFORSØK)?.toInt() ?: 0
 
     fun hentSisteNyeBestillingsforsøk(): LocalDateTime? = get(SISTE_NYE_BESTILLINGSFORSØK)?.let { LocalDateTime.parse(it) }
+
+    fun lagreBestillingsløsning(løsning: DokumentBestillingsløsning?) = update(DOKUMENT_BESTILLINGSLØSNING, løsning?.name)
+
+    fun hentBestillingsløsning(): DokumentBestillingsløsning? = get(DOKUMENT_BESTILLINGSLØSNING)?.let { DokumentBestillingsløsning.valueOf(it) }
 
     fun lagreProdusertTidspunkt(tidspunkt: LocalDateTime?) = update(DOKUMENT_PRODUSERT_TIDSPUNKT, tidspunkt.toString())
 

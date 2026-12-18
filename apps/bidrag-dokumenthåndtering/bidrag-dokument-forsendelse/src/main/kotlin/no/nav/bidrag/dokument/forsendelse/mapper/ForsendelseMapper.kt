@@ -405,6 +405,7 @@ fun Forsendelse.tilForsendelseRespons(
             bestillingHindretAv = it.metadata.hentBestillingHindretAv(),
             antallNyeBestillingsforsøk = it.metadata.hentAntallNyeBestillingsforsøk(),
             sisteNyeBestillingsforsøk = it.metadata.hentSisteNyeBestillingsforsøk(),
+            bestillingsløsning = it.metadata.hentBestillingsløsning(),
             automatiskeBestillingsforsøkAvsluttet =
             it.metadata.hentBestillingHindretAv() == null &&
                 when (it.dokumentStatus) {
