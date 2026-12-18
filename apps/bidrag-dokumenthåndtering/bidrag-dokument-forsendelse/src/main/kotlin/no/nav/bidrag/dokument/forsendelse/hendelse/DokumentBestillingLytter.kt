@@ -303,16 +303,16 @@ class DokumentBestillingLytter(
         val dokumentDetaljer =
             dokumentBestillingKonsumer.dokumentmalDetaljer()[dokumentMal]
                 ?: DokumentMalDetaljer(dokumentMal, tittel = "", type = DokumentMalType.UTGÅENDE)
+
         val erFattetGjennomNyLøsning =
             behandlingInfo?.behandlingId != null && behandlingInfo?.vedtakId != null
         val erOpprettetGjennomNyLøsning = behandlingInfo?.behandlingId != null
         val erAldersjusteringFattetGjennomNyLøsning = behandlingInfo.erAldersjusteringFattetGjennomNyLøsning()
-        if (dokumentDetaljer.kanBestilles && !erFattetGjennomNyLøsning && behandlingInfo?.erFattetBeregnet == true) {
+        if (behandlingInfo != null && !erFattetGjennomNyLøsning && dokumentDetaljer.kanBestilles && dokumentDetaljer.kreverVedtak) {
             return vedtakFattetIBBMHarNokGrunnlag()
         }
         return dokumentDetaljer.kanBestilles ||
             erFattetGjennomNyLøsning ||
-            vedtakFattetIBBMHarNokGrunnlag() ||
             erOpprettetGjennomNyLøsning ||
             erAldersjusteringFattetGjennomNyLøsning
     }

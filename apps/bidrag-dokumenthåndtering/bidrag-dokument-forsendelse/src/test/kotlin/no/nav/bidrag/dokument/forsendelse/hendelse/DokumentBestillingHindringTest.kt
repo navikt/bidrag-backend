@@ -48,17 +48,19 @@ import java.time.LocalDateTime
 
 class DokumentBestillingHindringTest {
     private val dokumentBestillingConsumer = mockk<BidragDokumentBestillingConsumer>()
+    private val vedtakConsumer = mockk<BidragVedtakConsumer>()
     private val repository = mockk<ForsendelseRepository>()
     private val dokumentTjeneste = mockk<DokumentTjeneste>()
     private val kafka = mockk<DokumentKafkaHendelseProdusent>(relaxed = true)
+    private val saksbehandlerInfoManager = mockk<SaksbehandlerInfoManager>(relaxed = true)
     private val lytter =
         DokumentBestillingLytter(
             dokumentBestillingConsumer,
-            mockk<BidragVedtakConsumer>(),
+            vedtakConsumer,
             repository,
             dokumentTjeneste,
             kafka,
-            mockk<SaksbehandlerInfoManager>(),
+            saksbehandlerInfoManager,
             SimpleMeterRegistry(),
         )
 
@@ -167,6 +169,88 @@ class DokumentBestillingHindringTest {
         lagret.captured.metadata.hentBestillingsløsning() shouldBe DokumentBestillingsløsning.NY_LOSNING_BREVSERVER
         lagret.captured.metadata.hentDokumentBestiltAntallGanger() shouldBe 1
         verify(exactly = 0) { kafka.publiser(any()) }
+    }
+
+    @Test
+    fun `mal som ikke krever vedtak bruker ny løsning uten å avhenge av vedtakgrunnlag`() {
+        every {
+            UnleashFeaturesProvider.isEnabled(feature = UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.featureName, defaultValue = any())
+        } returns true
+        val mal = "UTEN_VEDTAKSGRUNNLAG"
+        every { dokumentBestillingConsumer.dokumentmalDetaljer() } returns
+            mapOf(
+                mal to
+                    DokumentMalDetaljer(
+                        mal,
+                        "Uten vedtaksdata",
+                        DokumentMalType.UTGÅENDE,
+                        kanBestilles = true,
+                        kreverVedtak = false,
+                    ),
+            )
+        every { vedtakConsumer.hentVedtak("vedtak-1") } returns null
+        every { dokumentBestillingConsumer.bestill(any(), mal) } returns
+            DokumentBestillingResponse("dok-1", "jp-1")
+        val dokument =
+            nyttDokument(
+                dokumentStatus = DokumentStatus.IKKE_BESTILT,
+                dokumentMalId = mal,
+            ).copy(dokumentId = 1)
+        every { repository.medForsendelseId(1) } returns
+            opprettForsendelse2(
+                medId = true,
+                behandlingInfo =
+                BehandlingInfo(
+                    behandlingId = "behandling-1",
+                    vedtakId = "vedtak-1",
+                    erFattetBeregnet = true,
+                ),
+                dokumenter = listOf(dokument),
+            )
+        val lagret = slot<Dokument>()
+
+        lytter.bestill(DokumentBestilling(1, dokument.dokumentreferanse, waitForCommit = false))
+
+        verify(exactly = 1) { dokumentBestillingConsumer.bestill(any(), mal) }
+        verify(exactly = 0) { kafka.publiser(any()) }
+        verify { dokumentTjeneste.lagreDokument(capture(lagret)) }
+        lagret.captured.metadata.hentBestillingsløsning() shouldBe DokumentBestillingsløsning.NY_LOSNING_BREVSERVER
+    }
+
+    @Test
+    fun `mal som krever vedtak bruker bbm når vedtakgrunnlag mangler`() {
+        every {
+            UnleashFeaturesProvider.isEnabled(feature = UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.featureName, defaultValue = any())
+        } returns true
+        val mal = "MED_VEDTAKSGRUNNLAG"
+        every { dokumentBestillingConsumer.dokumentmalDetaljer() } returns
+            mapOf(
+                mal to
+                    DokumentMalDetaljer(
+                        mal,
+                        "Med vedtaksdata",
+                        DokumentMalType.UTGÅENDE,
+                        kanBestilles = false,
+                        kreverVedtak = true,
+                    ),
+            )
+        every { vedtakConsumer.hentVedtak("vedtak-1") } returns null
+        val dokument =
+            nyttDokument(
+                dokumentStatus = DokumentStatus.IKKE_BESTILT,
+                dokumentMalId = mal,
+            ).copy(dokumentId = 1)
+        every { repository.medForsendelseId(1) } returns
+            opprettForsendelse2(
+                medId = true,
+                behandlingInfo = BehandlingInfo(vedtakId = "vedtak-1"),
+                dokumenter = listOf(dokument),
+            )
+
+        lytter.bestill(DokumentBestilling(1, dokument.dokumentreferanse, waitForCommit = false))
+
+        verify(exactly = 1) { kafka.publiser(any()) }
+        verify(exactly = 0) { dokumentBestillingConsumer.bestill(any(), mal) }
     }
 
     @Test
