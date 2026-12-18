@@ -74,7 +74,7 @@ abstract class DokumentMal(
             DataGrunnlag.BEHANDLING -> type == DokumentMalType.VARSEL
             DataGrunnlag.ROLLER -> listOf(DokumentMalType.VARSEL, DokumentMalType.VEDTAK, DokumentMalType.VARSEL_STANDARD, DokumentMalType.VEDTAK_UTEN_BEREGNING).contains(type)
             DataGrunnlag.ENHET_KONTAKT_INFO -> listOf(DokumentMalType.VARSEL, DokumentMalType.VEDTAK, DokumentMalType.VARSEL_STANDARD, DokumentMalType.VEDTAK_UTEN_BEREGNING).contains(type)
-            else -> kreverEkstraData.contains(dataGrunnlag)
+            DataGrunnlag.SJABLON -> listOf(DokumentMalType.VARSEL, DokumentMalType.VEDTAK, DokumentMalType.VARSEL_STANDARD, DokumentMalType.VEDTAK_UTEN_BEREGNING).contains(type)
         }
 }
 
