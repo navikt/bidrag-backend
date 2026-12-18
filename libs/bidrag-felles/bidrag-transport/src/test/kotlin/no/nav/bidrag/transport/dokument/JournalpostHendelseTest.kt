@@ -1,6 +1,7 @@
 package no.nav.bidrag.transport.dokument
 
 import io.kotest.matchers.shouldBe
+import no.nav.bidrag.transport.felles.Sporingsdata
 import org.junit.jupiter.api.Test
 
 class JournalpostHendelseTest {

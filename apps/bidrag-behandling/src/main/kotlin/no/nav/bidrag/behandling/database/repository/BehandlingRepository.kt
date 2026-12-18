@@ -126,6 +126,29 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
     @Query("select b.saksnummer from behandling b where b.id = :behandlingId")
     fun hentSaksnummer(@Param("behandlingId") behandlingId: Long): String?
 
+    @Query(
+        value = """
+        select b.id
+        from behandling b
+        where b.deleted = false
+          and b.vedtak_detaljer is null
+          and (
+              b.saksnummer = :saksnummer
+              or exists (
+                  select 1
+                  from rolle r
+                  where r.behandling_id = b.id
+                    and r.deleted = false
+                    and r.forholdsmessig_fordeling->>'tilhørerSak' = :saksnummer
+              )
+          )
+        """,
+        nativeQuery = true,
+    )
+    fun finnÅpneBehandlingerForEnhetsbytte(
+        @Param("saksnummer") saksnummer: String,
+    ): List<Long>
+
     fun findFirstBySoknadsid(soknadsId: Long): Behandling?
 
     // Ikke erstatt meg med "delete(behandling)"

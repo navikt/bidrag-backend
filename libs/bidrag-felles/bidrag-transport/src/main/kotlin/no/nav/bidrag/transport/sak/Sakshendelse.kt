@@ -3,6 +3,7 @@ package no.nav.bidrag.transport.sak
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.ident.ReellMottaker
 import no.nav.bidrag.domene.sak.Saksnummer
+import no.nav.bidrag.transport.felles.Sporingsdata
 
 data class SakHendelse(
     val saksnummer: Saksnummer,
@@ -10,6 +11,7 @@ data class SakHendelse(
     val bidragspliktig: Personident? = null,
     val bidragsmottaker: Personident? = null,
     val barn: List<BarnISak> = emptyList(),
+    val sporing: Sporingsdata? = null,
 )
 
 data class BarnISak(

@@ -15,6 +15,7 @@ data class OpprettOppgaveRequest(
     val tildeltEnhetsnr: String? = null,
     /** Hvilken enhet som har opprettet oppgaven. Skal alltid angis dersom oppgaven registreres av en medarbeider */
     val opprettetAvEnhetsnr: String? = null,
+    val tilordnetRessurs: NavIdent? = null,
     /** Id for en journalpostreferanse. Benyttes når oppgaven skal kobles mot journalposter, i.e for journalføringsoppgaver */
     val journalpostId: EksternJournalpostId? = null,
     /** Indikerer hvilken applikasjon oppgaven skal behandles i. Hvis angitt vil dette begrense hva man kan endre på av oppgaven i Gosys */

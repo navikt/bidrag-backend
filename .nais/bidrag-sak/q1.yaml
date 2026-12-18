@@ -67,6 +67,18 @@ azure_access_inbound:
   - application: bidrag-arbeidsflyt-feature
     namespace: bidrag
     cluster: dev-gcp
+  - application: bidrag-bbm-feature
+    namespace: bidrag
+    cluster: dev-fss
+    permissions:
+      roles:
+        - "flytt-eierfogd"
+  - application: bidrag-oppgave-q1
+    namespace: bidrag
+    cluster: dev-gcp
+    permissions:
+      roles:
+        - "flytt-eierfogd"
   - application: azure-token-generator
     namespace: nais
     cluster: dev-gcp

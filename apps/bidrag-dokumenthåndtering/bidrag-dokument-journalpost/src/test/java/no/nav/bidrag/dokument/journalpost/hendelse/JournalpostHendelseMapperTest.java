@@ -12,7 +12,7 @@ import no.nav.bidrag.dokument.journalpost.BidragDokumentJournalpostLocalTest;
 import no.nav.bidrag.transport.dokument.HendelseType;
 import no.nav.bidrag.transport.dokument.JournalpostHendelse;
 import no.nav.bidrag.transport.dokument.JournalpostStatus;
-import no.nav.bidrag.transport.dokument.Sporingsdata;
+import no.nav.bidrag.transport.felles.Sporingsdata;
 import no.nav.bidrag.transport.felles.JsonUtilsKt;
 import no.nav.security.token.support.spring.test.EnableMockOAuth2Server;
 import org.junit.jupiter.api.DisplayName;
