@@ -84,6 +84,7 @@ class VedtakControllerTest : KontrollerTestRunner() {
         stubUtils.stubAlleBidragVedtakForStønad()
         stubUtils.stubBidraBBMHentBeregning()
         stubUtils.stubBidragBeløpshistorikkLøpendeSaker()
+        stubUtils.stubBidragStønaderIPeriode()
         stubUtils.stubHentSak(opprettSakForBehandling(oppretteBehandling()))
         stubUtils.stubOpprettJournalpost("12333")
     }

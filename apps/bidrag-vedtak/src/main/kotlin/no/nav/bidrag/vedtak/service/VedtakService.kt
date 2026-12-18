@@ -463,12 +463,13 @@ class VedtakService(
         }
 
         // Batch-loader all relatert data for å unngå å gjøre kall for hver behandlingsreferanse og grunnlag for stønadsendringer
-        val vedtaksidListe = stønadsendringer.map { it.vedtak.id }
+        val vedtaksidListe = stønadsendringer.map { it.vedtak.id }.distinct()
         val stønadsendringsidListe = stønadsendringer.map { it.id }
 
         val behandlingsreferanserMap = persistenceService.hentAlleBehandlingsreferanserForVedtakListe(vedtaksidListe)
         val stønadsendringGrunnlagMap = persistenceService.hentAlleGrunnlagForStønadsendringListe(stønadsendringsidListe)
         val perioderMap = persistenceService.hentAllePerioderForStønadsendringListe(stønadsendringsidListe)
+        val vedtaksiderMedGrunnlag = persistenceService.hentVedtaksiderMedMerEnnEttGrunnlag(vedtaksidListe)
 
         return HentVedtakForStønadResponse(
             stønadsendringer
@@ -487,6 +488,7 @@ class VedtakService(
                         },
                         kilde = Vedtakskilde.valueOf(vedtak.kilde),
                         kildeapplikasjon = vedtak.kildeapplikasjon,
+                        inneholderGrunnlag = vedtak.id in vedtaksiderMedGrunnlag,
                     )
                 },
         )
@@ -1354,6 +1356,9 @@ class VedtakService(
         val stønadsendringer = persistenceService.hentManuelleVedtakForBp(
             skyldnerListe = skyldnerAllePersonidenter,
         )
+        val vedtaksiderMedGrunnlag = persistenceService.hentVedtaksiderMedMerEnnEttGrunnlag(
+            stønadsendringer.map { it.vedtak.id }.distinct(),
+        )
         return HentVedtakForStønadResponse(
             stønadsendringer
                 .map { stønadsendring ->
@@ -1368,6 +1373,7 @@ class VedtakService(
                         },
                         kilde = Vedtakskilde.valueOf(vedtak.kilde),
                         kildeapplikasjon = vedtak.kildeapplikasjon,
+                        inneholderGrunnlag = vedtak.id in vedtaksiderMedGrunnlag,
                     )
                 }.filter { it.stønadsendring.periodeListe.isNotEmpty() },
         )

@@ -8,21 +8,29 @@ import no.nav.bidrag.bbm.persistence.bbm.entity.PeriodeBidrag
 import no.nav.bidrag.bbm.persistence.bbm.entity.Samvær
 import no.nav.bidrag.bbm.persistence.bbm.repository.PeriodeBidragRepository
 import no.nav.bidrag.bbm.persistence.bbm.repository.SamværRepository
+import no.nav.bidrag.bbm.persistence.bisys.repository.HendelseRepository
 import no.nav.bidrag.bbm.persistence.bisys.repository.SøknadRepository
 import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.commons.util.builder
 import no.nav.bidrag.commons.util.secureLogger
+import no.nav.bidrag.domene.enums.behandling.HendelseType
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
+import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.ident.KanoniskPersonidentitet
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.transport.behandling.beregning.felles.BeregningForSøknad
 import no.nav.bidrag.transport.behandling.beregning.felles.BidragBeregningRequestDto
 import no.nav.bidrag.transport.behandling.beregning.felles.BidragBeregningResponsDto
+import no.nav.bidrag.transport.behandling.beregning.felles.HentBeregningForSøknaderRequest
+import no.nav.bidrag.transport.behandling.beregning.felles.HentBeregningForSøknaderRespons
 import no.nav.bidrag.transport.felles.toYearMonth
 import org.springframework.stereotype.Service
 import java.time.LocalDate
 
 private val log = KotlinLogging.logger {}
+
+private const val FRA_BBM = '1'
 
 @Service
 class BBMService(
@@ -30,7 +38,17 @@ class BBMService(
     private val samværRepository: SamværRepository,
     private val søknadRepository: SøknadRepository,
     private val identConsumer: IdentConsumer,
+    private val hendelseRepository: HendelseRepository,
 ) {
+    /**
+     * Identitetene til alle barna i forespørselen, hentet i ett kall til bidrag-person. Identitetene brukes til å finne beregninger
+     * som er lagret på en tidligere ident for samme barn.
+     */
+    private fun HentBeregningForSøknaderRequest.identiteterBarn(): Map<Personident, KanoniskPersonidentitet> = KanoniskPersonidentitet
+        .builder(identConsumer)
+        .identer(søknadListe.map { it.personidentBarn })
+        .buildBulk()
+
     /**
      * Identitetene til alle barna i forespørselen, hentet i ett kall til bidrag-person. Identitetene brukes til å finne beregninger
      * som er lagret på en tidligere ident for samme barn.
@@ -159,72 +177,112 @@ class BBMService(
     }
 
     fun hentAlleBeregningerOgSamværForVedtak(request: BidragBeregningRequestDto): BidragBeregningResponsDto {
-        val bidragBeregningListe = mutableListOf<BidragBeregningResponsDto.BidragBeregning>()
-        val identiteter = request.identiteterBarn()
+        val identer = request.identiteterBarn()
 
-        request.hentBeregningerFor.map {
-            val datoSøknad = it.finnDatoSøknad()
+        return BidragBeregningResponsDto(
+            request.hentBeregningerFor.flatMap {
+                hentBeregningerForSøknad(it.saksnummer, it.personidentBarn, identer, it.finnDatoSøknad(), it.stønadstype)
+            },
+        )
+    }
 
-            val søknadstyper = it.stønadstype.konverterTilBisyskode()
-            val identitet = identiteter.getValue(it.personidentBarn)
-            val identer = identitet.identverdier()
+    fun hentBeregningForSøknader(request: HentBeregningForSøknaderRequest): HentBeregningForSøknaderRespons {
+        val søknadsider = request.søknadListe.map { it.søknadsid }.toSet()
+        val søknader = søknadRepository.findAllById(søknadsider).associateBy { it.søknadsid }
+        val sisteVedtakshendelser =
+            hendelseRepository
+                .finnHendelserForSøknader(søknadsider, HendelseType.vedtakstyper.map { it.kode })
+                .groupBy { it.søknadsid }
+                .mapValues { (_, hendelser) -> hendelser.maxWithOrNull(compareBy({ it.opprettetDato }, { it.hendelsesid })) }
 
-            // Samvær på gjeldende ident først, slik at det velges når samme periode finnes på flere identer.
-            val samværsklasseListe =
-                samværRepository
-                    .finnAlleSamvær(it.saksnummer, identer, datoSøknad, søknadstyper)
-                    .sortedBy { samvær -> samvær.personidentBarn != identitet.gjeldende.verdi }
-            secureLogger.info {
-                "Fant samværsklasser for saksnummer ${it.saksnummer}, personidentBarn ${it.personidentBarn.verdi} " +
-                    "og datoSøknad = $datoSøknad: $samværsklasseListe"
-            }
-
-            val periodeBidragListe =
-                periodeBidragRepository
-                    .finnAlleBidragPeriode(
-                        it.saksnummer,
-                        identer,
-                        datoSøknad,
-                        søknadstyper,
-                    ).enRadPerPeriode(identitet)
-            secureLogger.info {
-                "Fant periode bidrag for saksnummer ${it.saksnummer}, personidentBarn ${it.personidentBarn.verdi} " +
-                    "og datoSøknad = $datoSøknad: $periodeBidragListe"
-            }
-
-            // Bygger opp en liste med perioder fra periodeBidragListe siden den ikke inneholder datoTom. Listen brukes deretter til å finne
-            // matchende samværsklasse siden samværklasser inneholder andre perioder enn periodeBidragListe.
-            val periodeliste =
-                periodeBidragListe.zipWithNext { current, next ->
-                    ÅrMånedsperiode(current.datoFom!!, next.datoFom)
-                } + periodeBidragListe.lastOrNull()?.let { listOf(ÅrMånedsperiode(it.datoFom!!, null)) }.orEmpty()
-
-            periodeBidragListe.forEach { periodeBidrag ->
-                val periode = periodeliste.find { it.fom.equals(periodeBidrag.datoFom?.toYearMonth()) }
-                val samværsklasse =
-                    samværsklasseListe
-                        .firstOrNull { samvær ->
-                            ÅrMånedsperiode(samvær.datoFom!!, samvær.datoTom).overlapper(periode!!)
-                        }?.samværskode
-                        ?.let { Samværsklasse.fromBisysKode(it) }
-
-                bidragBeregningListe.add(
-                    BidragBeregningResponsDto.BidragBeregning(
-                        periode = periode,
-                        saksnummer = periodeBidrag.saksnummer!!,
-                        // Identen fra forespørselen, fordi kallerne finner beregningen med den.
-                        personidentBarn = it.personidentBarn,
-                        datoSøknad = periodeBidrag.datoSøknad!!,
-                        beregnetBeløp = periodeBidrag.beregnetBeløp!!,
-                        faktiskBeløp = periodeBidrag.faktiskBeløp!!,
-                        beløpSamvær = periodeBidrag.beløpSamvær!!,
-                        stønadstype = konverterTilStønadstype(periodeBidrag.soknadstype!!)!!,
-                        samværsklasse = samværsklasse,
-                    ),
+        val identer = request.identiteterBarn()
+        return HentBeregningForSøknaderRespons(
+            request.søknadListe.map {
+                val søknad = søknader[it.søknadsid]
+                val søknadMottattDato = søknad?.søknadMottattDato
+                val hendelse = sisteVedtakshendelser[it.søknadsid]
+                if (søknadMottattDato == null || hendelse == null) {
+                    log.warn {
+                        "Fant ikke søknad (funnet=${søknadMottattDato != null}) eller vedtakshendelse (funnet=${hendelse != null}) " +
+                            "for søknadsid ${it.søknadsid} i sak ${it.saksnummer}"
+                    }
+                }
+                BeregningForSøknad(
+                    søknadsid = it.søknadsid,
+                    søknadMottattDato = søknadMottattDato,
+                    erVedtakMedBeregning = hendelse?.fraBbm == FRA_BBM,
+                    hendelseFunnet = søknadMottattDato != null && hendelse != null,
+                    beregningListe =
+                    søknadMottattDato
+                        ?.let { dato -> hentBeregningerForSøknad(it.saksnummer, it.personidentBarn, identer, dato, it.stønadstype) }
+                        .orEmpty(),
                 )
-            }
+            },
+        )
+    }
+
+    private fun hentBeregningerForSøknad(
+        saksnummer: String,
+        personidentBarn: Personident,
+        identiteter: Map<Personident, KanoniskPersonidentitet>,
+        datoSøknad: LocalDate,
+        stønadstype: Stønadstype,
+    ): List<BidragBeregningResponsDto.BidragBeregning> {
+        val søknadstyper = stønadstype.konverterTilBisyskode()
+        val identitet = identiteter.getValue(personidentBarn)
+        val identer = identitet.identverdier()
+
+        val samværsklasseListe =
+            samværRepository
+                .finnAlleSamvær(saksnummer, identer, datoSøknad, søknadstyper)
+                .sortedBy { samvær -> samvær.personidentBarn != identitet.gjeldende.verdi }
+
+        secureLogger.info {
+            "Fant samværsklasser for saksnummer $saksnummer, personidentBarn ${personidentBarn.verdi} " +
+                "og datoSøknad = $datoSøknad: $samværsklasseListe"
         }
 
-        return BidragBeregningResponsDto(bidragBeregningListe)
+        val periodeBidragListe =
+            periodeBidragRepository
+                .finnAlleBidragPeriode(
+                    saksnummer,
+                    identer,
+                    datoSøknad,
+                    søknadstyper,
+                ).enRadPerPeriode(identitet)
+        secureLogger.info {
+            "Fant periode bidrag for saksnummer $saksnummer, personidentBarn ${personidentBarn.verdi} " +
+                "og datoSøknad = $datoSøknad: $periodeBidragListe"
+        }
+
+        // Bygger opp en liste med perioder fra periodeBidragListe siden den ikke inneholder datoTom. Listen brukes deretter til å finne
+        // matchende samværsklasse siden samværklasser inneholder andre perioder enn periodeBidragListe.
+        val periodeliste =
+            periodeBidragListe.zipWithNext { current, next ->
+                ÅrMånedsperiode(current.datoFom!!, next.datoFom)
+            } + periodeBidragListe.lastOrNull()?.let { listOf(ÅrMånedsperiode(it.datoFom!!, null)) }.orEmpty()
+
+        return periodeBidragListe.map { periodeBidrag ->
+            val periode = periodeliste.find { it.fom.equals(periodeBidrag.datoFom?.toYearMonth()) }
+            val samværsklasse =
+                samværsklasseListe
+                    .firstOrNull { samvær ->
+                        ÅrMånedsperiode(samvær.datoFom!!, samvær.datoTom).overlapper(periode!!)
+                    }?.samværskode
+                    ?.let { Samværsklasse.fromBisysKode(it) }
+
+            BidragBeregningResponsDto.BidragBeregning(
+                periode = periode,
+                saksnummer = periodeBidrag.saksnummer!!,
+                // Identen fra forespørselen, fordi kallerne finner beregningen med den.
+                personidentBarn = personidentBarn,
+                datoSøknad = periodeBidrag.datoSøknad!!,
+                beregnetBeløp = periodeBidrag.beregnetBeløp!!,
+                faktiskBeløp = periodeBidrag.faktiskBeløp!!,
+                beløpSamvær = periodeBidrag.beløpSamvær!!,
+                stønadstype = konverterTilStønadstype(periodeBidrag.soknadstype!!)!!,
+                samværsklasse = samværsklasse,
+            )
+        }
     }
 }
