@@ -195,7 +195,7 @@ class ValiderBidragBeregningService(
         return bruddPerioder.flatMap { bruddperiode ->
             beregningResultat.søknadsbarnReferanser
                 .filter { barnRef ->
-                    val virkningstidspunkt = beregningResultat.sluttberegningPerBarnNyBeregning[barnRef]?.minOf { it.periode.fom } ?: return@filter true
+                    val virkningstidspunkt = beregningResultat.sluttberegningPerBarnNyBeregning[barnRef]?.minOfOrNull { it.periode.fom } ?: return@filter true
                     virkningstidspunkt <= bruddperiode.fom
                 }.map { barnRef ->
 
