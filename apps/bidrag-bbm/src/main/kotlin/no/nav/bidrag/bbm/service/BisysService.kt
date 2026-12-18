@@ -712,7 +712,7 @@ class BisysService(
     fun oppdaterBehandlingsid(request: OppdaterBehandlingsidRequest) {
         secureLogger.info { "Request mottatt for å oppdatere behandlingsid: $request " }
         val søknad =
-            søknadRepository.findById(request.søknadsid.toString()).orElseThrow {
+            søknadRepository.findById(request.søknadsid).orElseThrow {
                 val melding = "Fant ikke søknad med id: ${request.søknadsid}"
                 secureLogger.error { melding }
                 request.søknadFinnesIkke()
@@ -737,7 +737,7 @@ class BisysService(
     fun oppdaterBehandlerenhet(request: OppdaterBehandlerenhetRequest) {
         secureLogger.info { "Request mottatt for å oppdatere behandlerenhet på søknad: $request " }
         val søknad =
-            søknadRepository.findById(request.søknadsid.toString()).orElseThrow {
+            søknadRepository.findById(request.søknadsid).orElseThrow {
                 val melding = "Fant ikke søknad med id: ${request.søknadsid}"
                 secureLogger.error { melding }
                 HttpClientErrorException(HttpStatus.BAD_REQUEST, melding)
@@ -758,7 +758,7 @@ class BisysService(
     fun oppdaterSøknadFomDato(request: OppdaterSøknadFomDatoRequest) {
         secureLogger.info { "Request mottatt for å oppdatere søkt fom dato på søknad: $request " }
         val søknad =
-            søknadRepository.findById(request.søknadsid.toString()).orElseThrow {
+            søknadRepository.findById(request.søknadsid).orElseThrow {
                 val melding = "Fant ikke søknad med id: ${request.søknadsid}"
                 secureLogger.error { melding }
                 HttpClientErrorException(HttpStatus.BAD_REQUEST, melding)
@@ -777,7 +777,7 @@ class BisysService(
     fun feilregistrerSøknad(request: FeilregistrerSøknadRequest) {
         secureLogger.info { "Request mottatt for å feilregistrere søknad: ${request.søknadsid} " }
         val søknad =
-            søknadRepository.findById(request.søknadsid.toString()).orElseThrow {
+            søknadRepository.findById(request.søknadsid).orElseThrow {
                 val melding = "Fant ikke søknad med id: ${request.søknadsid}"
                 secureLogger.error { melding }
                 HttpClientErrorException(HttpStatus.BAD_REQUEST, melding)
@@ -831,7 +831,7 @@ class BisysService(
     fun feilregistrerSøknadsbarn(request: FeilregistrerSøknadsBarnRequest) {
         secureLogger.info { "Request mottatt for å feilregistrere søknadsbarn: ${request.personidentBarn} i søknad: ${request.søknadsid} " }
         val søknad =
-            søknadRepository.findById(request.søknadsid.toString()).orElseThrow {
+            søknadRepository.findById(request.søknadsid).orElseThrow {
                 val melding = "Fant ikke søknad med id: ${request.søknadsid}"
                 secureLogger.error { melding }
                 HttpClientErrorException(HttpStatus.BAD_REQUEST, melding)
@@ -890,7 +890,7 @@ class BisysService(
     fun leggTilBarnIFFSøknad(request: LeggTilBarnIFFSøknadRequest) {
         secureLogger.info { "Request mottatt for å legge til barn ${request.personidentBarn} i FF-søknad: ${request.søknadsid} " }
         val søknad =
-            søknadRepository.findById(request.søknadsid.toString()).orElseThrow {
+            søknadRepository.findById(request.søknadsid).orElseThrow {
                 val melding = "Fant ikke søknad med id: ${request.søknadsid}"
                 secureLogger.error { melding }
                 HttpClientErrorException(HttpStatus.BAD_REQUEST, melding)
@@ -994,7 +994,7 @@ class BisysService(
     fun hentSøknad(request: HentSøknadRequest): HentSøknadResponse {
         secureLogger.info { "Request mottatt for å hente søknad med id: ${request.søknadsid} " }
         val søknad =
-            søknadRepository.findById(request.søknadsid.toString()).orElseThrow {
+            søknadRepository.findById(request.søknadsid).orElseThrow {
                 val melding = "Fant ikke søknad med id: ${request.søknadsid}"
                 secureLogger.error { melding }
                 HttpClientErrorException(HttpStatus.BAD_REQUEST, melding)
@@ -1048,14 +1048,14 @@ class BisysService(
 
     private fun erFFSøknad(søknadsid: Long): Boolean {
         val søknad =
-            søknadRepository.findById(søknadsid.toString()).getOrNull() ?: return false
+            søknadRepository.findById(søknadsid).getOrNull() ?: return false
         return finnSøknadstype(søknad).erForholdsmessigFordeling()
     }
 
     fun oppdaterReferanseGebyr(request: OppdaterReferanseGebyrRequest) {
         secureLogger.info { "Request mottatt for å oppdatere referanse på gebyrsøknad tilknyttet søknad: $request " }
         val søknad =
-            søknadRepository.findById(request.søknadsid.toString()).orElseThrow {
+            søknadRepository.findById(request.søknadsid).orElseThrow {
                 val melding = "Fant ikke søknad med id: ${request.søknadsid}"
                 secureLogger.error { melding }
                 HttpClientErrorException(HttpStatus.BAD_REQUEST, melding)

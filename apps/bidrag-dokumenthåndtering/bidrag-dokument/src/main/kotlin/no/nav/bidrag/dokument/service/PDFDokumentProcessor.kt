@@ -9,6 +9,11 @@ import io.opentelemetry.api.trace.StatusCode
 import io.opentelemetry.instrumentation.annotations.WithSpan
 import no.nav.bidrag.dokument.dto.DocumentProperties
 import org.apache.pdfbox.Loader
+import org.apache.pdfbox.cos.COSArray
+import org.apache.pdfbox.cos.COSBase
+import org.apache.pdfbox.cos.COSDictionary
+import org.apache.pdfbox.cos.COSNull
+import org.apache.pdfbox.cos.COSObject
 import org.apache.pdfbox.io.IOUtils
 import org.apache.pdfbox.io.MemoryUsageSetting
 import org.apache.pdfbox.io.RandomAccessReadBuffer
@@ -24,6 +29,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.Optional
 import java.util.UUID
 import kotlin.math.abs
@@ -92,6 +99,7 @@ class PDFDokumentProcessor {
                 val compression =
                     if (withCompression) CompressParameters.DEFAULT_COMPRESSION else CompressParameters.NO_COMPRESSION
                 this.document?.isAllSecurityToBeRemoved = true
+                this.document?.let { fjernReferanserTilManglendeObjekter(it) }
 
                 log.info { "Lagrer dokument med kompresjon ${compression.isCompress}" }
                 saveDocument(documentByteStream, compression)
@@ -113,6 +121,58 @@ class PDFDokumentProcessor {
             IOUtils.closeQuietly(documentByteStream)
         }
     }
+
+    /**
+     * Fjerner referanser til objekter som ikke finnes i dokumentet. PDF-standarden tolker en slik referanse som null, så innholdet endres ikke.
+     *
+     * Ved lagring med kompresjon gir PDFBox de ledige objektnumrene til sine egne objekt- og xref-strømmer. Referansene peker da på strømmene,
+     * og `PDFDokumentMerger.merge` kopierer dem inn i det sammenslåtte dokumentet som innhold. Objektene i dem har samme nummer som gyldige objekter,
+     * og PDF-biblioteker som ikke følger xref-tabellen (pdf-lib i redigeringsklienten) mister da sider.
+     */
+    @WithSpan
+    private fun fjernReferanserTilManglendeObjekter(document: PDDocument) {
+        val besokt = Collections.newSetFromMap(IdentityHashMap<COSBase, Boolean>())
+        val gjenstaende = ArrayDeque<COSBase>(listOf(document.document.trailer))
+        var antallFjernet = 0
+
+        while (gjenstaende.isNotEmpty()) {
+            val objekt = gjenstaende.removeLast().utenReferanse() ?: continue
+            if (!besokt.add(objekt)) continue
+
+            when (objekt) {
+                is COSDictionary ->
+                    objekt.keySet().toList().forEach { key ->
+                        val verdi = objekt.getItem(key)
+                        if (verdi.erReferanseTilManglendeObjekt()) {
+                            objekt.removeItem(key)
+                            antallFjernet++
+                        } else {
+                            gjenstaende.add(verdi)
+                        }
+                    }
+
+                is COSArray ->
+                    // Elementet erstattes med null i stedet for å fjernes, fordi posisjonen i en array har betydning.
+                    (0 until objekt.size()).forEach { index ->
+                        val verdi = objekt.get(index) ?: return@forEach
+                        if (verdi.erReferanseTilManglendeObjekt()) {
+                            objekt.set(index, COSNull.NULL)
+                            antallFjernet++
+                        } else {
+                            gjenstaende.add(verdi)
+                        }
+                    }
+            }
+        }
+
+        if (antallFjernet > 0) {
+            log.info { "Fjernet $antallFjernet referanser til objekter som ikke finnes i PDF-dokumentet" }
+        }
+    }
+
+    private fun COSBase.utenReferanse(): COSBase? = if (this is COSObject) `object` else this
+
+    private fun COSBase.erReferanseTilManglendeObjekt(): Boolean = this is COSObject && (`object` == null || `object` === COSNull.NULL)
 
     @WithSpan
     private fun saveDocument(

@@ -139,7 +139,6 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.SjablonMaksTilsynPerio
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SjablonSjablontallPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidrag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragAldersjustering
-import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragV2
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningIndeksregulering
 import no.nav.bidrag.transport.behandling.felles.grunnlag.TilleggsstønadPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.TilsynsutgiftBarn
@@ -1792,7 +1791,14 @@ fun List<GrunnlagDto>.byggGrunnlagForholdsmessigFordeling(
         ).filter {
             it.referanse.endsWith(BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX)
         }
-    val sumBidragTilBeregningSjekkMotEvnesprekk = sumBidragTilFordelingGrunnlagslisteEvnesprekk.finnFørsteSomOverlapper(periode)
+    val sumBidragTilBeregningSjekkMotEvnesprekk =
+        finnOgKonverterGrunnlagSomErReferertFraGrunnlagsreferanseListe<DelberegningSumBidragTilFordeling>(
+            Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
+            sluttberegning.grunnlagsreferanseListe,
+        ).filter {
+            it.referanse.endsWith(BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX)
+        }.finnFørsteSomOverlapper(periode)
+            ?: sumBidragTilFordelingGrunnlagslisteEvnesprekk.finnFørsteSomOverlapper(periode)
 
     val sumBidragTilBeregning =
         // Hvis lista er lengre enn 1 så betyr det at det er opprettet FF og at det finnes en bidrag til fordeling for sjekk mot beløpshistorikk og en annen del for endelig beregning av R-barn og søknadsbarn
@@ -1841,6 +1847,9 @@ internal fun List<InnholdMedReferanse<DelberegningSumBidragTilFordeling>>.finnF�
     (bidragTilFordelingPeriode.til == null || periode.fom < bidragTilFordelingPeriode.til) &&
         (periode.til == null || bidragTilFordelingPeriode.fom < periode.til)
 }
+
+internal fun List<InnholdMedReferanse<DelberegningSumBidragTilFordeling>>.filtrerUtEvnesjekk2A() = filter { !it.referanse.endsWith(BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX) }
+
 private fun List<GrunnlagDto>.byggForholdsmessigFordelingBeregningSumFordeling(
     fraGrunnlag: InnholdMedReferanse<DelberegningSumBidragTilFordeling>,
 ): ForholdsmessigFordelingBidragTilFordeling {
@@ -1944,7 +1953,7 @@ private fun List<GrunnlagDto>.finnBidragTilFordelingSøknadsbarn(
         finnOgKonverterGrunnlagSomErReferertFraGrunnlagsreferanseListe<DelberegningSumBidragTilFordeling>(
             Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
             sluttberegning.grunnlagsreferanseListe,
-        ).flatMap {
+        ).filtrerUtEvnesjekk2A().flatMap {
             finnOgKonverterGrunnlagSomErReferertAv<DelberegningBidragTilFordeling>(
                 Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING,
                 it.grunnlag,
@@ -2009,7 +2018,7 @@ private fun List<GrunnlagDto>.finnDelberegningEvneRevurderingsbarn(
         finnOgKonverterGrunnlagSomErReferertFraGrunnlagsreferanseListe<DelberegningSumBidragTilFordeling>(
             Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
             sluttberegning.grunnlagsreferanseListe,
-        )
+        ).filtrerUtEvnesjekk2A()
 
     val bidragTilfordelingListe = sumBidragTilBeregning.flatMap { finnBidragTilFordelingLøpendeBidrag(it.grunnlag, it.innhold.periode) }
 

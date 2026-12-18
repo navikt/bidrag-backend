@@ -8,7 +8,7 @@ import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.CrudRepository
 import java.time.LocalDate
 
-interface SøknadRepository : CrudRepository<Søknad, String> {
+interface SøknadRepository : CrudRepository<Søknad, Long> {
     @Query(
         "select s from Søknad s where s.søknadsid = :søknadsid",
     )

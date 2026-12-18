@@ -16,6 +16,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import no.nav.bidrag.beregn.barnebidrag.BeregnBarnebidragApi
 import no.nav.bidrag.beregn.barnebidrag.felles.FellesTest
+import no.nav.bidrag.beregn.barnebidrag.service.external.BeregningBBMConsumer
 import no.nav.bidrag.beregn.barnebidrag.service.external.BeregningPersonConsumer
 import no.nav.bidrag.beregn.barnebidrag.service.external.BeregningSakConsumer
 import no.nav.bidrag.beregn.barnebidrag.service.external.VedtakService
@@ -93,6 +94,9 @@ internal class BidragsberegningOrkestratorTest : FellesTest() {
     @MockK(relaxed = true)
     private lateinit var sakConsumer: BeregningSakConsumer
 
+    @MockK(relaxed = true)
+    private lateinit var bbmConsumer: BeregningBBMConsumer
+
     @BeforeEach
     fun init() {
         every { identUtils.hentNyesteIdent(any()) }.answers {
@@ -106,7 +110,7 @@ internal class BidragsberegningOrkestratorTest : FellesTest() {
             OmgjøringOrkestrator(vedtakService, aldersjusteringOrchestrator, beregnIndeksreguleringApi, omgjøringOrkestratorHelpers)
         omgjøringOrkestratorV2 =
             OmgjøringOrkestratorV2(vedtakService, aldersjusteringOrchestrator, beregnIndeksreguleringApi, omgjøringOrkestratorHelpersV2)
-        hentLøpendeBidragService = HentLøpendeBidragService(vedtakService = vedtakService)
+        hentLøpendeBidragService = HentLøpendeBidragService(vedtakService = vedtakService, bbmConsumer = bbmConsumer)
         valutakursoppslag.clear()
         valutakursHentingFeiler = false
         valutakursConsumer = mockk()
@@ -1301,11 +1305,21 @@ internal class BidragsberegningOrkestratorTest : FellesTest() {
             resultat shouldHaveSize 2
             resultat[0].søknadsbarnreferanse shouldBe "Person_Søknadsbarn_01"
             resultat[0].resultatVedtakListe shouldHaveSize 1
-            resultat[0].resultatVedtakListe[0].periodeListe shouldHaveSize 2
+            resultat[0].resultatVedtakListe[0].periodeListe shouldHaveSize 3
+            resultat[0].resultatVedtakListe[0].periodeListe.map { it.periode } shouldBe listOf(
+                ÅrMånedsperiode(YearMonth.parse("2025-01"), YearMonth.parse("2025-04")),
+                ÅrMånedsperiode(YearMonth.parse("2025-04"), YearMonth.parse("2025-07")),
+                ÅrMånedsperiode(YearMonth.parse("2025-07"), null),
+            )
             resultat[0].fatteVedtakAnbefalt shouldBe true
             resultat[1].søknadsbarnreferanse shouldBe "Person_Søknadsbarn_02"
             resultat[1].resultatVedtakListe shouldHaveSize 1
-            resultat[1].resultatVedtakListe[0].periodeListe shouldHaveSize 2
+            resultat[1].resultatVedtakListe[0].periodeListe shouldHaveSize 3
+            resultat[1].resultatVedtakListe[0].periodeListe.map { it.periode } shouldBe listOf(
+                ÅrMånedsperiode(YearMonth.parse("2025-01"), YearMonth.parse("2025-04")),
+                ÅrMånedsperiode(YearMonth.parse("2025-04"), YearMonth.parse("2025-07")),
+                ÅrMånedsperiode(YearMonth.parse("2025-07"), null),
+            )
             resultat[1].fatteVedtakAnbefalt shouldBe false
 
             // Sjekker at det ikke er duplikate referanser
@@ -1571,11 +1585,21 @@ internal class BidragsberegningOrkestratorTest : FellesTest() {
             resultat shouldHaveSize 2
             resultat[0].søknadsbarnreferanse shouldBe "Person_Søknadsbarn_01"
             resultat[0].resultatVedtakListe shouldHaveSize 1
-            resultat[0].resultatVedtakListe[0].periodeListe shouldHaveSize 2
+            resultat[0].resultatVedtakListe[0].periodeListe shouldHaveSize 3
+            resultat[0].resultatVedtakListe[0].periodeListe.map { it.periode } shouldBe listOf(
+                ÅrMånedsperiode(YearMonth.parse("2025-01"), YearMonth.parse("2025-04")),
+                ÅrMånedsperiode(YearMonth.parse("2025-04"), YearMonth.parse("2025-07")),
+                ÅrMånedsperiode(YearMonth.parse("2025-07"), null),
+            )
             resultat[0].fatteVedtakAnbefalt shouldBe true
             resultat[1].søknadsbarnreferanse shouldBe "Person_Søknadsbarn_02"
             resultat[1].resultatVedtakListe shouldHaveSize 1
-            resultat[1].resultatVedtakListe[0].periodeListe shouldHaveSize 2
+            resultat[1].resultatVedtakListe[0].periodeListe shouldHaveSize 3
+            resultat[1].resultatVedtakListe[0].periodeListe.map { it.periode } shouldBe listOf(
+                ÅrMånedsperiode(YearMonth.parse("2025-01"), YearMonth.parse("2025-04")),
+                ÅrMånedsperiode(YearMonth.parse("2025-04"), YearMonth.parse("2025-07")),
+                ÅrMånedsperiode(YearMonth.parse("2025-07"), null),
+            )
             resultat[1].fatteVedtakAnbefalt shouldBe false
 
             // Sjekker at det ikke er duplikate referanser
