@@ -40,6 +40,7 @@ class ForsendelseVerdikjedeTest : KontrollerTestContainerRunner() {
     @BeforeEach
     fun initHendelseMock() {
         every { journalpostKafkaHendelseProdusent.publiserForsendelse(any()) } returns Unit
+        every { kafkaHendelseProdusent.publiser(any()) } returns Unit
     }
 
     @Test
@@ -52,7 +53,7 @@ class ForsendelseVerdikjedeTest : KontrollerTestContainerRunner() {
                     behandlingInfo =
                     BehandlingInfoDto(
                         soknadId = "123213",
-                        erFattetBeregnet = true,
+                        erFattetBeregnet = false,
                         soknadFra = SøktAvType.BIDRAGSMOTTAKER,
                         stonadType = Stønadstype.FORSKUDD,
                         vedtakType = Vedtakstype.FASTSETTELSE,

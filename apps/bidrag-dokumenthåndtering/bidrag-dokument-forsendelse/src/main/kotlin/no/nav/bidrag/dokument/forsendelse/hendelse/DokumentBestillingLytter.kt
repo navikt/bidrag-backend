@@ -5,6 +5,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import jakarta.transaction.Transactional
 import no.nav.bidrag.commons.CorrelationId
 import no.nav.bidrag.commons.security.utils.TokenUtils
+import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.dokument.forsendelse.config.UnleashFeatures
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragDokumentBestillingConsumer
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragVedtakConsumer
@@ -33,12 +34,23 @@ import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.transport.dokument.DokumentArkivSystemDto
 import no.nav.bidrag.transport.dokument.DokumentHendelse
 import no.nav.bidrag.transport.dokument.DokumentHendelseType
+import no.nav.bidrag.transport.dokument.forsendelse.DokumentBestillingHindring
+import no.nav.bidrag.transport.dokument.forsendelse.DokumentBestillingsløsning
 import org.springframework.context.event.EventListener
 import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Component
 import java.time.LocalDateTime
 
 private val LOGGER = KotlinLogging.logger {}
+
+private sealed interface BestillingResultat {
+    data class Sendt(
+        val arkivsystem: DokumentArkivSystemDto?,
+        val bestillingsløsning: DokumentBestillingsløsning,
+    ) : BestillingResultat
+
+    data object KanIkkeBestillesGjennomBBM : BestillingResultat
+}
 
 @Component
 class DokumentBestillingLytter(
@@ -74,6 +86,15 @@ class DokumentBestillingLytter(
             )
         }
 
+        val bestiltViaLøsning =
+            if (erStatiskDokument(dokument.dokumentmalId!!) || erFraDokumentProduksjon(dokument.dokumentmalId!!)) {
+                DokumentBestillingsløsning.NY_LOSNING_PRODUKSJON
+            } else if (forsendelse.kanBestillesFraBidragDokumentBestilling(dokument.dokumentmalId!!)) {
+                DokumentBestillingsløsning.NY_LOSNING_BREVSERVER
+            } else {
+                DokumentBestillingsløsning.BBM
+            }
+
         try {
             if (erStatiskDokument(dokument.dokumentmalId!!)) {
                 oppdaterStatusForDokumentProduksjon(dokument, true, dokumentBestilling.bestiltAvBruker)
@@ -86,7 +107,22 @@ class DokumentBestillingLytter(
                 return
             }
 
-            val arkivSystem = sendBestilling(forsendelse, dokument, dokumentBestilling.bestiltAvBruker)
+            val arkivSystemOgLøsning =
+                when (val resultat = sendBestilling(forsendelse, dokument, dokumentBestilling.bestiltAvBruker)) {
+                    BestillingResultat.KanIkkeBestillesGjennomBBM -> {
+                        val metadata = dokument.metadata.copy()
+                        metadata.lagreBestillingHindretAv(DokumentBestillingHindring.BBM_BESTILLING_DEAKTIVERT)
+                        metadata.lagreBestillingsløsning(DokumentBestillingsløsning.BBM)
+                        if (metadata.hentBestillingHindretTidspunkt() == null) {
+                            metadata.lagreBestillingHindretTidspunkt(LocalDateTime.now())
+                        }
+                        dokumentTjeneste.lagreDokument(dokument.copy(metadata = metadata))
+                        return
+                    }
+
+                    is BestillingResultat.Sendt -> resultat
+                }
+            val arkivSystem = arkivSystemOgLøsning.arkivsystem
             measureBestilling(forsendelse, dokument)
             dokumentTjeneste.lagreDokument(
                 dokument.copy(
@@ -98,8 +134,9 @@ class DokumentBestillingLytter(
                     metadata =
                     run {
                         val metadata = dokument.metadata
-                        metadata.lagreBestiltTidspunkt(LocalDateTime.now())
-                        metadata.inkrementerBestiltAntallGanger()
+                        metadata.lagreBestillingHindretAv(null)
+                        metadata.lagreBestillingsløsning(arkivSystemOgLøsning.bestillingsløsning)
+                        metadata.registrerBestillingsforsøk(LocalDateTime.now())
                         metadata.copy()
                     },
                     dokumentStatus = DokumentStatus.UNDER_PRODUKSJON,
@@ -112,8 +149,9 @@ class DokumentBestillingLytter(
                     metadata =
                     run {
                         val metadata = dokument.metadata
-                        metadata.lagreBestiltTidspunkt(LocalDateTime.now())
-                        metadata.inkrementerBestiltAntallGanger()
+                        metadata.lagreBestillingHindretAv(null)
+                        metadata.lagreBestillingsløsning(bestiltViaLøsning)
+                        metadata.registrerBestillingsforsøk(LocalDateTime.now())
                         metadata.copy()
                     },
                 ),
@@ -143,6 +181,7 @@ class DokumentBestillingLytter(
                     metadata =
                     run {
                         val metadata = dokument.metadata
+                        metadata.lagreBestillingHindretAv(null)
                         if (erStatiskDokument) {
                             metadata.markerSomStatiskDokument()
                             if (erSkjema(dokument.dokumentmalId!!)) metadata.markerSomSkjema()
@@ -165,6 +204,7 @@ class DokumentBestillingLytter(
                     metadata =
                     run {
                         val metadata = dokument.metadata
+                        metadata.lagreBestillingHindretAv(null)
                         if (erStatiskDokument) {
                             metadata.markerSomStatiskDokument()
                         }
@@ -179,27 +219,39 @@ class DokumentBestillingLytter(
         forsendelse: Forsendelse,
         dokument: Dokument,
         bestiltAvBruker: String?,
-    ): DokumentArkivSystemDto? {
+    ): BestillingResultat {
         val dokumentMalId = dokument.dokumentmalId!!
 
-        if (forsendelse.kanBestillesFraBidragDokumentBestilling(dokumentMalId)) {
-            val bestilling = tilForespørsel(forsendelse, dokument, bestiltAvBruker)
-            val respons = dokumentBestillingKonsumer.bestill(bestilling, dokument.dokumentmalId!!)
-            LOGGER.info {
-                "Bestilte ny dokument med mal ${dokument.dokumentmalId} og tittel ${bestilling.tittel} " +
-                    "for dokumentreferanse ${bestilling.dokumentreferanse}. Dokument er satt til å bli ferdigstilt automatisk ${dokument.ferdigstill}. Dokumentet er arkivert i ${respons?.arkivSystem?.name}"
+        when {
+            forsendelse.kanBestillesFraBidragDokumentBestilling(dokumentMalId) -> {
+                val bestilling = tilForespørsel(forsendelse, dokument, bestiltAvBruker)
+                val respons = dokumentBestillingKonsumer.bestill(bestilling, dokument.dokumentmalId!!)
+                LOGGER.info {
+                    "Bestilte ny dokument med mal ${dokument.dokumentmalId} og tittel ${bestilling.tittel} " +
+                        "for dokumentreferanse ${bestilling.dokumentreferanse}. Dokument er satt til å bli ferdigstilt automatisk ${dokument.ferdigstill}. Dokumentet er arkivert i ${respons?.arkivSystem?.name}"
+                }
+                return BestillingResultat.Sendt(respons?.arkivSystem, DokumentBestillingsløsning.NY_LOSNING_BREVSERVER)
             }
-            return respons?.arkivSystem
-        } else {
-            // Bisys lytter på kafka melding og produserer brev. Dette trigger deretter kvittering fra brevserver som bidrag-dokument-forsendelse lytter på og oppdaterer status når brevet er produsert og klar for redigering
-            LOGGER.info {
-                "Sender bestilling av nytt dokument med mal ${dokument.dokumentmalId} og tittel ${dokument.tittel} " +
-                    "for dokumentreferanse ${dokument.dokumentreferanse} " +
-                    "som Kafka melding. Venter på at Bisys oppretter brevet og kvittering sendt for produkjson av brev."
+
+            !UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.isEnabled -> {
+                secureLogger.info {
+                    "Bestilling av dokument via BBM er skrudd av. Bestiller ikke dokument med mal ${dokument.dokumentmalId} og tittel ${dokument.tittel} " +
+                        "for dokumentreferanse ${dokument.dokumentreferanse}"
+                }
+                return BestillingResultat.KanIkkeBestillesGjennomBBM
             }
-            dokumentKafkaHendelseProdusent.publiser(tilKafkaMelding(forsendelse, dokument))
+
+            else -> {
+                // Bisys lytter på kafka melding og produserer brev. Dette trigger deretter kvittering fra brevserver som bidrag-dokument-forsendelse lytter på og oppdaterer status når brevet er produsert og klar for redigering
+                secureLogger.info {
+                    "Sender bestilling av nytt dokument med mal ${dokument.dokumentmalId} og tittel ${dokument.tittel} " +
+                        "for dokumentreferanse ${dokument.dokumentreferanse} " +
+                        "som Kafka melding. Venter på at Bisys oppretter brevet og kvittering sendt for produkjson av brev."
+                }
+                dokumentKafkaHendelseProdusent.publiser(tilKafkaMelding(forsendelse, dokument))
+                return BestillingResultat.Sendt(null, DokumentBestillingsløsning.BBM)
+            }
         }
-        return null
     }
 
     private fun measureBestilling(
@@ -251,23 +303,26 @@ class DokumentBestillingLytter(
         val dokumentDetaljer =
             dokumentBestillingKonsumer.dokumentmalDetaljer()[dokumentMal]
                 ?: DokumentMalDetaljer(dokumentMal, tittel = "", type = DokumentMalType.UTGÅENDE)
+
         val erFattetGjennomNyLøsning =
             behandlingInfo?.behandlingId != null && behandlingInfo?.vedtakId != null
         val erOpprettetGjennomNyLøsning = behandlingInfo?.behandlingId != null
         val erAldersjusteringFattetGjennomNyLøsning = behandlingInfo.erAldersjusteringFattetGjennomNyLøsning()
+        if (behandlingInfo != null && !erFattetGjennomNyLøsning && dokumentDetaljer.kanBestilles && dokumentDetaljer.kreverVedtak) {
+            return vedtakFattetIBBMHarNokGrunnlag()
+        }
         return dokumentDetaljer.kanBestilles ||
             erFattetGjennomNyLøsning ||
-            vedtakFattetIBBMHarNokGrunnlag() ||
             erOpprettetGjennomNyLøsning ||
             erAldersjusteringFattetGjennomNyLøsning
     }
 
     private fun Forsendelse.vedtakFattetIBBMHarNokGrunnlag(): Boolean {
-        if (behandlingInfo == null || !UnleashFeatures.BESTILL_VEDTAK_MED_OVERFØRT_GRUNNLAG_GJENNOM_NY_LØSNING.isEnabled) return false
+        if (behandlingInfo == null) return false
         val erFattetGjennomNyLøsning =
             behandlingInfo?.behandlingId != null && behandlingInfo?.vedtakId != null
         if (erFattetGjennomNyLøsning) return true
-        val vedtak = vedtakConsumer.hentVedtak(behandlingInfo!!.vedtakId!!) ?: return false
+        val vedtak = behandlingInfo!!.vedtakId?.let { vedtakConsumer.hentVedtak(it) } ?: return false
         return vedtak.grunnlagListe.isNotEmpty()
     }
 

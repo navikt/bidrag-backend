@@ -7,6 +7,7 @@ import no.nav.bidrag.dokument.bestilling.api.dto.DokumentBestillingForespørsel
 import no.nav.bidrag.dokument.bestilling.bestilling.dto.DataGrunnlag
 import no.nav.bidrag.dokument.bestilling.bestilling.dto.DokumentMal
 import no.nav.bidrag.dokument.bestilling.config.SaksbehandlerInfoManager
+import no.nav.bidrag.dokument.bestilling.consumer.BidragBBMConsumer
 import no.nav.bidrag.dokument.bestilling.consumer.dto.isDod
 import no.nav.bidrag.dokument.bestilling.consumer.dto.isKode6
 import no.nav.bidrag.dokument.bestilling.model.BRUKSHENETSNUMMER_STANDARD
@@ -64,6 +65,7 @@ class DokumentMetadataCollector(
     val saksbehandlerInfoManager: SaksbehandlerInfoManager,
     val organisasjonService: OrganisasjonService,
     val identConsumer: IdentConsumer,
+    val bidragBBMConsumer: BidragBBMConsumer,
 ) {
     private lateinit var enhet: String
     private lateinit var sak: BidragssakDto
@@ -165,13 +167,7 @@ class DokumentMetadataCollector(
             )
         }
 
-        val soknadsbarn = if (forespørsel.vedtakId != null) {
-            vedtakService.hentIdentSøknadsbarn(forespørsel.vedtakId, forespørsel.søknadId)
-        } else if (forespørsel.behandlingId != null) {
-            behandlingService.hentIdentSøknadsbarn(forespørsel.behandlingId, forespørsel.søknadId)
-        } else {
-            forespørsel.barnIBehandling
-        } ?: forespørsel.barnIBehandling
+        val soknadsbarn = hentIdentSøknadsbarn(forespørsel)
 
         val barn = sak.roller.filter { it.type == Rolletype.BARN }
         barn
@@ -243,13 +239,7 @@ class DokumentMetadataCollector(
             )
         }
 
-        val soknadsbarn = if (forespørsel.vedtakId != null) {
-            vedtakService.hentIdentSøknadsbarn(forespørsel.vedtakId, forespørsel.søknadId)
-        } else if (forespørsel.behandlingId != null) {
-            behandlingService.hentIdentSøknadsbarn(forespørsel.behandlingId, forespørsel.søknadId)
-        } else {
-            forespørsel.barnIBehandling
-        } ?: forespørsel.barnIBehandling
+        val soknadsbarn = hentIdentSøknadsbarn(forespørsel)
 
         val barn = sak.roller.filter { it.type == Rolletype.BARN }
         barn
@@ -289,6 +279,18 @@ class DokumentMetadataCollector(
 
         return roller
     }
+
+    private fun hentIdentSøknadsbarn(forespørsel: DokumentBestillingForespørsel): List<String> = when {
+        forespørsel.vedtakId != null -> vedtakService.hentIdentSøknadsbarn(forespørsel.vedtakId, forespørsel.søknadId)
+
+        forespørsel.behandlingId != null -> behandlingService.hentIdentSøknadsbarn(forespørsel.behandlingId, forespørsel.søknadId)
+
+        forespørsel.søknadId != null -> bidragBBMConsumer.hentSøknad(forespørsel.søknadId).søknad.partISøknadListe
+            .filter { it.rolletype == Rolletype.BARN }
+            .map { checkNotNull(it.personident) { "Søknadsbarn fra bidrag-bbm mangler personident" } }
+
+        else -> null
+    } ?: forespørsel.barnIBehandling
 
     private fun logIdenter(forespørsel: DokumentBestillingForespørsel) {
         try {
