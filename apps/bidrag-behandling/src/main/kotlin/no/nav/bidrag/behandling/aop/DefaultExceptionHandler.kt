@@ -15,6 +15,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.web.bind.MethodArgumentNotValidException
+import org.springframework.web.bind.MissingServletRequestParameterException
 import org.springframework.web.bind.annotation.ControllerAdvice
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.ResponseBody
@@ -36,7 +37,8 @@ class DefaultExceptionHandler {
     @ExceptionHandler(
         value = [
             MethodArgumentNotValidException::class, InvalidFormatException::class, IllegalArgumentException::class,
-            MethodArgumentTypeMismatchException::class, ConversionFailedException::class, HttpMessageNotReadableException::class,
+            MethodArgumentTypeMismatchException::class, MissingServletRequestParameterException::class,
+            ConversionFailedException::class, HttpMessageNotReadableException::class,
         ],
     )
     fun handleInvalidValueExceptions(exception: Exception): ResponseEntity<*> {
