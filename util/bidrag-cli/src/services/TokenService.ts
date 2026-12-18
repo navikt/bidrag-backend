@@ -92,40 +92,38 @@ export class TokenService {
     });
   }
 
-  static fetchClientCredentials(
+  static async fetchClientCredentials(
     appName: string,
     _scope?: string,
   ): Promise<string> {
-    return new Promise(async (resolve) => {
-      const naisCluster: string = config.get("nais_cluster") as string;
-      const scope = _scope ?? `${naisCluster}.bidrag.${appName}`;
-      console.log(
-        chalk.blue(
-          `Genererer token for ${chalk.underline(appName)} for scope ${chalk.underline(scope)}`,
-        ),
-      );
-      try {
-        const response = await got
-          .get(
-            `https://login.microsoftonline.com/${naisCluster?.startsWith("prod") ? azureProdId : azureDevId}/oauth2/v2.0/token`,
-            {
-              get allowGetBody(): boolean {
-                return true;
-              },
-              form: {
-                grant_type: "client_credentials",
-                client_id: config.get("client_id"),
-                scope: `api://${scope}/.default`,
-                client_secret: config.get("client_secret"),
-              },
+    const naisCluster: string = config.get("nais_cluster") as string;
+    const scope = _scope ?? `${naisCluster}.bidrag.${appName}`;
+    console.log(
+      chalk.blue(
+        `Genererer token for ${chalk.underline(appName)} for scope ${chalk.underline(scope)}`,
+      ),
+    );
+    try {
+      const response = await got
+        .get(
+          `https://login.microsoftonline.com/${naisCluster?.startsWith("prod") ? azureProdId : azureDevId}/oauth2/v2.0/token`,
+          {
+            get allowGetBody(): boolean {
+              return true;
             },
-          )
-          .json();
-        // @ts-ignore
-        resolve(response.access_token);
-      } catch (e) {
-        console.log("Det skjedde en feil ved henting av token", e);
-      }
-    });
+            form: {
+              grant_type: "client_credentials",
+              client_id: config.get("client_id"),
+              scope: `api://${scope}/.default`,
+              client_secret: config.get("client_secret"),
+            },
+          },
+        )
+        .json();
+      // @ts-ignore
+      return response.access_token;
+    } catch {
+      throw new Error("Det skjedde en feil ved henting av token");
+    }
   }
 }
