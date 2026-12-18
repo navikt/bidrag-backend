@@ -305,10 +305,9 @@ class DokumentBestillingLytter(
                 ?: DokumentMalDetaljer(dokumentMal, tittel = "", type = DokumentMalType.UTGÅENDE)
         val erFattetGjennomNyLøsning =
             behandlingInfo?.behandlingId != null && behandlingInfo?.vedtakId != null
-        val erVarselbrev = forsendelseType != ForsendelseType.NOTAT && behandlingInfo?.vedtakId == null && behandlingInfo?.erFattetBeregnet == null
         val erOpprettetGjennomNyLøsning = behandlingInfo?.behandlingId != null
         val erAldersjusteringFattetGjennomNyLøsning = behandlingInfo.erAldersjusteringFattetGjennomNyLøsning()
-        if (forsendelseType != ForsendelseType.NOTAT && dokumentDetaljer.kanBestilles && !erVarselbrev && !erFattetGjennomNyLøsning) {
+        if (dokumentDetaljer.kanBestilles && !erFattetGjennomNyLøsning && behandlingInfo?.erFattetBeregnet == true) {
             return vedtakFattetIBBMHarNokGrunnlag()
         }
         return dokumentDetaljer.kanBestilles ||
@@ -323,7 +322,7 @@ class DokumentBestillingLytter(
         val erFattetGjennomNyLøsning =
             behandlingInfo?.behandlingId != null && behandlingInfo?.vedtakId != null
         if (erFattetGjennomNyLøsning) return true
-        val vedtak = vedtakConsumer.hentVedtak(behandlingInfo!!.vedtakId!!) ?: return false
+        val vedtak = behandlingInfo!!.vedtakId?.let { vedtakConsumer.hentVedtak(it) } ?: return false
         return vedtak.grunnlagListe.isNotEmpty()
     }
 
