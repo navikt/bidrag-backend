@@ -222,31 +222,36 @@ class DokumentBestillingLytter(
     ): BestillingResultat {
         val dokumentMalId = dokument.dokumentmalId!!
 
-        if (forsendelse.kanBestillesFraBidragDokumentBestilling(dokumentMalId)) {
-            val bestilling = tilForespørsel(forsendelse, dokument, bestiltAvBruker)
-            val respons = dokumentBestillingKonsumer.bestill(bestilling, dokument.dokumentmalId!!)
-            LOGGER.info {
-                "Bestilte ny dokument med mal ${dokument.dokumentmalId} og tittel ${bestilling.tittel} " +
-                    "for dokumentreferanse ${bestilling.dokumentreferanse}. Dokument er satt til å bli ferdigstilt automatisk ${dokument.ferdigstill}. Dokumentet er arkivert i ${respons?.arkivSystem?.name}"
+        when {
+            forsendelse.kanBestillesFraBidragDokumentBestilling(dokumentMalId) -> {
+                val bestilling = tilForespørsel(forsendelse, dokument, bestiltAvBruker)
+                val respons = dokumentBestillingKonsumer.bestill(bestilling, dokument.dokumentmalId!!)
+                LOGGER.info {
+                    "Bestilte ny dokument med mal ${dokument.dokumentmalId} og tittel ${bestilling.tittel} " +
+                        "for dokumentreferanse ${bestilling.dokumentreferanse}. Dokument er satt til å bli ferdigstilt automatisk ${dokument.ferdigstill}. Dokumentet er arkivert i ${respons?.arkivSystem?.name}"
+                }
+                return BestillingResultat.Sendt(respons?.arkivSystem, DokumentBestillingsløsning.NY_LOSNING_BREVSERVER)
             }
-            return BestillingResultat.Sendt(respons?.arkivSystem, DokumentBestillingsløsning.NY_LOSNING_BREVSERVER)
-        } else {
-            if (!UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.isEnabled) {
+
+            !UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.isEnabled -> {
                 secureLogger.info {
                     "Bestilling av dokument via BBM er skrudd av. Bestiller ikke dokument med mal ${dokument.dokumentmalId} og tittel ${dokument.tittel} " +
                         "for dokumentreferanse ${dokument.dokumentreferanse}"
                 }
                 return BestillingResultat.KanIkkeBestillesGjennomBBM
             }
-            // Bisys lytter på kafka melding og produserer brev. Dette trigger deretter kvittering fra brevserver som bidrag-dokument-forsendelse lytter på og oppdaterer status når brevet er produsert og klar for redigering
-            secureLogger.info {
-                "Sender bestilling av nytt dokument med mal ${dokument.dokumentmalId} og tittel ${dokument.tittel} " +
-                    "for dokumentreferanse ${dokument.dokumentreferanse} " +
-                    "som Kafka melding. Venter på at Bisys oppretter brevet og kvittering sendt for produkjson av brev."
+
+            else -> {
+                // Bisys lytter på kafka melding og produserer brev. Dette trigger deretter kvittering fra brevserver som bidrag-dokument-forsendelse lytter på og oppdaterer status når brevet er produsert og klar for redigering
+                secureLogger.info {
+                    "Sender bestilling av nytt dokument med mal ${dokument.dokumentmalId} og tittel ${dokument.tittel} " +
+                        "for dokumentreferanse ${dokument.dokumentreferanse} " +
+                        "som Kafka melding. Venter på at Bisys oppretter brevet og kvittering sendt for produkjson av brev."
+                }
+                dokumentKafkaHendelseProdusent.publiser(tilKafkaMelding(forsendelse, dokument))
+                return BestillingResultat.Sendt(null, DokumentBestillingsløsning.BBM)
             }
-            dokumentKafkaHendelseProdusent.publiser(tilKafkaMelding(forsendelse, dokument))
         }
-        return BestillingResultat.Sendt(null, DokumentBestillingsløsning.BBM)
     }
 
     private fun measureBestilling(
@@ -300,10 +305,10 @@ class DokumentBestillingLytter(
                 ?: DokumentMalDetaljer(dokumentMal, tittel = "", type = DokumentMalType.UTGÅENDE)
         val erFattetGjennomNyLøsning =
             behandlingInfo?.behandlingId != null && behandlingInfo?.vedtakId != null
-        val erVarselbrev = behandlingInfo != null && behandlingInfo?.vedtakId == null && behandlingInfo?.soknadId != null
+        val erVarselbrev = forsendelseType != ForsendelseType.NOTAT && behandlingInfo?.vedtakId == null && behandlingInfo?.erFattetBeregnet == null
         val erOpprettetGjennomNyLøsning = behandlingInfo?.behandlingId != null
         val erAldersjusteringFattetGjennomNyLøsning = behandlingInfo.erAldersjusteringFattetGjennomNyLøsning()
-        if (dokumentDetaljer.kanBestilles && !erVarselbrev && !erFattetGjennomNyLøsning) {
+        if (forsendelseType != ForsendelseType.NOTAT && dokumentDetaljer.kanBestilles && !erVarselbrev && !erFattetGjennomNyLøsning) {
             return vedtakFattetIBBMHarNokGrunnlag()
         }
         return dokumentDetaljer.kanBestilles ||

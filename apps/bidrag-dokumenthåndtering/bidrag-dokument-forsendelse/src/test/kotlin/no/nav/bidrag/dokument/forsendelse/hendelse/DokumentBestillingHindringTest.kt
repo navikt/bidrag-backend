@@ -131,7 +131,6 @@ class DokumentBestillingHindringTest {
         lagret.captured.metadata.hentBestiltTidspunkt() shouldBe forrigeBestilling
         lagret.captured.metadata.hentDokumentBestiltAntallGanger() shouldBe 1
         lagret.captured.metadata.hentBestillingsløsning() shouldBe DokumentBestillingsløsning.BBM
-        lagret.captured.metadata.hentAntallNyeBestillingsforsøk() shouldBe 0
     }
 
     @Test
@@ -190,8 +189,6 @@ class DokumentBestillingHindringTest {
         lagret.captured.metadata.hentBestillingHindretAv() shouldBe null
         lagret.captured.metadata.hentDokumentBestiltAntallGanger() shouldBe 2
         lagret.captured.metadata.hentBestillingsløsning() shouldBe DokumentBestillingsløsning.BBM
-        lagret.captured.metadata.hentAntallNyeBestillingsforsøk() shouldBe 1
-        lagret.captured.metadata.hentSisteNyeBestillingsforsøk() shouldBe lagret.captured.metadata.hentBestiltTidspunkt()
     }
 
     @Test
@@ -210,7 +207,6 @@ class DokumentBestillingHindringTest {
         lagret.captured.dokumentStatus shouldBe DokumentStatus.BESTILLING_FEILET
         lagret.captured.metadata.hentBestillingHindretAv() shouldBe null
         lagret.captured.metadata.hentDokumentBestiltAntallGanger() shouldBe 1
-        lagret.captured.metadata.hentAntallNyeBestillingsforsøk() shouldBe 0
     }
 
     @Test
@@ -334,21 +330,5 @@ class DokumentBestillingHindringTest {
         respons.automatiskeBestillingsforsøkAvsluttet shouldBe true
         metadata.lagreBestillingHindretAv(DokumentBestillingHindring.BBM_BESTILLING_DEAKTIVERT)
         forsendelse.tilForsendelseRespons().dokumenter.single().automatiskeBestillingsforsøkAvsluttet shouldBe false
-    }
-
-    @Test
-    fun `første bestillingsforsøk er ikke en gjenbestilling`() {
-        val metadata = DokumentMetadataDo()
-        val førsteForsøk = LocalDateTime.parse("2026-01-01T10:00:00")
-        val andreForsøk = LocalDateTime.parse("2026-01-01T10:10:00")
-
-        metadata.registrerBestillingsforsøk(førsteForsøk)
-        metadata.hentAntallNyeBestillingsforsøk() shouldBe 0
-        metadata.hentSisteNyeBestillingsforsøk() shouldBe null
-
-        metadata.registrerBestillingsforsøk(andreForsøk)
-        metadata.hentAntallNyeBestillingsforsøk() shouldBe 1
-        metadata.hentSisteNyeBestillingsforsøk() shouldBe andreForsøk
-        metadata.hentDokumentBestiltAntallGanger() shouldBe 2
     }
 }

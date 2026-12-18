@@ -403,8 +403,8 @@ fun Forsendelse.tilForsendelseRespons(
             dokumentDato = it.dokumentDato,
             status = it.tilDokumentStatusTo(),
             bestillingHindretAv = it.metadata.hentBestillingHindretAv(),
-            antallNyeBestillingsforsøk = it.metadata.hentAntallNyeBestillingsforsøk(),
-            sisteNyeBestillingsforsøk = it.metadata.hentSisteNyeBestillingsforsøk(),
+            antallNyeBestillingsforsøk = it.metadata.hentDokumentBestiltAntallGanger(),
+            sisteNyeBestillingsforsøk = it.metadata.hentBestiltTidspunkt(),
             bestillingsløsning = it.metadata.hentBestillingsløsning(),
             automatiskeBestillingsforsøkAvsluttet =
             it.metadata.hentBestillingHindretAv() == null &&
