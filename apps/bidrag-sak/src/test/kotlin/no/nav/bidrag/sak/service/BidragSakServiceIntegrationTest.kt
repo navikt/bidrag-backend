@@ -85,6 +85,12 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
     @Autowired
     private lateinit var th: TransactionHelper
 
+    @BeforeEach
+    @AfterEach
+    fun nullstillGradering() {
+        every { bidragPersonClient.hentGraderingsinfo(any()) } answers { BidragPersonTestConfig.ingenSkjermet(firstArg()) }
+    }
+
     @Nested
     inner class Saksendepunkter {
         private val forelder = genererPersonident(LocalDate.of(1980, 1, 1))
