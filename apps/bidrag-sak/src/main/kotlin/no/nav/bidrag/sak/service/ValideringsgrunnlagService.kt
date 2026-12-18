@@ -25,7 +25,10 @@ class ValideringsgrunnlagService(
         return Valideringsgrunnlag(
             personer = personer(forespurteRoller, personinformasjon),
             fødselsdatoer = personinformasjon.mapNotNull { (ident, person) -> person?.let { ident to it.fødselsdato } }.toMap(),
-            identer = hentIdenter(forespurteRoller.mapNotNull { it.fødselsnummer?.verdi } + lagredeIdenter),
+            identer = hentIdenter(
+                forespurteRoller.mapNotNull { it.fødselsnummer?.verdi } +
+                    forespurteRoller.mapNotNull { it.rmFødselsnummer()?.verdi } + lagredeIdenter,
+            ),
             landkoder = if (land == null) emptySet() else cachedKodeverkService.hentLandkoder().keys,
         )
     }

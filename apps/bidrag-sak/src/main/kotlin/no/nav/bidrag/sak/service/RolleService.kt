@@ -20,8 +20,8 @@ import no.nav.bidrag.sak.mapper.model.fødselsnummer
 import no.nav.bidrag.sak.mapper.model.harRM
 import no.nav.bidrag.sak.mapper.model.rmFødselsnummer
 import no.nav.bidrag.sak.mapper.model.rmSamhandlerId
-import no.nav.bidrag.sak.mapper.model.tilFødselsdatoMap
 import no.nav.bidrag.sak.mapper.model.type
+import no.nav.bidrag.transport.sak.ReellMottakerType
 import no.nav.bidrag.transport.sak.RolleDto
 import org.springframework.stereotype.Service
 import java.time.LocalDate
@@ -61,11 +61,12 @@ class RolleService(
         val rmFnr = rolleDto.rmFødselsnummer()?.verdi
         val rmSam = rolleDto.rmSamhandlerId()?.verdi
 
-        val rm =
-            lagredeRoller.firstOrNull {
-                it.rolleType == Rolletype.REELMOTTAKER &&
-                    ((rmFnr != null && it.fødselsnummer == rmFnr) || (rmSam != null && it.samhandlerIdent == rmSam))
-            } ?: error("Fant ikke REELMOTTAKER-rolle for rmFnr=$rmFnr rmSam=$rmSam")
+        val mottakerroller = lagredeRoller.filter {
+            it.erReellMottakerMedIdent(rmFnr, rmSam) && it.mottagerErVerge == rolleDto.erVerge()
+        }
+        val rm = mottakerroller.firstOrNull { it.rolleId == barn.rmRolleId }
+            ?: mottakerroller.firstOrNull()
+            ?: error("Fant ikke reell mottaker med forespurt vergestatus")
 
         barn to rm.rolleId
     }
@@ -97,7 +98,15 @@ class RolleService(
             rolle.copy(
                 fødselsnummer = ident ?: rolle.fødselsnummer,
                 foedselsnummer = ident ?: rolle.foedselsnummer,
-                reellMottaker = rolle.reellMottaker?.let { it.copy(ident = gjeldendeReellMottakerIdent(it.ident)) },
+                reellMottaker = rolle.reellMottaker?.let {
+                    it.copy(
+                        ident = when (it.type) {
+                            ReellMottakerType.PERSON -> ReellMottaker(gjeldendeIdent(it.ident.verdi))
+                            ReellMottakerType.SAMHANDLER -> it.ident
+                            null -> gjeldendeReellMottakerIdent(it.ident)
+                        },
+                    )
+                },
                 reellMottager = rolle.reellMottager?.let { gjeldendeReellMottakerIdent(it) },
             )
         }
@@ -131,17 +140,16 @@ class RolleService(
                 }
             }
 
-        val oppdaterteRoller = oppdaterEksiterendeRoller(dtoRollerTilOppdatering, eksisterendeBidragssak)
+        val oppdaterteRoller = oppdaterEksiterendeRoller(dtoRollerTilOppdatering, eksisterendeBidragssak, fødselsdatoer)
         val nyeRolleDtoer = nyeDtoRoller.map { it.rolle }
-        val fødselsdatoerForRoller = berikRequestRolleDtoer.tilFødselsdatoMap()
         val nyeBarn =
             nyeRolleDtoer.mapBarnTilRoller(
-                fødselsdatoerForRoller,
+                fødselsdatoer,
                 finnFørsteLedigeObjektnummer(lagredeRoller),
                 eksisterendeBidragssak,
             )
         val nyeBidragspliktigeOgMottakere =
-            nyeRolleDtoer.mapBpBmTilRoller(fødselsdatoerForRoller, eksisterendeBidragssak)
+            nyeRolleDtoer.mapBpBmTilRoller(fødselsdatoer, eksisterendeBidragssak)
 
         return (oppdaterteRoller + nyeBarn + nyeBidragspliktigeOgMottakere).toSet()
     }
@@ -173,6 +181,7 @@ class RolleService(
     private fun oppdaterEksiterendeRoller(
         dtoRollerTilOppdatering: List<RolleMedFødselsdato>,
         eksisterendeBidragssak: Bidragssak,
+        fødselsdatoer: Map<Personident, LocalDate?>,
     ): List<Rolle> {
         val barnDtoMap =
             dtoRollerTilOppdatering
@@ -182,7 +191,7 @@ class RolleService(
 
         return eksisterendeBidragssak.roller.flatMap { eksisterendeRolle ->
             when (eksisterendeRolle.rolleType) {
-                Rolletype.BARN -> oppdaterBarnRolle(eksisterendeRolle, barnDtoMap[eksisterendeRolle.fødselsnummer], eksisterendeBidragssak)
+                Rolletype.BARN -> oppdaterBarnRolle(eksisterendeRolle, barnDtoMap[eksisterendeRolle.fødselsnummer], eksisterendeBidragssak, fødselsdatoer)
                 Rolletype.BIDRAGSPLIKTIG, Rolletype.BIDRAGSMOTTAKER -> oppdaterBmBpRolle(originalDtoer, eksisterendeRolle)
                 else -> listOf(eksisterendeRolle)
             }
@@ -210,6 +219,7 @@ class RolleService(
         eksisterendeRolle: Rolle,
         dtoTilOppdatering: RolleMedFødselsdato?,
         eksisterendeBidragssak: Bidragssak,
+        fødselsdatoer: Map<Personident, LocalDate?>,
     ): List<Rolle> {
         if (dtoTilOppdatering == null) {
             return listOf(eksisterendeRolle)
@@ -224,59 +234,54 @@ class RolleService(
                 eksisterendeBidragssak.roller.firstOrNull { it.rolleId == rmId && it.rolleType == Rolletype.REELMOTTAKER }
             }
 
-        val rmIdentMatch =
-            nåværendeRm?.let {
-                (ønsketRmFnr != null && it.fødselsnummer == ønsketRmFnr) ||
-                    (ønsketRmSam != null && it.samhandlerIdent == ønsketRmSam)
-            } ?: false
+        val verge = dtoTilOppdatering.harRM && dtoTilOppdatering.rolle.erVerge()
+        eksisterendeRolle.mottagerErVerge = verge
 
-        // Hvis RM i request er lik nåværende RM -> ikke lag ny RM-rolle, ikke nullstill kobling
-        if (dtoTilOppdatering.harRM && rmIdentMatch) {
-            eksisterendeRolle.apply {
-                mottagerErVerge = dtoTilOppdatering.rolle.mottagerErVerge
-            }
-            return listOf(eksisterendeRolle)
-        }
-
-        // Gjenbruk en eksisterende RM-rolle i saken (samme ident), i stedet for å lage ny
-        val eksisterendeRmMedSammeIdent: Rolle? =
-            if (dtoTilOppdatering.harRM) {
-                eksisterendeBidragssak.roller.firstOrNull {
-                    it.rolleType == Rolletype.REELMOTTAKER &&
-                        (
-                            (ønsketRmFnr != null && it.fødselsnummer == ønsketRmFnr) ||
-                                (ønsketRmSam != null && it.samhandlerIdent == ønsketRmSam)
-                            )
-                }
-            } else {
-                null
-            }
-
-        eksisterendeRolle.apply {
-            mottagerErVerge = dtoTilOppdatering.rolle.mottagerErVerge
-            rmRolleId = null
-        }
-
-        // Hvis request ikke har RM: returner kun barn.
         if (!dtoTilOppdatering.harRM) {
+            eksisterendeRolle.rmRolleId = null
             return listOf(eksisterendeRolle)
         }
 
-        // Hvis RM finnes allerede: ikke lag ny RM-rolle og gjenbruk eksisterende RM-rolle med samme ident
-        if (eksisterendeRmMedSammeIdent != null) {
-            return listOf(eksisterendeRolle, eksisterendeRmMedSammeIdent)
+        if (nåværendeRm != null && nåværendeRm.erReellMottakerMedIdent(ønsketRmFnr, ønsketRmSam)) {
+            val delesMedAndre = eksisterendeBidragssak.roller.any {
+                it !== eksisterendeRolle && it.rmRolleId == nåværendeRm.rolleId
+            }
+            if (nåværendeRm.mottagerErVerge == verge || !delesMedAndre) {
+                nåværendeRm.mottagerErVerge = verge
+                return listOf(eksisterendeRolle)
+            }
         }
 
-        // Ellers lag ny RM-rolle
+        val matchendeMottaker = eksisterendeBidragssak.roller.firstOrNull {
+            it.erReellMottakerMedIdent(ønsketRmFnr, ønsketRmSam) && it.mottagerErVerge == verge
+        }
+        eksisterendeRolle.rmRolleId = matchendeMottaker?.rolleId
+        if (matchendeMottaker != null) {
+            return listOf(eksisterendeRolle)
+        }
+
+        val mottakerFødselsdato = dtoTilOppdatering.rmFødselsnummer?.let { mottakerIdent ->
+            val lagretFødselsdato = nåværendeRm
+                ?.takeIf { it.fødselsnummer == mottakerIdent.verdi }
+                ?.fødselsdato
+            lagretFødselsdato ?: fødselsdatoer[mottakerIdent]
+        }
         val nyReellMottaker =
             Rolle(
                 fødselsnummer = ønsketRmFnr,
                 samhandlerIdent = ønsketRmSam,
                 rolleType = Rolletype.REELMOTTAKER,
-                fødselsdato = dtoTilOppdatering.rmFødselsnummer?.let { dtoTilOppdatering.fødselsdato },
+                fødselsdato = mottakerFødselsdato,
+                mottagerErVerge = verge,
                 bidragssak = eksisterendeBidragssak,
             )
 
         return listOf(eksisterendeRolle, nyReellMottaker)
     }
+
+    private fun Rolle.erReellMottakerMedIdent(fødselsnummer: String?, samhandlerIdent: String?): Boolean = rolleType == Rolletype.REELMOTTAKER &&
+        (
+            (fødselsnummer != null && this.fødselsnummer == fødselsnummer) ||
+                (samhandlerIdent != null && this.samhandlerIdent == samhandlerIdent)
+            )
 }

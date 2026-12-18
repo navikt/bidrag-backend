@@ -3,16 +3,20 @@ package no.nav.bidrag.person.consumer
 import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.client.WireMock
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldNotContain
 import no.nav.bidrag.commons.web.HttpHeaderRestTemplate
 import no.nav.bidrag.domene.enums.person.Gradering
 import no.nav.bidrag.domene.ident.Personident
+import no.nav.bidrag.person.model.PdlException
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.springframework.http.HttpStatus
 import org.springframework.web.util.DefaultUriBuilderFactory
 import java.time.LocalDate
 
@@ -75,8 +79,26 @@ class PdlConsumerTest {
         hentGraderinger.values.find { it.tilGradering() == Gradering.STRENGT_FORTROLIG_UTLAND }
     }
 
+    @Test
+    fun `feil ved henting av graderinger inneholder ikke personident`() {
+        val ident = "12345678901"
+        wiremockServer.stubFor(
+            WireMock.post(WireMock.urlEqualTo("/graphql"))
+                .willReturn(WireMock.okJson("""{"data":{"personBolk":[{"ident":"$ident","code":"forbidden","person":null}]}}""")),
+        )
+
+        val feil = shouldThrow<PdlException> {
+            pdlConsumer.hentGraderinger(setOf(Personident(ident)))
+        }
+
+        feil.status shouldBe HttpStatus.FORBIDDEN
+        requireNotNull(feil.message) shouldNotContain ident
+    }
+
     private fun readFile(filnavn: String): String {
         println("__files/pdl/$filnavn")
-        return this::class.java.getResource("/__files/pdl/$filnavn").readText()
+        return requireNotNull(this::class.java.getResource("/__files/pdl/$filnavn")) {
+            "Fant ikke testfil: $filnavn"
+        }.readText()
     }
 }
