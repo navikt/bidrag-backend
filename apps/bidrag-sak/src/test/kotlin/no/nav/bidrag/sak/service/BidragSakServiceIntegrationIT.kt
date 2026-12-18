@@ -15,7 +15,6 @@ import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.ident.ReellMottaker
 import no.nav.bidrag.domene.land.Landkode
-import no.nav.bidrag.domene.organisasjon.Enhetsnummer
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.generer.testdata.person.genererPersonident
 import no.nav.bidrag.sak.SpringTestRunner
@@ -78,7 +77,6 @@ internal class BidragSakServiceIntegrationIT : SpringTestRunner() {
             stubPerson(fnrBM2, LocalDate.now().minusYears(30))
             stubPerson(fnrBP, LocalDate.now().minusYears(30))
 
-            // Myndige barn (18+): må ha RM i request
             stubPerson(fnrBA1, LocalDate.now().minusYears(18).minusDays(1))
             stubPerson(fnrBA2, LocalDate.now().minusYears(18).minusDays(1))
 
@@ -94,7 +92,6 @@ internal class BidragSakServiceIntegrationIT : SpringTestRunner() {
                 bidragssakService
                     .opprettSak(
                         OpprettSakRequest(
-                            Enhetsnummer("1701"),
                             roller =
                             setOf(
                                 RolleDto(fnrBM, Rolletype.BIDRAGSMOTTAKER),
@@ -106,12 +103,10 @@ internal class BidragSakServiceIntegrationIT : SpringTestRunner() {
                         ),
                     ).saksnummer
 
-            // Sak 2 (samhandlere): OGSÅ må BA1/BA2 som er myndige ha RM!
             saksnummerMedSamhandlere =
                 bidragssakService
                     .opprettSak(
                         OpprettSakRequest(
-                            Enhetsnummer("1701"),
                             roller =
                             setOf(
                                 RolleDto(fnrBM2, Rolletype.BIDRAGSMOTTAKER),
@@ -130,8 +125,6 @@ internal class BidragSakServiceIntegrationIT : SpringTestRunner() {
                 OppdaterSakRequest(
                     saksnummer = saksnummer,
                     status = Bidragssakstatus.AK,
-                    ansatt = true,
-                    inhabilitet = true,
                     levdeAdskilt = true,
                     sanertDato = LocalDate.now(),
                     arbeidsfordeling = Arbeidsfordeling.BARNEBORTFØRING,
@@ -145,8 +138,8 @@ internal class BidragSakServiceIntegrationIT : SpringTestRunner() {
 
             val oppdatertSak = bidragssakRepository.findByIdOrThrow(saksnummer.verdi)
             oppdatertSak.status shouldBe Bidragssakstatus.AK
-            oppdatertSak.ansatt shouldBe true
-            oppdatertSak.inhabilitet shouldBe true
+            oppdatertSak.ansatt shouldBe false
+            oppdatertSak.inhabilitet shouldBe false
             oppdatertSak.levdeAdskilt shouldBe true
             oppdatertSak.sanertDato shouldBe LocalDate.now()
             oppdatertSak.arbeidsfordeling shouldBe Arbeidsfordeling.BARNEBORTFØRING
@@ -164,7 +157,7 @@ internal class BidragSakServiceIntegrationIT : SpringTestRunner() {
             val nyttBarnFnr = genererPersonident()
             val rmFnr = genererPersonident()
 
-            stubPerson(nyttBarnFnr, LocalDate.now().minusYears(18).minusDays(1)) // myndig -> må ha RM
+            stubPerson(nyttBarnFnr, LocalDate.now().minusYears(18).minusDays(1))
 
             bidragssakService.oppdaterSak(
                 OppdaterSakRequest(
@@ -311,7 +304,7 @@ internal class BidragSakServiceIntegrationIT : SpringTestRunner() {
         @Test
         fun `skal lagre nytt barn med reell mottager som er samhandler`() {
             val nyttBarnFnr = genererPersonident()
-            stubPerson(nyttBarnFnr, LocalDate.now().minusYears(18).minusDays(1)) // myndig -> må ha RM
+            stubPerson(nyttBarnFnr, LocalDate.now().minusYears(18).minusDays(1))
 
             bidragssakService.oppdaterSak(
                 OppdaterSakRequest(
@@ -423,7 +416,6 @@ internal class BidragSakServiceIntegrationIT : SpringTestRunner() {
             val opprettSak =
                 bidragssakService.opprettSak(
                     OpprettSakRequest(
-                        eierfogd = Enhetsnummer("1701"),
                         kategori = Sakskategori.NASJONAL,
                         konvensjon = Konvensjon.NI,
                         roller =

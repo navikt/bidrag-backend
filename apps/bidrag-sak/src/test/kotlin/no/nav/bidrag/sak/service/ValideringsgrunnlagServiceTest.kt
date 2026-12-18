@@ -10,7 +10,6 @@ import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.ident.ReellMottaker
 import no.nav.bidrag.domene.land.Landkode
-import no.nav.bidrag.domene.organisasjon.Enhetsnummer
 import no.nav.bidrag.generer.testdata.person.genererPersonident
 import no.nav.bidrag.sak.domain.Rolle
 import no.nav.bidrag.sak.integration.kodeverk.CachedKodeverkService
@@ -146,7 +145,25 @@ class ValideringsgrunnlagServiceTest {
         listOf(gammelIdent, nyIdent, bm).forEach { verify(exactly = 1) { identConsumer.hentAlleIdenter(it.verdi) } }
     }
 
+    @Test
+    fun `henter historiske identer for forespurt reell mottaker`() {
+        val barn = genererPersonident()
+        val rm = genererPersonident()
+        val tidligereIdent = genererPersonident()
+        every { identConsumer.hentAlleIdenter(rm.verdi) } returns listOf(rm.verdi, tidligereIdent.verdi)
+        val barnMedRm = RolleDto(
+            type = Rolletype.BARN,
+            fødselsnummer = barn,
+            reellMottaker = ReellMottakerDto(ident = ReellMottaker(rm.verdi)),
+        )
+
+        val grunnlag = service.hentForOpprettelse(opprett(barnMedRm))
+
+        grunnlag.identer[rm.verdi] shouldBe setOf(rm.verdi, tidligereIdent.verdi)
+        verify(exactly = 1) { identConsumer.hentAlleIdenter(rm.verdi) }
+    }
+
     private fun rolle(type: Rolletype, fnr: Personident) = RolleDto(type = type, fødselsnummer = fnr)
 
-    private fun opprett(vararg roller: RolleDto) = OpprettSakRequest(eierfogd = Enhetsnummer("1701"), roller = roller.toSet())
+    private fun opprett(vararg roller: RolleDto) = OpprettSakRequest(roller = roller.toSet())
 }

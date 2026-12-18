@@ -18,6 +18,8 @@ class ValideringsgrunnlagService(
 ) {
     fun hentForOpprettelse(opprettSakRequest: OpprettSakRequest): Valideringsgrunnlag = hent(opprettSakRequest.roller, emptyList(), opprettSakRequest.land)
 
+    fun hentForOpprettelse(roller: Set<RolleDto>, land: Landkode?): Valideringsgrunnlag = hent(roller, emptyList(), land)
+
     fun hentForEndring(lagredeRoller: Collection<Rolle>, forespurteRoller: Collection<RolleDto>, land: Landkode?): Valideringsgrunnlag = hent(forespurteRoller, lagredeRoller.mapNotNull { it.fødselsnummer }, land)
 
     private fun hent(forespurteRoller: Collection<RolleDto>, lagredeIdenter: List<String>, land: Landkode?): Valideringsgrunnlag {
@@ -25,7 +27,10 @@ class ValideringsgrunnlagService(
         return Valideringsgrunnlag(
             personer = personer(forespurteRoller, personinformasjon),
             fødselsdatoer = personinformasjon.mapNotNull { (ident, person) -> person?.let { ident to it.fødselsdato } }.toMap(),
-            identer = hentIdenter(forespurteRoller.mapNotNull { it.fødselsnummer?.verdi } + lagredeIdenter),
+            identer = hentIdenter(
+                forespurteRoller.mapNotNull { it.fødselsnummer?.verdi } +
+                    forespurteRoller.mapNotNull { it.rmFødselsnummer()?.verdi } + lagredeIdenter,
+            ),
             landkoder = if (land == null) emptySet() else cachedKodeverkService.hentLandkoder().keys,
         )
     }
