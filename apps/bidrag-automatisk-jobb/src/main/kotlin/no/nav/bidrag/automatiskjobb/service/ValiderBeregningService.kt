@@ -55,7 +55,13 @@ class ValiderBeregningService(
             return emptyList()
         }
 
-        val vedtak = bidragVedtakConsumer.hentVedtak(vedtaksid)?.justerVedtakstidspunktVedtak()
+        val vedtak = try {
+            bidragVedtakConsumer.hentVedtak(vedtaksid)?.justerVedtakstidspunktVedtak()
+        } catch (e: Exception) {
+            no.nav.bidrag.commons.util.secureLogger.error(e) { "Kunne ikke hente vedtak $vedtaksid for validering" }
+            persistenceService.lagreFeil(vedtaksid, null, "Kunne ikke hente vedtak. Se sikker logg for detaljer.")
+            return emptyList()
+        }
         if (vedtak == null) {
             persistenceService.lagreFeil(vedtaksid, null, "Fant ikke vedtak i bidrag-vedtak")
             return emptyList()
