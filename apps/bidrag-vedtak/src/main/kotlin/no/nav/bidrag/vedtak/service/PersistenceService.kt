@@ -114,6 +114,11 @@ class PersistenceService(
 
     fun hentAlleGrunnlagForVedtak(id: Int): List<Grunnlag> = grunnlagRepository.hentAlleGrunnlagForVedtak(id)
 
+    fun hentVedtaksiderMedMerEnnEttGrunnlag(vedtaksidListe: List<Int>): Set<Int> {
+        if (vedtaksidListe.isEmpty()) return emptySet()
+        return grunnlagRepository.hentVedtaksiderMedMerEnnEttGrunnlag(vedtaksidListe).toSet()
+    }
+
     fun slettAlleGrunnlagForVedtak(vedtakId: Int): Int = grunnlagRepository.slettAlleGrunnlagForVedtak(vedtakId)
 
     fun opprettStønadsendringGrunnlag(stønadsendringGrunnlagBo: StønadsendringGrunnlagBo): StønadsendringGrunnlag {

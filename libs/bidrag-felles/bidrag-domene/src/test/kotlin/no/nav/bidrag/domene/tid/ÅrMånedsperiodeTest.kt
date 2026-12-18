@@ -226,6 +226,42 @@ internal class ÅrMånedsperiodeTest {
     }
 
     @Test
+    fun `omsluttesAvSamlet returnerer true når sammenhengende perioder omslutter perioden`() {
+        val periode = ÅrMånedsperiode(YearMonth.of(2024, 7), null)
+        val perioder =
+            listOf(
+                ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2024, 9)),
+                ÅrMånedsperiode(YearMonth.of(2024, 9), null),
+            )
+
+        periode.omsluttesAvForAllePerioder(perioder) shouldBe true
+    }
+
+    @Test
+    fun `omsluttesAvSamlet returnerer false når periodene har hull`() {
+        val periode = ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2025, 1))
+        val perioder =
+            listOf(
+                ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2024, 8)),
+                ÅrMånedsperiode(YearMonth.of(2024, 9), YearMonth.of(2025, 1)),
+            )
+
+        periode.omsluttesAvForAllePerioder(perioder) shouldBe false
+    }
+
+    @Test
+    fun `omsluttesAvSamlet returnerer true når overlappende perioder dekker perioden`() {
+        val periode = ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2025, 1))
+        val perioder =
+            listOf(
+                ÅrMånedsperiode(YearMonth.of(2024, 1), YearMonth.of(2024, 10)),
+                ÅrMånedsperiode(YearMonth.of(2024, 9), YearMonth.of(2025, 1)),
+            )
+
+        periode.omsluttesAvForAllePerioder(perioder) shouldBe true
+    }
+
+    @Test
     fun `overlapperIStartenAv returnerer true hvis denne perioden overlapper i starten av perioden som sendes inn`() {
         val periodeSomOverlapperStarten = ÅrMånedsperiode(YearMonth.of(2019, 1), YearMonth.of(2019, 1))
         val periode = ÅrMånedsperiode(YearMonth.of(2019, 1), YearMonth.of(2019, 3))

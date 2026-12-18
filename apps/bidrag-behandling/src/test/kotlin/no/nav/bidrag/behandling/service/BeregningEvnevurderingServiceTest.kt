@@ -2,6 +2,7 @@ package no.nav.bidrag.behandling.service
 
 import com.ninjasquad.springmockk.MockkBean
 import io.kotest.assertions.assertSoftly
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
@@ -9,9 +10,6 @@ import io.kotest.matchers.shouldNotBe
 import io.mockk.clearAllMocks
 import io.mockk.every
 import io.mockk.verify
-import no.nav.bidrag.behandling.consumer.BidragBBMConsumer
-import no.nav.bidrag.behandling.consumer.BidragBeløpshistorikkConsumer
-import no.nav.bidrag.behandling.consumer.BidragVedtakConsumer
 import no.nav.bidrag.behandling.transformers.beregning.ValiderBeregning
 import no.nav.bidrag.behandling.transformers.grunnlag.tilGrunnlagsreferanse
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.BehandlingTilGrunnlagMappingV2
@@ -30,7 +28,9 @@ import no.nav.bidrag.behandling.utils.testdata.testdataBarn2
 import no.nav.bidrag.behandling.utils.testdata.testdataHusstandsmedlem1
 import no.nav.bidrag.beregn.barnebidrag.BeregnGebyrApi
 import no.nav.bidrag.beregn.barnebidrag.BeregnSamværsklasseApi
-import no.nav.bidrag.beregn.vedtak.Vedtaksfiltrering
+import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.HentLøpendeBidragService
+import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.LøpendeBidragMedBeregning
+import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.LøpendeBidragPeriodeMedBeregning
 import no.nav.bidrag.commons.service.sjablon.SjablonService
 import no.nav.bidrag.commons.web.mock.stubSjablonProvider
 import no.nav.bidrag.commons.web.mock.stubSjablonService
@@ -47,9 +47,6 @@ import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.LøpendeBidragssak
-import no.nav.bidrag.transport.behandling.belopshistorikk.response.LøpendeBidragssakerResponse
-import no.nav.bidrag.transport.behandling.beregning.felles.BidragBeregningRequestDto
-import no.nav.bidrag.transport.behandling.beregning.felles.BidragBeregningResponsDto
 import no.nav.bidrag.transport.behandling.beregning.felles.BidragBeregningResponsDto.BidragBeregning
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidrag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragGrunnlag
@@ -69,6 +66,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.test.context.junit.jupiter.SpringExtension
+import org.springframework.web.client.HttpClientErrorException
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -76,18 +74,7 @@ import java.time.LocalDateTime
 @ExtendWith(SpringExtension::class)
 class BeregningEvnevurderingServiceTest {
     @MockkBean
-    lateinit var bidragStønadConsumer: BidragBeløpshistorikkConsumer
-
-    @MockkBean
     lateinit var barnebidragGrunnlagInnhenting: BarnebidragGrunnlagInnhenting
-
-    @MockkBean
-    lateinit var bidragVedtakConsumer: BidragVedtakConsumer
-
-    @MockkBean
-    lateinit var bidragBBMConsumer: BidragBBMConsumer
-
-    val beregingVedtaksfiltrering: Vedtaksfiltrering = Vedtaksfiltrering()
 
     lateinit var evnevurderingService: BeregningEvnevurderingService
     lateinit var vedtakGrunnlagMapper: VedtakGrunnlagMapper
@@ -95,6 +82,7 @@ class BeregningEvnevurderingServiceTest {
     lateinit var personService: PersonService
     lateinit var sjablonService: SjablonService
     lateinit var validerBeregning: ValiderBeregning
+    val hentLøpendeBidragService: HentLøpendeBidragService = io.mockk.mockk()
 
     @BeforeEach
     fun init() {
@@ -105,7 +93,7 @@ class BeregningEvnevurderingServiceTest {
         behandlingTilGrunnlagMapping = BehandlingTilGrunnlagMappingV2(personService, BeregnSamværsklasseApi(sjablonService))
 
         evnevurderingService =
-            BeregningEvnevurderingService(bidragStønadConsumer, bidragVedtakConsumer, bidragBBMConsumer, beregingVedtaksfiltrering)
+            BeregningEvnevurderingService(hentLøpendeBidragService)
         vedtakGrunnlagMapper = VedtakGrunnlagMapper(behandlingTilGrunnlagMapping, validerBeregning, evnevurderingService, barnebidragGrunnlagInnhenting, personService, BeregnGebyrApi(sjablonService))
         stubSjablonProvider()
         initMockTestdata()
@@ -164,47 +152,64 @@ class BeregningEvnevurderingServiceTest {
         }
 
         verify(exactly = 1) {
-            bidragBBMConsumer.hentBeregning(
-                withArg {
-                    it.hentBeregningerFor shouldHaveSize 3
-                    it.hentBeregningerFor[0].personidentBarn shouldBe Personident(testdataBarn1.ident)
-                    it.hentBeregningerFor[0].søknadsid shouldBe SOKNAD_ID.toString()
-                    it.hentBeregningerFor[1].personidentBarn shouldBe Personident(testdataBarn2.ident)
-                    it.hentBeregningerFor[1].søknadsid shouldBe SOKNAD_ID_2.toString()
-                    it.hentBeregningerFor[2].personidentBarn shouldBe Personident(testdataHusstandsmedlem1.ident)
-                    it.hentBeregningerFor[2].søknadsid shouldBe SOKNAD_ID_3.toString()
-                },
-            )
+            hentLøpendeBidragService.hentLøpendeBidragForPeriode(Personident(testdataBP.ident), ÅrMånedsperiode(behandling.virkningstidspunkt!!, behandling.virkningstidspunkt!!.plusMonths(1)))
         }
-        verify(exactly = 3) { bidragVedtakConsumer.hentVedtakForStønad(any()) }
+    }
+
+    @Test
+    fun `skal hente løpende bidrag for måneden med virkningstidspunkt`() {
+        val dato = LocalDate.of(2024, 7, 17)
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(
+            typeBehandling = TypeBehandling.SÆRBIDRAG,
+            generateId = true,
+            virkningstidspunkt = dato,
+        )
+
+        val resultat = evnevurderingService.hentLøpendeBidragForBehandling(behandling)
+
+        resultat.løpendeBidragsaker.map { it.løpendeBeløp } shouldBe listOf(BigDecimal(5111), BigDecimal(5222), BigDecimal(5333))
         verify(exactly = 1) {
-            bidragVedtakConsumer.hentVedtakForStønad(
-                match {
-                    it.type == Stønadstype.BIDRAG && it.kravhaver == Personident(testdataBarn1.ident)
-                },
-            )
+            hentLøpendeBidragService.hentLøpendeBidragForPeriode(Personident(testdataBP.ident), ÅrMånedsperiode(java.time.YearMonth.of(2024, 7), java.time.YearMonth.of(2024, 7).plusMonths(1)))
         }
-        verify(exactly = 1) {
-            bidragVedtakConsumer.hentVedtakForStønad(
-                match {
-                    it.type == Stønadstype.BIDRAG && it.kravhaver == Personident(testdataBarn2.ident)
-                },
-            )
-        }
-        verify(exactly = 1) {
-            bidragVedtakConsumer.hentVedtakForStønad(
-                match {
-                    it.type == Stønadstype.BIDRAG18AAR && it.kravhaver == Personident(testdataHusstandsmedlem1.ident)
-                },
-            )
-        }
-        verify(exactly = 1) {
-            bidragStønadConsumer.hentLøpendeBidrag(
-                withArg {
-                    it.skyldner shouldBe Personident(testdataBP.ident)
-                },
-            )
-        }
+    }
+
+    @Test
+    fun `skal avvise beregning når virkningstidspunkt mangler`() {
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(typeBehandling = TypeBehandling.SÆRBIDRAG)
+        behandling.virkningstidspunkt = null
+
+        shouldThrow<HttpClientErrorException> {
+            evnevurderingService.hentLøpendeBidragForBehandling(behandling)
+        }.statusCode shouldBe org.springframework.http.HttpStatus.BAD_REQUEST
+        verify(exactly = 0) { hentLøpendeBidragService.hentLøpendeBidragForPeriode(any(), any()) }
+    }
+
+    @Test
+    fun `skal koble beregning til riktig sak og stønadstype for samme barn`(): Unit = vedtakGrunnlagMapper.run {
+        val opprinnelig = testLøpendeBidrag().first()
+        val annenSak = opprinnelig.copy(
+            sak = Saksnummer("9999999"),
+            periodeListe = opprinnelig.periodeListe.map {
+                it.copy(beregning = it.beregning!!.copy(beregnetBeløp = BigDecimal(2200)))
+            },
+        )
+        val annenType = opprinnelig.copy(
+            type = Stønadstype.BIDRAG18AAR,
+            periodeListe = opprinnelig.periodeListe.map {
+                it.copy(beregning = it.beregning!!.copy(beregnetBeløp = BigDecimal(3300)))
+            },
+        )
+        every { hentLøpendeBidragService.hentLøpendeBidragForPeriode(any(), any()) } returns listOf(opprinnelig, annenSak, annenType)
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(typeBehandling = TypeBehandling.SÆRBIDRAG)
+
+        val grunnlag = evnevurderingService.hentLøpendeBidragForBehandling(behandling)
+            .tilGrunnlagDto(behandling.tilPersonobjekter())
+            .single { it.type == Grunnlagstype.LØPENDE_BIDRAG }
+            .innholdTilObjekt<LøpendeBidragGrunnlag>()
+
+        grunnlag.løpendeBidragListe.single { it.saksnummer == opprinnelig.sak && it.type == Stønadstype.BIDRAG }.beregnetBeløp shouldBe BigDecimal(4515)
+        grunnlag.løpendeBidragListe.single { it.saksnummer == annenSak.sak }.beregnetBeløp shouldBe BigDecimal(2200)
+        grunnlag.løpendeBidragListe.single { it.type == Stønadstype.BIDRAG18AAR }.beregnetBeløp shouldBe BigDecimal(3300)
     }
 
     @Test
@@ -256,26 +261,14 @@ class BeregningEvnevurderingServiceTest {
     }
 
     @Test
-    fun `skal opprette grunnlag for løpende bidrag hvis vedtakfilter returnerer null`(): Unit = vedtakGrunnlagMapper.run {
-        val response = opprettVedtakForStønadRespons(testdataBarn2.ident, Stønadstype.BIDRAG)
-        every {
-            bidragVedtakConsumer.hentVedtakForStønad(
-                coMatch {
-                    it.kravhaver.verdi == testdataBarn2.ident
-                },
-            )
-        } returns
-            response.copy(
-                vedtakListe =
-                listOf(
-                    response.vedtakListe.first().copy(
-                        stønadsendring =
-                        response.vedtakListe.first().stønadsendring.copy(
-                            beslutning = Beslutningstype.STADFESTELSE,
-                        ),
-                    ),
-                ),
-            )
+    fun `skal opprette grunnlag for løpende bidrag uten tilhørende beregning`(): Unit = vedtakGrunnlagMapper.run {
+        every { hentLøpendeBidragService.hentLøpendeBidragForPeriode(any(), any()) } returns testLøpendeBidrag().map {
+            if (it.kravhaver.verdi == testdataBarn2.ident) {
+                it.copy(periodeListe = it.periodeListe.map { periode -> periode.copy(beregning = null) })
+            } else {
+                it
+            }
+        }
 
         val behandling = opprettGyldigBehandlingForBeregningOgVedtak(typeBehandling = TypeBehandling.SÆRBIDRAG, generateId = true)
         val resultat = evnevurderingService.hentLøpendeBidragForBehandling(behandling).tilGrunnlagDto(behandling.tilPersonobjekter())
@@ -312,8 +305,8 @@ class BeregningEvnevurderingServiceTest {
     @Test
     fun `skal opprette grunnlag for løpende bidrag hvis BP ikke har noen løpende bidrag`(): Unit = vedtakGrunnlagMapper.run {
         every {
-            bidragStønadConsumer.hentLøpendeBidrag(any())
-        } returns LøpendeBidragssakerResponse(emptyList())
+            hentLøpendeBidragService.hentLøpendeBidragForPeriode(any(), any())
+        } returns emptyList()
 
         val behandling = opprettGyldigBehandlingForBeregningOgVedtak(typeBehandling = TypeBehandling.SÆRBIDRAG, generateId = true)
         val resultat = evnevurderingService.hentLøpendeBidragForBehandling(behandling).tilGrunnlagDto(behandling.tilPersonobjekter())
@@ -329,8 +322,8 @@ class BeregningEvnevurderingServiceTest {
     @Test
     fun `skal opprette grunnlag for løpende bidrag hvis det ikke finnes noen beregning i BBM`(): Unit = vedtakGrunnlagMapper.run {
         every {
-            bidragBBMConsumer.hentBeregning(any())
-        } returns BidragBeregningResponsDto(emptyList())
+            hentLøpendeBidragService.hentLøpendeBidragForPeriode(any(), any())
+        } returns testLøpendeBidrag().map { it.copy(periodeListe = it.periodeListe.map { periode -> periode.copy(beregning = null) }) }
 
         val behandling = opprettGyldigBehandlingForBeregningOgVedtak(typeBehandling = TypeBehandling.SÆRBIDRAG, generateId = true)
         val resultat = evnevurderingService.hentLøpendeBidragForBehandling(behandling).tilGrunnlagDto(behandling.tilPersonobjekter())
@@ -375,60 +368,28 @@ class BeregningEvnevurderingServiceTest {
     }
 
     private fun initMockTestdata() {
-        every { bidragStønadConsumer.hentLøpendeBidrag(any()) } returns
-            LøpendeBidragssakerResponse(
-                listOf(
-                    opprettLøpendeBidraggsak(testdataBarn1.ident, Stønadstype.BIDRAG).copy(
-                        løpendeBeløp = BigDecimal(5111),
-                    ),
-                    opprettLøpendeBidraggsak(testdataBarn2.ident, Stønadstype.BIDRAG).copy(
-                        løpendeBeløp = BigDecimal(5222),
-                    ),
-                    opprettLøpendeBidraggsak(testdataHusstandsmedlem1.ident, Stønadstype.BIDRAG18AAR).copy(
-                        løpendeBeløp = BigDecimal(5333),
-                    ),
+        every { hentLøpendeBidragService.hentLøpendeBidragForPeriode(any(), any()) } returns testLøpendeBidrag()
+    }
+
+    private fun testLøpendeBidrag(): List<LøpendeBidragMedBeregning> = listOf(
+        Triple(testdataBarn1.ident, Stønadstype.BIDRAG, BigDecimal(5111)),
+        Triple(testdataBarn2.ident, Stønadstype.BIDRAG, BigDecimal(5222)),
+        Triple(testdataHusstandsmedlem1.ident, Stønadstype.BIDRAG18AAR, BigDecimal(5333)),
+    ).map { (ident, type, beløp) ->
+        LøpendeBidragMedBeregning(
+            sak = Saksnummer(SAKSNUMMER),
+            type = type,
+            kravhaver = Personident(ident),
+            periodeListe = listOf(
+                LøpendeBidragPeriodeMedBeregning(
+                    periode = ÅrMånedsperiode(java.time.YearMonth.of(2024, 1), null),
+                    løpendeBeløp = beløp,
+                    valutakode = "NOK",
+                    beregning = opprettBidragBeregning(ident, type),
+                    periodeVedtaksid = 1,
                 ),
-            )
-
-        every {
-            bidragVedtakConsumer.hentVedtakForStønad(
-                coMatch {
-                    it.kravhaver.verdi == testdataBarn1.ident
-                },
-            )
-        } returns
-            opprettVedtakForStønadRespons(testdataBarn1.ident, Stønadstype.BIDRAG)
-
-        every {
-            bidragVedtakConsumer.hentVedtakForStønad(
-                coMatch {
-                    it.kravhaver.verdi == testdataBarn2.ident
-                },
-            )
-        } returns
-            opprettVedtakForStønadRespons(testdataBarn2.ident, Stønadstype.BIDRAG)
-
-        every {
-            bidragVedtakConsumer.hentVedtakForStønad(
-                coMatch {
-                    it.kravhaver.verdi == testdataHusstandsmedlem1.ident
-                },
-            )
-        } returns
-            opprettVedtakForStønadRespons(testdataHusstandsmedlem1.ident, Stønadstype.BIDRAG18AAR)
-
-        every {
-            bidragVedtakConsumer.hentVedtak(any())
-        } returns null
-
-        every { bidragBBMConsumer.hentBeregning(any()) } answers {
-            val request = it.invocation.args[0] as BidragBeregningRequestDto
-            BidragBeregningResponsDto(
-                request.hentBeregningerFor.map {
-                    opprettBidragBeregning(it.personidentBarn.verdi, it.stønadstype)
-                },
-            )
-        }
+            ),
+        )
     }
 }
 
