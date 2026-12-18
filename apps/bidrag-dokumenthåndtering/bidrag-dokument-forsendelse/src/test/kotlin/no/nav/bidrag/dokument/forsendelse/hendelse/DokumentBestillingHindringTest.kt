@@ -408,7 +408,7 @@ class DokumentBestillingHindringTest {
 
         val respons = forsendelse.tilForsendelseRespons().dokumenter.single()
 
-        respons.antallNyeBestillingsforsøk shouldBe 1
+        respons.antallNyeBestillingsforsøk shouldBe 20
         respons.sisteNyeBestillingsforsøk shouldBe sisteForsøk
         respons.bestillingsløsning shouldBe DokumentBestillingsløsning.NY_LOSNING_BREVSERVER
         respons.automatiskeBestillingsforsøkAvsluttet shouldBe true

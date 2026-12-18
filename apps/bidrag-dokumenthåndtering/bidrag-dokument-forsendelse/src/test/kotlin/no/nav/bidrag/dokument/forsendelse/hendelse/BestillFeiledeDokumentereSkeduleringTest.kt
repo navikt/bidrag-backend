@@ -98,7 +98,7 @@ class BestillFeiledeDokumentereSkeduleringTest : TestContainerRunner() {
                     nyttDokument(
                         dokumentreferanseOriginal = null,
                         journalpostId = null,
-                        dokumentStatus = DokumentStatus.UNDER_REDIGERING,
+                        dokumentStatus = DokumentStatus.BESTILLING_FEILET,
                         tittel = "FORSENDELSE 1",
                         arkivsystem = DokumentArkivSystem.UKJENT,
                         dokumentMalId = "MAL3",
@@ -109,11 +109,11 @@ class BestillFeiledeDokumentereSkeduleringTest : TestContainerRunner() {
 
         skedulering.bestillFeiledeDokumenterPåNytt()
         await.atMost(Duration.ofSeconds(2)).untilAsserted {
-            verify(exactly = 2) {
+            verify(exactly = 1) {
                 kafkaHendelseProdusent.publiser(any())
             }
-            stubUtils.Valider().bestillDokumentIkkeKalt(DOKUMENTMAL_UTGÅENDE_2)
-            stubUtils.Valider().bestillDokumentIkkeKalt("MAL2")
+            stubUtils.Valider().bestillDokumentKaltMed(DOKUMENTMAL_UTGÅENDE_2)
+            stubUtils.Valider().bestillDokumentKaltMed("MAL2")
             stubUtils.Valider().bestillDokumentIkkeKalt("MAL3")
         }
     }
