@@ -104,6 +104,11 @@ class DokumentMetadataCollector(
                 .takeIf { it.inneholderDatagrunnlag(DataGrunnlag.ROLLER) }
                 ?.let { hentRolleData(forespørsel, dokumentMal) }
                 ?: Roller(),
+            rollerV2 =
+            dokumentMal
+                .takeIf { it.inneholderDatagrunnlag(DataGrunnlag.ROLLER) }
+                ?.let { hentRolleDataV2(forespørsel, dokumentMal) }
+                ?: emptyList(),
             vedtakDetaljer =
             dokumentMal
                 .takeIf { it.inneholderDatagrunnlag(DataGrunnlag.VEDTAK) }
