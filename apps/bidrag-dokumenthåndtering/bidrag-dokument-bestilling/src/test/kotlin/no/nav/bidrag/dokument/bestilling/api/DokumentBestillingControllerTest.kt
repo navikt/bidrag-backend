@@ -127,8 +127,8 @@ class DokumentBestillingControllerTest : AbstractControllerTest() {
         responseDokumentMalerBucket["FARSKAP_PROVETAKING_FARSKAP"]!!.statiskInnhold shouldBe true
         responseDokumentMalerBucket["FARSKAP_PROVETAKING_FARSKAP"]!!.innholdType shouldBe DokumentMalType.SKJEMA
 
-        responseDokumentMalerBrevserver.filter { it.value.kreverBehandling } shouldHaveSize 4
-        responseDokumentMalerBrevserver.filter { it.value.kreverVedtak } shouldHaveSize 30
+        responseDokumentMalerBrevserver.filter { it.value.kreverBehandling } shouldHaveSize 2
+        responseDokumentMalerBrevserver.filter { it.value.kreverVedtak } shouldHaveSize 21
     }
 
     @Test

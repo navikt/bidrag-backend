@@ -195,6 +195,7 @@
     "kode": "BI01B50",
     "tittel": "Klage - Vedtak barnebidrag",
     "type": "VEDTAK",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -203,6 +204,7 @@
     "kode": "BI01G50",
     "tittel": "Klage - vedtak innkreving",
     "type": "VEDTAK",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -211,6 +213,7 @@
     "kode": "BI01S20",
     "tittel": "Nav har mottatt klage på vedtak",
     "type": "VARSEL",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -219,6 +222,7 @@
     "kode": "BI01S21",
     "tittel": "Du har klaget på vedtaket",
     "type": "VARSEL",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -227,6 +231,7 @@
     "kode": "BI01S60",
     "tittel": "Klagen er sendt til Nav klageinstans",
     "type": "VARSEL",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -235,6 +240,7 @@
     "kode": "BI01S61",
     "tittel": "Innhenting opplysninger paragraf 10 i barnelova",
     "type": "VARSEL",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -243,6 +249,7 @@
     "kode": "BI01S64",
     "tittel": "Varsel klage fvt 35",
     "type": "VARSEL",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -251,6 +258,7 @@
     "kode": "BI01S65",
     "tittel": "Varsel om motregning",
     "type": "VARSEL",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -259,6 +267,7 @@
     "kode": "BI01B10",
     "tittel": "Opphørsvedtak",
     "type": "VEDTAK",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -268,6 +277,7 @@
     "beskrivelse": "Varsel om fastsettelse begrenset revurdering barnebidrag",
     "tittel": "Vi skal fastsette barnebidraget",
     "type": "VARSEL",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -286,6 +296,7 @@
     "beskrivelse": "Vedtak begrenset revurdering",
     "tittel": "Vedtak barnebidrag",
     "type": "VEDTAK",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -322,6 +333,7 @@
     "kode": "BI01S31",
     "tittel": "Fasts. eget tiltak uten innkr varsel til partene",
     "type": "VARSEL",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -330,6 +342,7 @@
     "kode": "BI01S32",
     "tittel": "Fastsettelse eget tiltak varsel til Bidragsmottaker",
     "type": "VARSEL",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -338,6 +351,7 @@
     "kode": "BI01S33",
     "tittel": "Endring varsel eget tiltak pga 25%",
     "type": "VARSEL",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -346,6 +360,7 @@
     "kode": "BI01S34",
     "tittel": "Endring varsel eget tiltak pga barnetillegg",
     "type": "VARSEL",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -355,6 +370,7 @@
     "beskrivelse": "Varsel om endring av barnebidraget på grunn av forholdsmessig fordeling",
     "tittel": "Vi skal endre barnebidraget",
     "type": "VARSEL",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -363,6 +379,7 @@
     "kode": "BI01S36",
     "tittel": "Endring varsel eget tiltak pga forsørgingstillegg",
     "type": "VARSEL",
+    "enabled": true,
     "støttetSpråk": [
       "NB"
     ]
@@ -975,6 +992,7 @@
     "kode": "BI01B05",
     "tittel": "Vedtak automatisk justering av barnebidrag",
     "batchbrev": true,
+    "enabled": true,
     "type": "VEDTAK",
     "støttetSpråk": [
       "NB"

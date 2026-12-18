@@ -458,7 +458,7 @@ class OpprettForsendelseKontrollerTest : KontrollerTestRunner() {
                     behandlingInfo =
                     BehandlingInfoDto(
                         soknadId = soknadId,
-                        erFattetBeregnet = true,
+                        erFattetBeregnet = false,
                         soknadFra = SøktAvType.BIDRAGSMOTTAKER,
                         stonadType = Stønadstype.EKTEFELLEBIDRAG,
                         vedtakType = Vedtakstype.FASTSETTELSE,
