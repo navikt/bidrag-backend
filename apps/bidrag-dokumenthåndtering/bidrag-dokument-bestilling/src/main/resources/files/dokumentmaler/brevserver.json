@@ -796,7 +796,7 @@
   {
     "kode": "BI01S04",
     "tittel": "Nav har mottatt søknad om særbidrag",
-    "type": "VARSEL_STANDARD",
+    "type": "VARSEL",
     "enabled": true,
     "kreverEkstraData": [
       "SJABLON"
@@ -808,7 +808,7 @@
   {
     "kode": "BI01S18",
     "tittel": "Du har søkt om særbidrag",
-    "type": "VARSEL_STANDARD",
+    "type": "VARSEL",
     "enabled": true,
     "kreverEkstraData": [
       "SJABLON"
