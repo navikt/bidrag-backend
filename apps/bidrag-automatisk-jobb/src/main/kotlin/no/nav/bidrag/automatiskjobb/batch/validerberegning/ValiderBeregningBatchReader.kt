@@ -20,7 +20,7 @@ class ValiderBeregningBatchReader(
     private var side: Iterator<Int> = emptyList<Int>().iterator()
 
     override fun beforeStep(stepExecution: StepExecution) {
-        val params = stepExecution.jobParameters
+        val params = stepExecution.jobExecution.jobParameters
         sisteVedtaksid = params.getString(PARAM_FRA_VEDTAKSID)?.toIntOrNull() ?: 0
         fraVedtakstidspunkt = params.getString(PARAM_FRA_VEDTAKSTIDSPUNKT)?.let(LocalDate::parse)
         maksAntall = params.getString(PARAM_MAKS_ANTALL)?.toIntOrNull()
@@ -83,7 +83,7 @@ class ValiderBeregningBatchReader(
     }
 
     companion object {
-        const val DEFAULT_PAGE_SIZE = 50000
+        const val DEFAULT_PAGE_SIZE = 100
         const val PARAM_FRA_VEDTAKSID = "fraVedtaksid"
         const val PARAM_FRA_VEDTAKSTIDSPUNKT = "fraVedtakstidspunkt"
         const val PARAM_MAKS_ANTALL = "maksAntall"
