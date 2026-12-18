@@ -2923,6 +2923,85 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
 
     @Test
     @Suppress("NonAsciiCharacters")
+    fun `skal filtrere bort manuelle vedtak fattet etter gyldigTidspunkt ved historisk oppslag`() {
+        val beregningsperiode = ÅrMånedsperiode(YearMonth.of(2024, 5), YearMonth.of(2025, 6))
+        val bidragspliktigIdent = Personident(personIdentBidragspliktig)
+        val gyldigTidspunkt = LocalDateTime.of(2024, 8, 1, 12, 0)
+        val eldreBbmVedtak = opprettManueltBbmVedtakForBarn1(
+            vedtaksid = 1,
+            søknadsid = "101",
+            vedtakstidspunkt = LocalDateTime.of(2023, 5, 1, 10, 0),
+            fom = YearMonth.of(2023, 5),
+            beløp = BigDecimal(2400),
+        )
+        val fremtidigBehandlingVedtak = opprettManueltBehandlingVedtakForBarn1(
+            vedtaksid = 3,
+            vedtakstidspunkt = LocalDateTime.of(2024, 9, 15, 10, 0),
+            fom = YearMonth.of(2024, 5),
+            beløp = BigDecimal(32450),
+        )
+        val indeksreguleringsVedtak = opprettAutomatiskVedtakDto(
+            vedtaksid = 10,
+            type = Vedtakstype.INDEKSREGULERING,
+            vedtakstidspunkt = LocalDateTime.of(2024, 7, 1, 8, 0),
+            fom = YearMonth.of(2024, 7),
+            beløp = BigDecimal(2500),
+        )
+
+        val historiskeLøpendeBidrag = listOf(
+            LøpendeBidrag(
+                sak = Saksnummer(saksnummer),
+                type = Stønadstype.BIDRAG,
+                kravhaver = Personident(personIdentSøknadsbarn1),
+                mottaker = Personident(personIdentBidragsmottaker),
+                periodeListe = listOf(
+                    BidragPeriode(
+                        periode = ÅrMånedsperiode(YearMonth.of(2024, 7), null),
+                        vedtaksid = 10,
+                        løpendeBeløp = BigDecimal(2500),
+                        valutakode = "NOK",
+                    ),
+                ),
+            ),
+        )
+        every { vedtakService.finnAlleManuelleVedtakForBp(any()) } returns listOf(eldreBbmVedtak, fremtidigBehandlingVedtak)
+        every { vedtakService.hentVedtak(vedtaksId = 10) } returns indeksreguleringsVedtak
+        mockBeregningerFraBBM(
+            listOf(
+                BidragBeregningResponsDto.BidragBeregning(
+                    periode = ÅrMånedsperiode(YearMonth.of(2023, 5), null),
+                    saksnummer = saksnummer,
+                    personidentBarn = Personident(personIdentSøknadsbarn1),
+                    datoSøknad = SØKNAD_MOTTATT_DATO,
+                    beregnetBeløp = BigDecimal(2400),
+                    faktiskBeløp = BigDecimal(2400),
+                    beløpSamvær = BigDecimal.ZERO,
+                    stønadstype = Stønadstype.BIDRAG,
+                    samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
+                    vedtaksid = null,
+                    erVedtakKildeBBM = true,
+                ),
+            ),
+        )
+
+        val resultat = hentLøpendeBidragService.hentLøpendeBidragMedBeregning(
+            bpIdent = bidragspliktigIdent,
+            løpendeBidrag = historiskeLøpendeBidrag,
+            beregningsperiode = beregningsperiode,
+            gyldigTidspunkt = gyldigTidspunkt,
+        )
+
+        val periode = resultat.single().periodeListe.single()
+        assertSoftly(periode) {
+            beregning.shouldNotBeNull()
+            beregning.vedtaksid shouldBe 1
+            beregning.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
+        }
+        verify(exactly = 0) { vedtakService.hentVedtak(vedtaksId = 3) }
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
     fun `skal stoppe ved manuelt vedtak uten beregning og ikke falle tilbake til eldre beregnet vedtak ved indeksregulering`() {
         val beregningsperiode = ÅrMånedsperiode(YearMonth.of(2024, 5), YearMonth.of(2025, 6))
         val bidragspliktigIdent = Personident(personIdentBidragspliktig)

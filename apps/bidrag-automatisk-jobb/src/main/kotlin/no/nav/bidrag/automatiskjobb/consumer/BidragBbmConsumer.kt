@@ -7,26 +7,50 @@ import no.nav.bidrag.transport.behandling.beregning.felles.BidragBeregningRespon
 import no.nav.bidrag.transport.behandling.beregning.felles.HentBeregningForSøknaderRequest
 import no.nav.bidrag.transport.behandling.beregning.felles.HentBeregningForSøknaderRespons
 import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.retry.annotation.Backoff
+import org.springframework.retry.annotation.Retryable
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestTemplate
+import org.springframework.web.util.UriComponentsBuilder
+import java.net.URI
 
-/**
- * Denne consumeren er kun opprettet for å blidgjøre vedtakService i bidrag-beregn-forskudd
- */
 @Component
 class BidragBbmConsumer(
+    @param:Value($$"${BIDRAG_BBM_URL}") private val bidragBbmUrl: URI,
     @Qualifier("azure") restTemplate: RestTemplate,
 ) : AbstractRestClient(restTemplate, "bidrag-bbm"),
     BeregningBBMConsumer {
-    override fun hentBeregning(request: BidragBeregningRequestDto): BidragBeregningResponsDto {
-        TODO("Not yet implemented")
-    }
+    private val bidragBbmUri
+        get() = UriComponentsBuilder.fromUri(bidragBbmUrl).pathSegment("api", "beregning")
 
-    override fun hentAlleBeregninger(request: BidragBeregningRequestDto): BidragBeregningResponsDto {
-        TODO("Not yet implemented")
-    }
+    @Retryable(
+        value = [Exception::class],
+        maxAttempts = 3,
+        backoff = Backoff(delay = 200, maxDelay = 1000, multiplier = 2.0),
+    )
+    override fun hentBeregning(request: BidragBeregningRequestDto): BidragBeregningResponsDto = postForNonNullEntity(
+        bidragBbmUri.build().toUri(),
+        request,
+    )
 
-    override fun hentBeregningForSøknader(request: HentBeregningForSøknaderRequest): HentBeregningForSøknaderRespons {
-        TODO("Not yet implemented")
-    }
+    @Retryable(
+        value = [Exception::class],
+        maxAttempts = 3,
+        backoff = Backoff(delay = 200, maxDelay = 1000, multiplier = 2.0),
+    )
+    override fun hentAlleBeregninger(request: BidragBeregningRequestDto): BidragBeregningResponsDto = postForNonNullEntity(
+        bidragBbmUri.pathSegment("alleberegningerogsamvar").build().toUri(),
+        request,
+    )
+
+    @Retryable(
+        value = [Exception::class],
+        maxAttempts = 3,
+        backoff = Backoff(delay = 200, maxDelay = 1000, multiplier = 2.0),
+    )
+    override fun hentBeregningForSøknader(request: HentBeregningForSøknaderRequest): HentBeregningForSøknaderRespons = postForNonNullEntity(
+        bidragBbmUri.pathSegment("soknader").build().toUri(),
+        request,
+    )
 }
