@@ -1,7 +1,6 @@
 package no.nav.bidrag.vedtak.persistence.repository
 
 import no.nav.bidrag.vedtak.persistence.entity.Grunnlag
-import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
@@ -21,27 +20,13 @@ interface GrunnlagRepository : JpaRepository<Grunnlag, Int> {
     fun hentVedtaksiderMedMerEnnEttGrunnlag(@Param("vedtaksidListe") vedtaksidListe: List<Int>): List<Int>
 
     @Query(
-        """
-        select distinct gr.vedtak.id
-        from Grunnlag gr
-        where gr.type = :grunnlagstype
-          and gr.vedtak.vedtakstidspunkt is not null
-          and gr.vedtak.id > :fraVedtaksid
-        order by gr.vedtak.id asc
-        """,
-    )
-    fun hentVedtaksiderMedGrunnlagstype(
-        @Param("grunnlagstype") grunnlagstype: String,
-        @Param("fraVedtaksid") fraVedtaksid: Int,
-        pageable: Pageable,
-    ): List<Int>
-
-    @Query(
         value = """
+        -- Begrens vedtaksvinduet før vedtak som er relevant markeres. 
+        -- Da kan siste skannede vedtaksid flytte markøren videre selv om et helt vindu inneholder vedtak som ikke er relevant.
         with vedtaksvindu as (
             select vedtaksid, vedtakstidspunkt
             from vedtak
-            where vedtaksid > :fraVedtaksid
+            where vedtaksid > :fraVedtaksid and kildeapplikasjon like 'bidrag-behandling%'
               and (cast(:fraVedtakstidspunkt as timestamp) is null or vedtakstidspunkt >= cast(:fraVedtakstidspunkt as timestamp))
             order by vedtaksid
             limit :scanSize
@@ -72,28 +57,17 @@ interface GrunnlagRepository : JpaRepository<Grunnlag, Int> {
                 where e.vedtaksid = v.vedtaksid and e.type in ('SÆRBIDRAG', 'SÆRTILSKUDD', 'SAERTILSKUDD')
               )
             )
-          )) as "kandidat"
+          )) as "harLøpendeBidrag"
         from vedtaksvindu v
         order by v.vedtaksid
         """,
         nativeQuery = true,
     )
-    fun skannVedtaksiderForValideringAvLøpendeBidrag(
+    fun hentVedtaksiderForValideringAvLøpendeBidrag(
         @Param("fraVedtaksid") fraVedtaksid: Int,
         @Param("fraVedtakstidspunkt") fraVedtakstidspunkt: LocalDateTime?,
-        @Param("scanSize") scanSize: Int,
+        @Param("scanSize") limit: Int,
     ): List<SkannetVedtak>
-
-    @Query(
-        """
-        select min(v.id)
-        from Vedtak v
-        where v.vedtakstidspunkt >= :fraVedtakstidspunkt
-        """,
-    )
-    fun finnFørsteVedtaksidFraVedtakstidspunkt(
-        @Param("fraVedtakstidspunkt") fraVedtakstidspunkt: LocalDateTime,
-    ): Int?
 
     @Modifying
     @Query(
@@ -104,5 +78,5 @@ interface GrunnlagRepository : JpaRepository<Grunnlag, Int> {
 
 interface SkannetVedtak {
     val vedtaksid: Int
-    val kandidat: Boolean
+    val harLøpendeBidrag: Boolean
 }

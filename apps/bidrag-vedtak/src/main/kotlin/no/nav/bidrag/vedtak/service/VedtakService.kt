@@ -8,7 +8,6 @@ import no.nav.bidrag.commons.service.organisasjon.SaksbehandlernavnProvider
 import no.nav.bidrag.commons.util.IdentUtils
 import no.nav.bidrag.commons.util.sanitizeForLog
 import no.nav.bidrag.commons.util.secureLogger
-import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.vedtak.BehandlingsrefKilde
 import no.nav.bidrag.domene.enums.vedtak.Beslutningstype
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
@@ -91,35 +90,22 @@ class VedtakService(
 
     fun hentAlleVedtaksforslagIder(limit: Int): List<Int> = persistenceService.hentAlleVedtaksforslagIder(limit)
 
-    fun hentVedtaksiderMedGrunnlagstype(
-        grunnlagstype: Grunnlagstype,
-        fraVedtaksid: Int,
-        limit: Int,
-    ): List<Int> = persistenceService.hentVedtaksiderMedGrunnlagstype(grunnlagstype, fraVedtaksid, limit.coerceIn(1, 1000))
-
     fun hentVedtaksiderForValideringAvLøpendeBidrag(
         fraVedtaksid: Int,
         fraVedtakstidspunkt: LocalDateTime?,
-        scanSize: Int,
+        limit: Int,
     ): VedtaksiderForValideringAvLøpendeBidrag {
-        val gyldigScanSize = scanSize.coerceIn(1, 100000)
-        val effektivFraVedtaksid = if (fraVedtakstidspunkt != null && fraVedtaksid == 0) {
-            persistenceService.finnFørsteVedtaksidFraVedtakstidspunkt(fraVedtakstidspunkt)?.minus(1) ?: return VedtaksiderForValideringAvLøpendeBidrag(
-                ferdig = true,
-            )
-        } else {
-            fraVedtaksid
-        }
-        val skannedeVedtak = persistenceService.skannVedtaksiderForValideringAvLøpendeBidrag(
-            effektivFraVedtaksid,
+        val gyldigLimit = limit.coerceIn(1, 100000)
+        val vedtaksider = persistenceService.hentVedtaksiderForValideringAvLøpendeBidrag(
+            fraVedtaksid,
             fraVedtakstidspunkt,
-            gyldigScanSize,
+            gyldigLimit,
         )
-        if (skannedeVedtak.isEmpty()) return VedtaksiderForValideringAvLøpendeBidrag(ferdig = true)
+        if (vedtaksider.isEmpty()) return VedtaksiderForValideringAvLøpendeBidrag(ferdig = true)
 
         return VedtaksiderForValideringAvLøpendeBidrag(
-            vedtaksider = skannedeVedtak.filter { it.kandidat }.map { it.vedtaksid },
-            sistSkannetVedtaksid = skannedeVedtak.last().vedtaksid,
+            vedtaksider = vedtaksider.filter { it.harLøpendeBidrag }.map { it.vedtaksid },
+            sistSkannetVedtaksid = vedtaksider.last().vedtaksid,
         )
     }
 

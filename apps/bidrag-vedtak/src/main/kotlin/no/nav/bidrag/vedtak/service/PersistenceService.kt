@@ -3,7 +3,6 @@ package no.nav.bidrag.vedtak.service
 import io.micrometer.core.annotation.Timed
 import no.nav.bidrag.commons.util.sanitizeForLog
 import no.nav.bidrag.commons.util.secureLogger
-import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.vedtak.Beslutningstype
 import no.nav.bidrag.domene.enums.vedtak.Innkrevingstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakskilde
@@ -55,28 +54,15 @@ class PersistenceService(
     fun hentAlleVedtaksforslagIder(limit: Int): List<Int> = vedtakRepository.hentAlleVedtaksforslagIder(Pageable.ofSize(limit))
 
     @Timed
-    fun hentVedtaksiderMedGrunnlagstype(
-        grunnlagstype: Grunnlagstype,
-        fraVedtaksid: Int,
-        limit: Int,
-    ): List<Int> = grunnlagRepository.hentVedtaksiderMedGrunnlagstype(
-        grunnlagstype = grunnlagstype.name,
-        fraVedtaksid = fraVedtaksid,
-        pageable = Pageable.ofSize(limit),
-    )
-
-    @Timed
-    fun skannVedtaksiderForValideringAvLøpendeBidrag(
+    fun hentVedtaksiderForValideringAvLøpendeBidrag(
         fraVedtaksid: Int,
         fraVedtakstidspunkt: LocalDateTime?,
-        scanSize: Int,
-    ) = grunnlagRepository.skannVedtaksiderForValideringAvLøpendeBidrag(
+        limit: Int,
+    ) = grunnlagRepository.hentVedtaksiderForValideringAvLøpendeBidrag(
         fraVedtaksid = fraVedtaksid,
         fraVedtakstidspunkt = fraVedtakstidspunkt,
-        scanSize = scanSize,
+        limit = limit,
     )
-
-    fun finnFørsteVedtaksidFraVedtakstidspunkt(fraVedtakstidspunkt: LocalDateTime): Int? = grunnlagRepository.finnFørsteVedtaksidFraVedtakstidspunkt(fraVedtakstidspunkt)
 
     @Timed
     fun opprettVedtak(vedtak: Vedtak): Vedtak = vedtakRepository.save(vedtak)
