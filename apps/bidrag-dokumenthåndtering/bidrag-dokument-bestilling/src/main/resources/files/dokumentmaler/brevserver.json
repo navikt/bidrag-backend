@@ -124,6 +124,9 @@
     "tittel": "Varsel revurd forskudd",
     "type": "VARSEL",
     "enabled": true,
+    "kreverEkstraData": [
+      "SJABLON"
+    ],
     "støttetSpråk": [
       "NB"
     ]
