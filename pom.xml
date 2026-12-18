@@ -71,7 +71,7 @@
          egen build (Kotlin-kompilering, ktlint, versions-maven-plugin) -->
     <properties>
         <java.version>25</java.version>
-        <kotlin.version>2.4.21</kotlin.version>
+        <kotlin.version>2.5.0</kotlin.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
         <!-- spring-boot-starter-parent 4.1.1 drar inn Tomcat 11.0.24, som er sårbar for
@@ -84,7 +84,7 @@
 
         <!-- Plugin-versjoner -->
         <ktlint.version>1.8.0</ktlint.version>
-        <versions-maven-plugin.version>2.25.3</versions-maven-plugin.version>
+        <versions-maven-plugin.version>2.26.0</versions-maven-plugin.version>
     </properties>
 
     <dependencyManagement>
