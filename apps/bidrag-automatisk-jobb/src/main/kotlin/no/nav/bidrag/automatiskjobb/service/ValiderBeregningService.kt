@@ -110,11 +110,12 @@ class ValiderBeregningService(
             }
             validering.avvik
         } catch (e: Exception) {
-            log.error(e) { "Feil ved validering av beregning for vedtak $vedtaksid (sak $saksnummer): ${e.message}" }
+            no.nav.bidrag.commons.util.secureLogger.error(e) { "Feil ved validering av beregning for vedtak $vedtaksid (sak $saksnummer)" }
+            log.error { "Feil ved validering av beregning for vedtak $vedtaksid (sak $saksnummer). Se sikker logg for detaljer." }
             persistenceService.lagreFeil(
                 vedtaksid = vedtaksid,
                 saksnummer = saksnummer,
-                feilmelding = e.message ?: e::class.simpleName ?: "Ukjent feil",
+                feilmelding = "Validering av beregning feilet. Se sikker logg for detaljer.",
                 enhetsnummer = vedtak.enhetsnummer?.verdi,
                 stønadstype = stønadstype,
                 engangsbeløpstype = engangsbeløpstype,
