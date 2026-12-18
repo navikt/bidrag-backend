@@ -1186,7 +1186,7 @@ internal class DokumentMetadataCollectorTest {
             val bestilling = mapToBestillingsdata(request)
 
             bestilling.roller.barn.map { it.fodselsnummer } shouldBe listOf(BARN2.ident.verdi)
-            verify(exactly = 1) { bidragBBMConsumer.hentSøknad(søknadId) }
+            verify(exactly = 2) { bidragBBMConsumer.hentSøknad(søknadId) }
         }
 
         @Test
