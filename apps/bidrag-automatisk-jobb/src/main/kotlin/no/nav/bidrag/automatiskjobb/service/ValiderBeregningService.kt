@@ -213,8 +213,10 @@ class ValiderBeregningService(
         val avvik = if (harAvvik) {
             beregningsresultater.map { resultat ->
                 val barnIdent = nyBeregningResultat.søknadsbarnIdentPerReferanse[resultat.søknadsbarnReferanse]
-                val stønadsendring = vedtak.stønadsendringListe.firstOrNull { it.kravhaver.verdi == barnIdent }
-                    ?: førsteStønadsendring
+                val stønadstypeForBarn = vedtak.grunnlagListe.hentPersonMedReferanse(resultat.søknadsbarnReferanse)?.personObjekt?.stønadstype
+                val stønadsendring = vedtak.stønadsendringListe.firstOrNull {
+                    it.kravhaver.verdi == barnIdent && (stønadstypeForBarn == null || it.type == stønadstypeForBarn)
+                } ?: førsteStønadsendring
                 ValiderBeregningAvvikData(
                     periode = resultat.periode,
                     saksnummer = stønadsendring.sak.verdi,
