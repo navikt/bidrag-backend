@@ -1,6 +1,5 @@
 package no.nav.bidrag.sak.mapper.model
 
-import no.nav.bidrag.domene.ident.Personident
 import java.time.LocalDate
 
 data class RolleMedFødselsdato(
@@ -19,8 +18,3 @@ val RolleMedFødselsdato.reellMottaker get() =
         !rolle.rmSamhandlerId()?.verdi.isNullOrBlank() -> rolle.rmSamhandlerId()
         else -> null
     }
-
-fun List<RolleMedFødselsdato>.tilFødselsdatoMap(): Map<Personident, LocalDate?> = this
-    .mapNotNull { rolle ->
-        rolle.fødselsnummer?.let { it to rolle.fødselsdato }
-    }.toMap()

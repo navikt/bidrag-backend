@@ -27,7 +27,7 @@ object SakRegler {
             "Adressebeskyttelse (kode 6/7) hentes fra PDL og skjerming fra skjermingsregisteret, for alle nåværende og tidligere parter. " +
             "Norg får den strengeste av dem sammen med geografisk tilknytning og velger enheten. " +
             "Har saken arbeidsfordeling INH, brukes settekontoret til enheten, unntatt når en part har adressebeskyttelse eller skjerming. " +
-            "Ved rolleendring skjer dette bare når toggelen `arbeidsflyt.flytt_oppgaver_ved_enhetsbytte` er på, slik at oppgavene flyttes med.\n" +
+            "Ved rolleendring skjer dette bare når toggelen `arbeidsflyt.sakshendelser` er på, slik at oppgavene flyttes med.\n" +
             "- bidrag-sak setter `ansatt` på saken: true når en nåværende eller tidligere part er skjermet i skjermingsregisteret, ellers false. " +
             "Bisys krever utvidede rettigheter for saker med flagget.\n" +
             "- `inhabilitet` settes bare i det gamle rollebildet i Bisys. Ny løsning endrer ikke flagget."

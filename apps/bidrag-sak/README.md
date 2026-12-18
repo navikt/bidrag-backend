@@ -25,7 +25,7 @@ Reglene står også i Springdoc for `POST /sak`, `POST /sak/oppdater` og `POST /
 - Landkoden må finnes i kodeverket.
 
 #### Ved hver lagring
-- bidrag-sak bestemmer eierfogd fra arbeidsfordelingen i Norg og returnerer den i svaret. Adressebeskyttelse (kode 6/7) hentes fra PDL og skjerming fra skjermingsregisteret, for alle nåværende og tidligere parter. Norg får den strengeste av dem sammen med geografisk tilknytning og velger enheten. Har saken arbeidsfordeling `INH`, brukes settekontoret til enheten, unntatt når en part har adressebeskyttelse eller skjerming. Ved rolleendring skjer dette bare når toggelen `arbeidsflyt.flytt_oppgaver_ved_enhetsbytte` er på, slik at oppgavene flyttes med.
+- bidrag-sak bestemmer eierfogd fra arbeidsfordelingen i Norg og returnerer den i svaret. Adressebeskyttelse (kode 6/7) hentes fra PDL og skjerming fra skjermingsregisteret, for alle nåværende og tidligere parter. Norg får den strengeste av dem sammen med geografisk tilknytning og velger enheten. Har saken arbeidsfordeling `INH`, brukes settekontoret til enheten, unntatt når en part har adressebeskyttelse eller skjerming. Ved rolleendring skjer dette bare når toggelen `arbeidsflyt.sakshendelser` er på, slik at oppgavene flyttes med.
 - bidrag-sak setter `ansatt` på saken: `true` når en nåværende eller tidligere part er skjermet i skjermingsregisteret, ellers `false`. Bisys krever utvidede rettigheter for saker med flagget.
 - `inhabilitet` settes bare i det gamle rollebildet i Bisys. Ny løsning endrer ikke flagget.
 
