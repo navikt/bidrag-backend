@@ -177,34 +177,29 @@ class VedtakServiceTest {
         )
 
         // When
-        val resultat = grunnlagRepository.skannVedtaksiderForValideringAvLøpendeBidrag(
+        val resultat = grunnlagRepository.hentVedtaksiderForValideringAvLøpendeBidrag(
             fraVedtaksid = 0,
             fraVedtakstidspunkt = null,
-            scanSize = 100,
+            limit = 100,
         )
 
         // Then
-        assertThat(resultat.filter { it.kandidat }.map { it.vedtaksid })
+        assertThat(resultat.filter { it.harLøpendeBidrag }.map { it.vedtaksid })
             .containsExactly(komplett2A.id, nesteKomplett2A.id, særbidragMedLøpende.id)
         assertThat(resultat.map { it.vedtaksid })
             .containsExactly(komplett2A.id, nesteKomplett2A.id, bare2B.id, ufullstendig2A.id, vedtaksforslag.id, særbidragMedLøpende.id, gebyrMedLøpende.id)
         assertThat(
-            grunnlagRepository.skannVedtaksiderForValideringAvLøpendeBidrag(
+            grunnlagRepository.hentVedtaksiderForValideringAvLøpendeBidrag(
                 fraVedtaksid = komplett2A.id,
                 fraVedtakstidspunkt = null,
-                scanSize = 100,
-            ).filter { it.kandidat }.map { it.vedtaksid },
+                limit = 100,
+            ).filter { it.harLøpendeBidrag }.map { it.vedtaksid },
         ).containsExactly(nesteKomplett2A.id, særbidragMedLøpende.id)
         assertThat(
-            grunnlagRepository.finnFørsteVedtaksidFraVedtakstidspunkt(
-                java.time.LocalDateTime.of(2026, 5, 1, 0, 0),
-            ),
-        ).isEqualTo(nesteKomplett2A.id)
-        assertThat(
-            grunnlagRepository.skannVedtaksiderForValideringAvLøpendeBidrag(
+            grunnlagRepository.hentVedtaksiderForValideringAvLøpendeBidrag(
                 fraVedtaksid = 0,
                 fraVedtakstidspunkt = java.time.LocalDateTime.of(2026, 5, 1, 0, 0),
-                scanSize = 1,
+                limit = 1,
             ).map { it.vedtaksid },
         ).containsExactly(nesteKomplett2A.id)
         val tomtVindu = vedtakService.hentVedtaksiderForValideringAvLøpendeBidrag(nesteKomplett2A.id, null, 3)

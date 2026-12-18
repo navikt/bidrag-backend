@@ -56,6 +56,7 @@ import no.nav.bidrag.behandling.transformers.tilStønadsid
 import no.nav.bidrag.behandling.transformers.tilType
 import no.nav.bidrag.behandling.transformers.tilTypeBoforhold
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregnTilDatoBehandling
+import no.nav.bidrag.behandling.transformers.vedtak.personIdentNav
 import no.nav.bidrag.behandling.vedtakmappingFeilet
 import no.nav.bidrag.beregn.boforhold.BoforholdApi
 import no.nav.bidrag.beregn.boforhold.dto.BoforholdVoksneRequest
@@ -163,7 +164,7 @@ fun VedtakDto.tilBeregningResultatForskudd(): List<ResultatBeregningBarnDto> = s
     val barnGrunnlag = grunnlagListe.hentPerson(barnIdent.verdi)
     val barn = barnGrunnlag?.innholdTilObjekt<Person>()
 
-    val finnesBareOpphørsperioder = stønadsendring.periodeListe.all { Resultatkode.fraKode(it.resultatkode) == Resultatkode.OPPHØR }
+    val finnesBareOpphørsperioder = stønadsendring.periodeListe.isNotEmpty() && stønadsendring.periodeListe.all { Resultatkode.fraKode(it.resultatkode) == Resultatkode.OPPHØR }
     ResultatBeregningBarnDto(
         barn =
         ResultatRolle(
@@ -643,7 +644,7 @@ internal fun List<GrunnlagDto>.mapRoller(
     .ifEmpty {
         val roller = mutableSetOf<Rolle>()
         val bpIdent = vedtak.stønadsendringListe.firstOrNull()?.skyldner ?: vedtak.engangsbeløpListe.first().skyldner
-        if (!bpIdent.verdi.equals("NAV", ignoreCase = true)) {
+        if (!bpIdent.verdi.equals(personIdentNav.verdi, ignoreCase = true)) {
             val bpGrunnlag =
                 GrunnlagDto(
                     type = Grunnlagstype.PERSON_BIDRAGSPLIKTIG,

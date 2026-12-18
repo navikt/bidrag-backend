@@ -14,7 +14,6 @@ import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotNull
 import no.nav.bidrag.commons.util.sanitizeForLog
 import no.nav.bidrag.commons.util.secureLogger
-import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.vedtak.BehandlingsrefKilde
 import no.nav.bidrag.transport.behandling.vedtak.request.HentManuelleVedtakRequest
 import no.nav.bidrag.transport.behandling.vedtak.request.HentVedtakForStønadRequest
@@ -382,41 +381,6 @@ class VedtakController(private val vedtakService: VedtakService) {
         return ResponseEntity(respons, HttpStatus.OK)
     }
 
-    @GetMapping(HENT_VEDTAKSIDER_MED_GRUNNLAGSTYPE)
-    @Operation(
-        security = [SecurityRequirement(name = "bearer-key")],
-        summary = "Henter paginert liste med vedtaksider for fattede vedtak som inneholder angitt grunnlagstype",
-    )
-    @ApiResponses(
-        value = [
-            ApiResponse(responseCode = "200", description = "Vedtaksider hentet"),
-            ApiResponse(
-                responseCode = "401",
-                description = "Sikkerhetstoken mangler, er utløpt, eller av andre årsaker ugyldig",
-                content = [Content(schema = Schema(hidden = true))],
-            ),
-            ApiResponse(responseCode = "500", description = "Serverfeil", content = [Content(schema = Schema(hidden = true))]),
-            ApiResponse(responseCode = "503", description = "Tjeneste utilgjengelig", content = [Content(schema = Schema(hidden = true))]),
-        ],
-    )
-    fun hentVedtaksiderMedGrunnlagstype(
-        @PathVariable
-        grunnlagstype: Grunnlagstype,
-        @RequestParam(required = false, defaultValue = "0")
-        @Min(0)
-        fraVedtaksid: Int = 0,
-        @RequestParam(required = false, defaultValue = "500")
-        @Min(1)
-        @Max(5000)
-        limit: Int = 500,
-    ): ResponseEntity<List<Int>> {
-        val vedtaksider = vedtakService.hentVedtaksiderMedGrunnlagstype(grunnlagstype, fraVedtaksid, limit)
-        LOGGER.info {
-            "Hentet ${vedtaksider.size} vedtaksider med grunnlagstype=$grunnlagstype etter fraVedtaksid=$fraVedtaksid (limit=$limit)"
-        }
-        return ResponseEntity(vedtaksider, HttpStatus.OK)
-    }
-
     @GetMapping(HENT_VEDTAKSIDER_FOR_VALIDERING_AV_LØPENDE_BIDRAG, HENT_VEDTAKSIDER_MED_LØPENDE_BIDRAG_I_EVNESPREKK)
     @Operation(
         security = [SecurityRequirement(name = "bearer-key")],
@@ -437,7 +401,7 @@ class VedtakController(private val vedtakService: VedtakService) {
         val resultat = vedtakService.hentVedtaksiderForValideringAvLøpendeBidrag(
             fraVedtaksid = fraVedtaksid,
             fraVedtakstidspunkt = fraVedtakstidspunkt?.atStartOfDay(),
-            scanSize = scanSize,
+            limit = scanSize,
         )
         LOGGER.info {
             "Fant ${resultat.vedtaksider.size} vedtaksider for validering av løpende bidrag " +
@@ -457,7 +421,6 @@ class VedtakController(private val vedtakService: VedtakService) {
         const val HENT_ALLE_VEDTAKSFORSLAG = "/vedtaksforslag/alle"
         const val VEDTAKSFORSLAG = "/vedtaksforslag/{vedtaksid}"
         const val HENT_MANUELLE_VEDTAK = "/vedtak/hent-manuelle-vedtak"
-        const val HENT_VEDTAKSIDER_MED_GRUNNLAGSTYPE = "/vedtak/grunnlagstype/{grunnlagstype}"
         const val HENT_VEDTAKSIDER_FOR_VALIDERING_AV_LØPENDE_BIDRAG = "/vedtak/validering-lopende-bidrag"
         const val HENT_VEDTAKSIDER_MED_LØPENDE_BIDRAG_I_EVNESPREKK = "/vedtak/med-lopende-bidrag-i-evnesprekk"
         private val LOGGER = KotlinLogging.logger {}
