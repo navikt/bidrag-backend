@@ -67,7 +67,7 @@ class ValiderBeregningBatchControllerTest {
         // Given
         val særbidragResultat = ValiderBeregning(
             vedtaksid = 300,
-            saksnummer = "2400050",
+            saksnummer = setOf("2400050"),
             enhetsnummer = "4806",
             stønadstype = null,
             engangsbeløpstype = Engangsbeløptype.SÆRBIDRAG,
@@ -103,7 +103,7 @@ class ValiderBeregningBatchControllerTest {
 
     private fun opprettResultatMedToPerioder() = ValiderBeregning(
         vedtaksid = 100,
-        saksnummer = "2400001",
+        saksnummer = setOf("2400001"),
         enhetsnummer = "4806",
         stønadstype = Stønadstype.BIDRAG,
         status = ValiderBeregningStatus.AVVIK,

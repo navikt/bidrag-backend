@@ -67,14 +67,16 @@ class ValiderBeregningService(
             return emptyList()
         }
 
-        val førsteStønadsendring = vedtak.stønadsendringListe.firstOrNull()
-        val førsteSærbidrag = vedtak.engangsbeløpListe.firstOrNull {
+        val førsteStønadsendring = vedtak.stønadsendringListe.firstOrNull { it.type in listOf(Stønadstype.BIDRAG, Stønadstype.BIDRAG18AAR) }
+        val stønadsendringSaker = vedtak.stønadsendringListe.map { it.sak.verdi }.takeIf { it.isNotEmpty() }
+        val særbidragEngansbeløp = vedtak.engangsbeløpListe.firstOrNull {
             it.type.konverterFraDeprekerteVerdier() == Engangsbeløptype.SÆRBIDRAG
         }
-        val saksnummer = førsteStønadsendring?.sak?.verdi ?: førsteSærbidrag?.sak?.verdi ?: UKJENT_SAKSNUMMER
+        // Ved FF med flere saker så tar den en tilfeldig saksummer
+        val saksnummer = stønadsendringSaker ?: særbidragEngansbeløp?.let { listOf(it.sak.verdi) } ?: listOf(UKJENT_SAKSNUMMER)
         val stønadstype = førsteStønadsendring?.type
         val engangsbeløpstype = if (førsteStønadsendring == null) {
-            førsteSærbidrag?.type?.konverterFraDeprekerteVerdier()
+            særbidragEngansbeløp?.type?.konverterFraDeprekerteVerdier()
         } else {
             null
         }
@@ -82,12 +84,12 @@ class ValiderBeregningService(
         return try {
             val validering = when {
                 førsteStønadsendring != null -> validerBidragVedtak(vedtak)
-                førsteSærbidrag != null -> validerSærbidragVedtak(vedtak, førsteSærbidrag)
+                særbidragEngansbeløp != null -> validerSærbidragVedtak(vedtak, særbidragEngansbeløp)
                 else -> ValiderVedtakResultat()
             }
             persistenceService.lagreResultat(
                 vedtaksid = vedtaksid,
-                saksnummer = saksnummer,
+                saksnummer = saksnummer.toSet(),
                 enhetsnummer = vedtak.enhetsnummer?.verdi,
                 stønadstype = stønadstype,
                 engangsbeløpstype = engangsbeløpstype,
@@ -112,7 +114,7 @@ class ValiderBeregningService(
             log.error { "Feil ved validering av beregning for vedtak $vedtaksid (sak $saksnummer). Se sikker logg for detaljer." }
             persistenceService.lagreFeil(
                 vedtaksid = vedtaksid,
-                saksnummer = saksnummer,
+                saksnummer = saksnummer.toSet(),
                 feilmelding = "Validering av beregning feilet. Se sikker logg for detaljer.",
                 enhetsnummer = vedtak.enhetsnummer?.verdi,
                 stønadstype = stønadstype,

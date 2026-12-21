@@ -721,11 +721,11 @@ class ValiderBidragBeregningService(
                     fødselsdatoBarn = fødselsdatoPerIdent[bidrag.kravhaver.verdi],
                     bruddperiode = bruddperiode,
                     sjablonSamværsfradragListe = sjablonSamværsfradragListe,
-                ) ?: (beregning?.beløpSamvær ?: BigDecimal.ZERO)
+                )
 
                 val løpendeBeløpNok = periode.løpendeBeløp.multiply(valutakursTilNok)
                     .avrundetMedToDesimaler
-                val samværsfradragNok = samværsfradrag.avrundetMedToDesimaler
+                val samværsfradragNok = samværsfradrag?.avrundetMedToDesimaler
                 val reduksjonUnderholdskostnadNok = if (erSærbidrag) {
                     reduksjonUnderholdskostnad.avrundetMedToDesimaler
                 } else {
@@ -734,7 +734,7 @@ class ValiderBidragBeregningService(
                 val inkluderReduksjonUnderholdskostnad =
                     erSærbidrag || BarnebidragUnleashFeatures.BIDRAG_REDUKSJON_UNDERHOLDSKOSTNAD.isEnabled
                 val beregnetTotalbidrag = løpendeBeløpNok
-                    .add(samværsfradragNok)
+                    .add(samværsfradragNok ?: BigDecimal.ZERO)
                     .let {
                         if (inkluderReduksjonUnderholdskostnad) {
                             it.add(reduksjonUnderholdskostnadNok)
@@ -882,7 +882,11 @@ class ValiderBidragBeregningService(
         b: BigDecimal?,
     ): Boolean = when {
         a == null && b == null -> false
+
+        //        a == null && b != null && b.compareTo(BigDecimal.ZERO) == 0 -> false
+//        a != null && b == null && a.compareTo(BigDecimal.ZERO) == 0 -> false
         a == null || b == null -> true
+
         else -> a.compareTo(b) != 0
     }
 

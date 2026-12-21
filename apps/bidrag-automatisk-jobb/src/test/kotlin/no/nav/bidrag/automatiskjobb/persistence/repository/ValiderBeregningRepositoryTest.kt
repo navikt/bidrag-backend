@@ -122,7 +122,7 @@ class ValiderBeregningRepositoryTest {
         // When
         persistenceService.lagreResultat(
             vedtaksid = 100,
-            saksnummer = "2400001",
+            saksnummer = setOf("2400001"),
             enhetsnummer = "4806",
             stønadstype = Stønadstype.BIDRAG,
             avvikListe = avvik,
@@ -163,7 +163,7 @@ class ValiderBeregningRepositoryTest {
         )
         persistenceService.lagreResultat(
             vedtaksid = 101,
-            saksnummer = "2400002",
+            saksnummer = setOf("2400002"),
             stønadstype = Stønadstype.BIDRAG,
             avvikListe = avvikMedNull,
         )
@@ -200,7 +200,7 @@ class ValiderBeregningRepositoryTest {
         // Given
         persistenceService.lagreResultat(
             vedtaksid = 103,
-            saksnummer = "2400004",
+            saksnummer = setOf("2400004"),
             enhetsnummer = "4806",
             stønadstype = Stønadstype.BIDRAG,
             avvikListe = listOf(
@@ -214,7 +214,7 @@ class ValiderBeregningRepositoryTest {
         // When
         persistenceService.lagreFeil(
             vedtaksid = 103,
-            saksnummer = "2400004",
+            saksnummer = setOf("2400004"),
             feilmelding = "Beregningen feilet",
         )
         entityManager.flush()
@@ -243,7 +243,7 @@ class ValiderBeregningRepositoryTest {
         // When
         persistenceService.lagreResultat(
             vedtaksid = 104,
-            saksnummer = "2400050",
+            saksnummer = setOf("2400050"),
             enhetsnummer = "4806",
             engangsbeløpstype = Engangsbeløptype.SÆRBIDRAG,
             avvikListe = avvik,

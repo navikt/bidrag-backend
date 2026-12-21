@@ -28,7 +28,7 @@ data class ValiderBeregning(
     @Column(name = "vedtaksid", nullable = false, unique = true)
     var vedtaksid: Int,
     @Column(name = "saksnummer")
-    var saksnummer: String? = null,
+    var saksnummer: Set<String>? = null,
     @Column(name = "enhetsnummer")
     var enhetsnummer: String? = null,
     @Enumerated(EnumType.STRING)

@@ -2,7 +2,7 @@ CREATE TABLE IF NOT EXISTS valider_beregning
 (
     id                  INTEGER PRIMARY KEY GENERATED ALWAYS AS IDENTITY (INCREMENT 1 START 1 MINVALUE 1),
     vedtaksid           INTEGER   NOT NULL,
-    saksnummer          TEXT,
+    saksnummer          text[],
     enhetsnummer        TEXT,
     stonadstype         TEXT,
     engangsbelopstype   TEXT,

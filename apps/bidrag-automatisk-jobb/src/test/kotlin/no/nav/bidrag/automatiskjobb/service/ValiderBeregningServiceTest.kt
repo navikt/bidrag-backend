@@ -548,7 +548,7 @@ class ValiderBeregningServiceTest {
         verify(exactly = 1) {
             persistenceService.lagreResultat(
                 vedtaksid = 103,
-                saksnummer = "2400004",
+                saksnummer = setOf("2400004"),
                 enhetsnummer = "4806",
                 stønadstype = Stønadstype.BIDRAG,
                 avvikListe = match { it.size == 2 },
@@ -851,7 +851,7 @@ class ValiderBeregningServiceTest {
         verify(exactly = 1) {
             persistenceService.lagreResultat(
                 vedtaksid = 300,
-                saksnummer = "2400050",
+                saksnummer = setOf("2400050"),
                 enhetsnummer = "4806",
                 stønadstype = null,
                 engangsbeløpstype = Engangsbeløptype.SÆRBIDRAG,
@@ -901,7 +901,7 @@ class ValiderBeregningServiceTest {
         verify(exactly = 1) {
             persistenceService.lagreResultat(
                 vedtaksid = 301,
-                saksnummer = "2400051",
+                saksnummer = setOf("2400051"),
                 enhetsnummer = "4806",
                 stønadstype = null,
                 engangsbeløpstype = Engangsbeløptype.SÆRBIDRAG,

@@ -93,7 +93,7 @@ class ValiderBeregningBatchController(
         return ResponseEntity.ok(
             ValiderBeregningVedtakResponsDto(
                 vedtaksid = vedtaksid,
-                saksnummer = resultat?.saksnummer,
+                saksnummer = resultat?.saksnummer?.toList() ?: emptyList(),
                 enhetsnummer = resultat?.enhetsnummer,
                 stønadstype = resultat?.stønadstype,
                 engangsbeløpstype = resultat?.engangsbeløpstype,
@@ -195,7 +195,7 @@ private fun List<ValiderBeregningAvvikData>.evnesprekkNyBeregning(): Boolean? = 
 
 data class ValiderBeregningVedtakResponsDto(
     val vedtaksid: Int,
-    val saksnummer: String?,
+    val saksnummer: List<String>,
     val enhetsnummer: String?,
     val stønadstype: Stønadstype?,
     val engangsbeløpstype: Engangsbeløptype? = null,

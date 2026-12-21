@@ -20,7 +20,7 @@ class ValiderBeregningPersistenceService(
     @Transactional
     fun lagreResultat(
         vedtaksid: Int,
-        saksnummer: String?,
+        saksnummer: Set<String>,
         enhetsnummer: String? = null,
         stønadstype: Stønadstype? = null,
         engangsbeløpstype: Engangsbeløptype? = null,
@@ -60,7 +60,7 @@ class ValiderBeregningPersistenceService(
     @Transactional
     fun lagreFeil(
         vedtaksid: Int,
-        saksnummer: String?,
+        saksnummer: Set<String>?,
         feilmelding: String,
         enhetsnummer: String? = null,
         stønadstype: Stønadstype? = null,
