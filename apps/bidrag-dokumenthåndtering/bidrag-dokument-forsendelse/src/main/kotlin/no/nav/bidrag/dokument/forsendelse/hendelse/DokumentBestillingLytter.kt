@@ -85,17 +85,17 @@ class DokumentBestillingLytter(
                 "Dokument med dokumentreferanse $dokumentreferanse mangler dokumentmalId",
             )
         }
-
-        val bestiltViaLøsning =
-            if (erStatiskDokument(dokument.dokumentmalId!!) || erFraDokumentProduksjon(dokument.dokumentmalId!!)) {
-                DokumentBestillingsløsning.NY_LOSNING_PRODUKSJON
-            } else if (forsendelse.kanBestillesFraBidragDokumentBestilling(dokument.dokumentmalId!!)) {
-                DokumentBestillingsløsning.NY_LOSNING_BREVSERVER
-            } else {
-                DokumentBestillingsløsning.BBM
-            }
-
+        var bestiltViaLøsning: DokumentBestillingsløsning? = null
         try {
+            bestiltViaLøsning =
+                if (erStatiskDokument(dokument.dokumentmalId!!) || erFraDokumentProduksjon(dokument.dokumentmalId!!)) {
+                    DokumentBestillingsløsning.NY_LOSNING_PRODUKSJON
+                } else if (forsendelse.kanBestillesFraBidragDokumentBestilling(dokument.dokumentmalId!!)) {
+                    DokumentBestillingsløsning.NY_LOSNING_BREVSERVER
+                } else {
+                    DokumentBestillingsløsning.BBM
+                }
+
             if (erStatiskDokument(dokument.dokumentmalId!!)) {
                 oppdaterStatusForDokumentProduksjon(dokument, true, dokumentBestilling.bestiltAvBruker)
                 measureBestilling(forsendelse, dokument)
@@ -182,6 +182,7 @@ class DokumentBestillingLytter(
                     run {
                         val metadata = dokument.metadata
                         metadata.lagreBestillingHindretAv(null)
+                        metadata.lagreBestillingsløsning(DokumentBestillingsløsning.NY_LOSNING_PRODUKSJON)
                         if (erStatiskDokument) {
                             metadata.markerSomStatiskDokument()
                             if (erSkjema(dokument.dokumentmalId!!)) metadata.markerSomSkjema()

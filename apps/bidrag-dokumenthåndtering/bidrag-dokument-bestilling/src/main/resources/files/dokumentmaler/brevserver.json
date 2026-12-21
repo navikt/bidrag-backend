@@ -122,7 +122,7 @@
   {
     "kode": "BI01S08",
     "tittel": "Varsel revurd forskudd",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
     "enabled": true,
     "kreverEkstraData": [
       "SJABLON"
@@ -439,7 +439,7 @@
   {
     "kode": "BI01S01",
     "tittel": "Nav har mottatt søknad om barnebidrag",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
     "enabled": true,
     "støttetSpråk": [
       "NB"
@@ -448,7 +448,7 @@
   {
     "kode": "BI01S12",
     "tittel": "Du har søkt om barnebidrag",
-    "type": "VARSEL",
+    "type": "VARSEL_STANDARD",
     "enabled": true,
     "støttetSpråk": [
       "NB"
@@ -958,7 +958,7 @@
   {
     "kode": "BI01B03",
     "tittel": "Vedtak barnebidrag etter fylte 18 år",
-    "type": "VARSEL_STANDARD",
+    "type": "VEDTAK",
     "enabled": true,
     "støttetSpråk": [
       "NB"
