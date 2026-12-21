@@ -23,9 +23,14 @@ class ValiderBeregningBatchListener(
         val totaltValidert = antallOk + antallMedAvvik + antallFeilet
 
         val oppsummering =
-            "Valider beregning (${jobExecution.status}): " +
-                "totalt validert=$totaltValidert (OK=$antallOk, AVVIK=$antallMedAvvik, FEILET=$antallFeilet), " +
-                "høyeste vedtaksid=$høyesteVedtaksid"
+            """
+            Validering av beregning kjørt ferdig:
+            • Totalt validert: $totaltValidert
+            • OK: $antallOk
+            • AVVIK: $antallMedAvvik
+            • FEILET: $antallFeilet
+            • Siste sjekket vedtaksid: $høyesteVedtaksid
+            """.trimIndent()
 
         log.info { oppsummering }
         slackService.sendMelding(oppsummering)
