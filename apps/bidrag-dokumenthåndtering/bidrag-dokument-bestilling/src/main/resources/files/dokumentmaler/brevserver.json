@@ -965,7 +965,7 @@
     ]
   },
   {
-    "kode": "BI01S15",
+    "type": "VEDTAK",
     "tittel": "Du har søkt om barnebidrag etter fylte 18 år",
     "type": "VARSEL_STANDARD",
     "enabled": true,
