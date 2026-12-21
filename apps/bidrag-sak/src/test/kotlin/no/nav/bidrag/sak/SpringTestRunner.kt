@@ -9,6 +9,8 @@ import io.mockk.unmockkObject
 import no.nav.bidrag.commons.service.AppContext
 import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.sak.config.DbContainerInitializer
+import no.nav.bidrag.transport.person.Identgruppe
+import no.nav.bidrag.transport.person.PersonidentDto
 import no.nav.security.mock.oauth2.MockOAuth2Server
 import no.nav.security.mock.oauth2.token.DefaultOAuth2TokenCallback
 import no.nav.security.token.support.spring.test.EnableMockOAuth2Server
@@ -51,6 +53,7 @@ class SpringTestRunner {
     @BeforeEach
     fun mockSetup() {
         every { identConsumer.hentAlleIdenter(any()) }.answers { listOf(firstArg()) }
+        every { identConsumer.hentPersonidenter(any()) }.answers { listOf(PersonidentDto(firstArg(), false, Identgruppe.FOLKEREGISTERIDENT)) }
         every { identConsumer.hentGjeldendeIdent(any()) }.answers { firstArg() }
         every { identConsumer.hentPersonInformasjon(any()) }.answers { null }
         mockkObject(AppContext)
@@ -74,7 +77,7 @@ class SpringTestRunner {
 
     protected fun localhost(uri: String): String = UriComponentsBuilder.fromUriString(LOCALHOST + getPort()).pathSegment(uri).toUriString()
 
-    protected fun lokalTestToken(): String {
+    protected fun lokalTestToken(roller: List<String> = emptyList()): String {
         val iss = mockOAuth2Server.issuerUrl("aad")
         val newIssuer = iss.newBuilder().host("localhost").build()
         return mockOAuth2Server
@@ -86,7 +89,7 @@ class SpringTestRunner {
                     subject = "aud-localhost",
                     typeHeader = JOSEObjectType.JWT.type,
                     audience = listOf("aud-localhost"),
-                    claims = mapOf("iss" to newIssuer.toString(), "NAVident" to "AB12345"),
+                    claims = mapOf("iss" to newIssuer.toString(), "NAVident" to "AB12345", "roles" to roller),
                     3600,
                 ),
             ).serialize()

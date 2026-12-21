@@ -67,6 +67,7 @@ import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.transport.behandling.belopshistorikk.response.LøpendeBidragPeriodeResponse
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.SkyldnerStønaderResponse
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.StønadDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.HentGrunnlagDto
@@ -78,7 +79,9 @@ import no.nav.bidrag.transport.dokument.OpprettJournalpostResponse
 import no.nav.bidrag.transport.dokument.forsendelse.OpprettForsendelseRespons
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import no.nav.bidrag.transport.felles.tilJsonString
+import no.nav.bidrag.transport.person.Identgruppe
 import no.nav.bidrag.transport.person.PersonDto
+import no.nav.bidrag.transport.person.PersonidentDto
 import no.nav.bidrag.transport.sak.BidragssakDto
 import no.nav.bidrag.transport.tilgang.TilgangskontrollResponse
 import org.junit.Assert
@@ -203,6 +206,9 @@ fun stubIdentConsumer(identConsumer: IdentConsumer? = null): IdentConsumer {
         val personId = firstArg<String>()
         listOf(personId)
     }
+    every { personConsumerMock.hentPersonidenter(any<String>()) }.answers {
+        listOf(PersonidentDto(firstArg<String>(), false, Identgruppe.FOLKEREGISTERIDENT))
+    }
     mockkObject(AppContext)
     every {
         AppContext.getBean<IdentConsumer>(any())
@@ -318,6 +324,20 @@ class StubUtils {
                 aClosedJsonResponse()
                     .withStatus(HttpStatus.OK.value())
                     .withBody(erstattVariablerITestFil("stonad/$filnavn")),
+            ),
+        )
+    }
+
+    fun stubBidragStønaderIPeriode() {
+        WireMock.stubFor(
+            WireMock.post(urlMatching("/stonad/hent-stonader-i-periode/")).willReturn(
+                aClosedJsonResponse()
+                    .withStatus(HttpStatus.OK.value())
+                    .withBody(
+                        commonObjectmapper.writeValueAsString(
+                            LøpendeBidragPeriodeResponse(),
+                        ),
+                    ),
             ),
         )
     }

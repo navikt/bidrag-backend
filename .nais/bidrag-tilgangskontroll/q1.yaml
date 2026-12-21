@@ -3,10 +3,13 @@ min_replicas: 1
 ingresses:
   - https://bidrag-tilgangskontroll-feature.intern.dev.nav.no
 env:
+  CACHE_VALKEY_INSTANCE: tilgangskontroll-q1
   BIDRAG_SAK_URL: https://bidrag-sak-q1.dev-fss-pub.nais.io
   BIDRAG_SAK_SCOPE: dev-fss.bidrag.bidrag-sak-q1
   TILGANGSMASKIN_URL: https://tilgangsmaskin.intern.dev.nav.no
   TILGANGSMASKIN_SCOPE: dev-gcp.tilgangsmaskin.populasjonstilgangskontroll
+  ENTRA_PROXY_URL: https://entraproxy.intern.dev.nav.no
+  ENTRAPROXY_SCOPE: dev-gcp.sikkerhetstjenesten.entra-proxy
   ENABLE_TEMA_CHECK: true
   IDENTENTER_SOM_KAN_OPPRETTE_SAK_UTEN_BM: Z994977,Z993148
 outbound-access-hosts:
@@ -14,7 +17,11 @@ outbound-access-hosts:
   - skjermede-personer-pip.intern.dev.nav.no
   - bidrag-unleash-api.nav.cloud.nais.io
   - tilgangsmaskin.intern.dev.nav.no
+  - entraproxy.intern.dev.nav.no
 azure_access_inbound:
+  - application: bidrag-grunnlag-feature
+    namespace: bidrag
+    cluster: dev-gcp
   - application: bidrag-dokument-forsendelse-feature
     namespace: bidrag
     cluster: dev-gcp
@@ -22,9 +29,6 @@ azure_access_inbound:
     namespace: bidrag
     cluster: dev-fss
   - application: bidrag-sak-q1
-    namespace: bidrag
-    cluster: dev-fss
-  - application: bidrag-ui-feature
     namespace: bidrag
     cluster: dev-fss
   - application: bidrag-dokument-journalpost-feature

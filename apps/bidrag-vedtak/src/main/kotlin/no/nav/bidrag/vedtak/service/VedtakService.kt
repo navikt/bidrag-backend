@@ -463,12 +463,13 @@ class VedtakService(
         }
 
         // Batch-loader all relatert data for å unngå å gjøre kall for hver behandlingsreferanse og grunnlag for stønadsendringer
-        val vedtaksidListe = stønadsendringer.map { it.vedtak.id }
+        val vedtaksidListe = stønadsendringer.map { it.vedtak.id }.distinct()
         val stønadsendringsidListe = stønadsendringer.map { it.id }
 
         val behandlingsreferanserMap = persistenceService.hentAlleBehandlingsreferanserForVedtakListe(vedtaksidListe)
         val stønadsendringGrunnlagMap = persistenceService.hentAlleGrunnlagForStønadsendringListe(stønadsendringsidListe)
         val perioderMap = persistenceService.hentAllePerioderForStønadsendringListe(stønadsendringsidListe)
+        val vedtaksiderMedGrunnlag = persistenceService.hentVedtaksiderMedMerEnnEttGrunnlag(vedtaksidListe)
 
         return HentVedtakForStønadResponse(
             stønadsendringer
@@ -487,6 +488,7 @@ class VedtakService(
                         },
                         kilde = Vedtakskilde.valueOf(vedtak.kilde),
                         kildeapplikasjon = vedtak.kildeapplikasjon,
+                        inneholderGrunnlag = vedtak.id in vedtaksiderMedGrunnlag,
                     )
                 },
         )
@@ -806,7 +808,10 @@ class VedtakService(
                     periodeRequest.periode.toDatoperiode().fom == it.fom &&
                         periodeRequest.periode.toDatoperiode().til == it.til &&
                         periodeRequest.beløp?.toInt() == it.beløp?.toInt() &&
-                        periodeRequest.valutakode == it.valutakode &&
+                        (
+                            periodeRequest.valutakode == it.valutakode ||
+                                (periodeRequest.valutakode == "NOK" && it.valutakode == null)
+                            ) &&
                         periodeRequest.resultatkode == it.resultatkode &&
                         periodeRequest.delytelseId == it.delytelseId
                 }
@@ -1165,7 +1170,11 @@ class VedtakService(
                     eksisterendePeriode.fom == periodeRequest.periode.toDatoperiode().fom &&
                         eksisterendePeriode.til == periodeRequest.periode.toDatoperiode().til &&
                         eksisterendePeriode.beløp?.toInt() == periodeRequest.beløp?.toInt() &&
-                        eksisterendePeriode.valutakode == periodeRequest.valutakode &&
+                        (
+                            periodeRequest.valutakode == eksisterendePeriode.valutakode ||
+                                (periodeRequest.valutakode == "NOK" && eksisterendePeriode.valutakode == null)
+                            ) &&
+                        eksisterendePeriode.resultatkode == periodeRequest.resultatkode &&
                         eksisterendePeriode.resultatkode == periodeRequest.resultatkode &&
                         eksisterendePeriode.delytelseId == periodeRequest.delytelseId
                 }
@@ -1347,6 +1356,9 @@ class VedtakService(
         val stønadsendringer = persistenceService.hentManuelleVedtakForBp(
             skyldnerListe = skyldnerAllePersonidenter,
         )
+        val vedtaksiderMedGrunnlag = persistenceService.hentVedtaksiderMedMerEnnEttGrunnlag(
+            stønadsendringer.map { it.vedtak.id }.distinct(),
+        )
         return HentVedtakForStønadResponse(
             stønadsendringer
                 .map { stønadsendring ->
@@ -1361,32 +1373,11 @@ class VedtakService(
                         },
                         kilde = Vedtakskilde.valueOf(vedtak.kilde),
                         kildeapplikasjon = vedtak.kildeapplikasjon,
+                        inneholderGrunnlag = vedtak.id in vedtaksiderMedGrunnlag,
                     )
                 }.filter { it.stønadsendring.periodeListe.isNotEmpty() },
         )
     }
-
-    /*    ).groupBy { it.vedtak }
-
-        val resultat = mutableListOf<VedtakForStønad>()
-
-        vedtakOgStønadsendringerMap.forEach { vedtak, stønadsendring ->
-            resultat.add(
-                VedtakForStønad(
-                    vedtaksid = vedtak.id,
-                    vedtakstidspunkt = vedtak.vedtakstidspunkt!!,
-                    type = Vedtakstype.valueOf(vedtak.type),
-                    stønadsendring = stønadsendring.first().tilDto(),
-                    behandlingsreferanser = persistenceService.hentAlleBehandlingsreferanserForVedtak(vedtak.id).map {
-                        BehandlingsreferanseDto(BehandlingsrefKilde.valueOf(it.kilde), it.referanse)
-                    },
-                    kilde = Vedtakskilde.valueOf(vedtak.kilde),
-                    kildeapplikasjon = vedtak.kildeapplikasjon,
-                ),
-            )
-
-
-        }*/
 
     fun measureVedtak(
         metrikkNavn: String,
@@ -1495,7 +1486,12 @@ class VedtakService(
                     eksisterendeEngangsbeløp.beslutning == it.beslutning.name &&
                     eksisterendeEngangsbeløp.omgjørVedtakId == it.omgjørVedtakId &&
                     eksisterendeEngangsbeløp.referanse == it.referanse &&
-                    eksisterendeEngangsbeløp.eksternReferanse == it.eksternReferanse
+                    eksisterendeEngangsbeløp.eksternReferanse == it.eksternReferanse &&
+                    eksisterendeEngangsbeløp.beløp?.toInt() == it.beløp?.toInt() &&
+                    (
+                        eksisterendeEngangsbeløp.valutakode == it.valutakode ||
+                            (eksisterendeEngangsbeløp.valutakode == null && it.valutakode == "NOK")
+                        )
             }
         }
 

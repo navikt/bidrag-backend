@@ -1,10 +1,13 @@
 package no.nav.bidrag.grunnlag.service
 
+import io.github.oshai.kotlinlogging.KotlinLogging
+import jakarta.persistence.EntityManager
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.barnetilsyn.Skolealder
 import no.nav.bidrag.domene.enums.barnetilsyn.Tilsynstype
 import no.nav.bidrag.domene.enums.inntekt.Inntektstype
 import no.nav.bidrag.domene.enums.person.SivilstandskodePDL
+import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.grunnlag.bo.AinntektBo
 import no.nav.bidrag.grunnlag.bo.AinntektspostBo
 import no.nav.bidrag.grunnlag.bo.BarnetilleggBo
@@ -41,11 +44,13 @@ import no.nav.bidrag.grunnlag.persistence.entity.Sivilstand
 import no.nav.bidrag.grunnlag.persistence.entity.Skattegrunnlag
 import no.nav.bidrag.grunnlag.persistence.entity.Skattegrunnlagspost
 import no.nav.bidrag.grunnlag.persistence.entity.UtvidetBarnetrygdOgSmaabarnstillegg
+import no.nav.bidrag.grunnlag.persistence.entity.Valutakursgrunnlag
 import no.nav.bidrag.grunnlag.persistence.entity.toAinntektBo
 import no.nav.bidrag.grunnlag.persistence.entity.toAinntektspostBo
 import no.nav.bidrag.grunnlag.persistence.entity.toGrunnlagspakkeEntity
 import no.nav.bidrag.grunnlag.persistence.entity.toSkattegrunnlagBo
 import no.nav.bidrag.grunnlag.persistence.entity.toSkattegrunnlagspostBo
+import no.nav.bidrag.grunnlag.persistence.entity.toValutakursgrunnlagEntity
 import no.nav.bidrag.grunnlag.persistence.repository.AinntektRepository
 import no.nav.bidrag.grunnlag.persistence.repository.AinntektspostRepository
 import no.nav.bidrag.grunnlag.persistence.repository.BarnetilleggRepository
@@ -57,6 +62,7 @@ import no.nav.bidrag.grunnlag.persistence.repository.SivilstandRepository
 import no.nav.bidrag.grunnlag.persistence.repository.SkattegrunnlagRepository
 import no.nav.bidrag.grunnlag.persistence.repository.SkattegrunnlagspostRepository
 import no.nav.bidrag.grunnlag.persistence.repository.UtvidetBarnetrygdOgSmaabarnstilleggRepository
+import no.nav.bidrag.grunnlag.persistence.repository.ValutakursgrunnlagRepository
 import no.nav.bidrag.transport.behandling.grunnlag.request.OpprettGrunnlagspakkeRequestDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.AinntektDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.AinntektspostDto
@@ -69,9 +75,20 @@ import no.nav.bidrag.transport.behandling.grunnlag.response.SivilstandDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.SkattegrunnlagDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.SkattegrunnlagspostDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.UtvidetBarnetrygdOgSmaabarnstilleggDto
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagKilde
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagStatus
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
+import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.server.ResponseStatusException
+import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
+
+private val LOGGER = KotlinLogging.logger {}
 
 @Service
 class PersistenceService(
@@ -86,6 +103,8 @@ class PersistenceService(
     val sivilstandRepository: SivilstandRepository,
     val kontantstotteRepository: KontantstotteRepository,
     val barnetilsynRepository: BarnetilsynRepository,
+    val valutakursgrunnlagRepository: ValutakursgrunnlagRepository,
+    val entityManager: EntityManager,
 ) {
 
     fun opprettNyGrunnlagspakke(opprettGrunnlagspakkeRequestDto: OpprettGrunnlagspakkeRequestDto): Grunnlagspakke {
@@ -143,6 +162,71 @@ class PersistenceService(
     fun opprettBarnetilsyn(barnetilsynBo: BarnetilsynBo): Barnetilsyn {
         val nyBarnetilsyn = barnetilsynBo.toBarnetilsynEntity()
         return barnetilsynRepository.save(nyBarnetilsyn)
+    }
+
+    @Transactional
+    fun opprettValutakursgrunnlag(valutakursgrunnlagBo: ValutakursgrunnlagDto): Valutakursgrunnlag {
+        val eksisterende = låsOgHentEksisterendeValutakurs(valutakursgrunnlagBo.basisvaluta, valutakursgrunnlagBo.brukFra)
+        if (eksisterende?.status == ValutakursgrunnlagStatus.OVERSTYRT) return eksisterende
+        if (valutakursgrunnlagBo.feiletHenting && eksisterende?.harGyldigHentetKurs() == true) {
+            LOGGER.warn {
+                "Gjeninnhenting feilet for ${eksisterende.basisvaluta} fra ${eksisterende.brukFra}. Beholder eksisterende kursgrunnlag."
+            }
+            return eksisterende
+        }
+
+        val neste = valutakursgrunnlagRepository.findFirstByBasisvalutaAndBrukFraAfterOrderByBrukFraAsc(
+            valutakursgrunnlagBo.basisvaluta,
+            valutakursgrunnlagBo.brukFra,
+        )
+        val nyValutakurs = valutakursgrunnlagBo.toValutakursgrunnlagEntity().apply {
+            brukTil = neste?.brukFra
+            validerPeriode()
+        }
+        oppdaterForrigeValutakursBrukTil(valutakursgrunnlagBo.basisvaluta, nyValutakurs.brukFra)
+
+        val entitet = eksisterende?.let { nyValutakurs.copy(valutakursgrunnlagId = it.valutakursgrunnlagId) } ?: nyValutakurs
+        return valutakursgrunnlagRepository.saveAndFlush(entitet).also(entityManager::refresh)
+    }
+
+    private fun låsOgHentEksisterendeValutakurs(basisvaluta: Valutakode, brukFra: LocalDateTime): Valutakursgrunnlag? {
+        valutakursgrunnlagRepository.findFirstByBasisvalutaOrderByBrukFraDesc(basisvaluta)?.let(entityManager::refresh)
+        return valutakursgrunnlagRepository.findByBasisvalutaAndBrukFra(basisvaluta, brukFra)?.also(entityManager::refresh)
+    }
+
+    private fun oppdaterForrigeValutakursBrukTil(basisvaluta: Valutakode, nyBrukFra: LocalDateTime) {
+        val forrige = valutakursgrunnlagRepository.findFirstByBasisvalutaAndBrukFraBeforeOrderByBrukFraDesc(basisvaluta, nyBrukFra) ?: return
+        entityManager.refresh(forrige)
+        if (forrige.brukTil != nyBrukFra) {
+            forrige.brukTil = nyBrukFra
+            valutakursgrunnlagRepository.flush()
+        }
+    }
+
+    private fun Valutakursgrunnlag.harGyldigHentetKurs(): Boolean {
+        val gjeldendeKurs = kurs
+        return status == ValutakursgrunnlagStatus.HENTET &&
+            !feiletHenting &&
+            gjeldendeKurs != null &&
+            gjeldendeKurs.signum() > 0 &&
+            multiplikator == 0
+    }
+
+    @Transactional
+    fun overstyrValutakursgrunnlag(id: Int, kurs: BigDecimal): Valutakursgrunnlag {
+        if (kurs.signum() <= 0) throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Kurs må være større enn null")
+        if (kurs.precision().toLong() - kurs.scale().toLong() > 22 || kurs.stripTrailingZeros().scale() > 16) {
+            throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Kurs må kunne lagres eksakt med maksimalt 22 heltallssifre og 16 desimaler")
+        }
+        val eksisterende = valutakursgrunnlagRepository.findById(id)
+            .orElseThrow { ResponseStatusException(HttpStatus.NOT_FOUND, "Valutakursgrunnlag finnes ikke") }
+        val overstyrt = valutakursgrunnlagRepository.saveAndFlush(
+            eksisterende.copy(kurs = kurs, multiplikator = 0, feiletHenting = false, kilde = ValutakursgrunnlagKilde.MANUELL, observasjonsdato = null).apply {
+                status = ValutakursgrunnlagStatus.OVERSTYRT
+            },
+        )
+        entityManager.refresh(overstyrt)
+        return overstyrt
     }
 
     fun oppdaterEksisterendeBarnetilleggPensjonTilInaktiv(grunnlagspakkeId: Int, personIdListe: List<String>, timestampOppdatering: LocalDateTime) {
@@ -594,4 +678,12 @@ class PersistenceService(
             }
         return barnetilsynDtoListe
     }
+
+    fun hentValutakursgrunnlag(valutakode: Valutakode, dato: LocalDate = LocalDate.now()): Valutakursgrunnlag? = valutakursgrunnlagRepository.hentValutakursgrunnlag(valutakode, dato.atStartOfDay())
+
+    fun hentValutakursgrunnlagForDato(dato: LocalDate): List<Valutakursgrunnlag> = valutakursgrunnlagRepository.hentValutakursgrunnlagForDato(dato.atStartOfDay())
+
+    fun hentSisteValutakursgrunnlag(): Valutakursgrunnlag? = valutakursgrunnlagRepository.findFirstByOrderByBrukFraDesc()
+
+    fun hentFeiledeValutakursgrunnlag(pageable: Pageable): Page<Valutakursgrunnlag> = valutakursgrunnlagRepository.findByStatus(ValutakursgrunnlagStatus.FEILET, pageable)
 }

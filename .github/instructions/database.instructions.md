@@ -10,34 +10,38 @@ Standarder for databasemigrasjoner med Flyway i `bidrag-backend`.
 
 ## Navnekonvensjon for migrasjonsfiler
 
-Konvensjonen i dette repoet: `V{major}_{minor}_{patch}__{description-with-dashes}.sql` (understrek mellom versjonssegmentene, bindestrek i beskrivelsen — sjekk appens eksisterende `db/migration`-mappe før du legger til en ny migrasjon, siden det eksakte mønsteret kan variere litt per app).
+Følg alltid det eksisterende navnemønsteret i målappens `db/migration`-mappe — formatet varierer per app. De to vanligste mønstrene i repoet er:
+
+- `V{major}.{minor}.{patch}__{beskrivelse_med_understrek}.sql` (f.eks. `bidrag-behandling`, `bidrag-arbeidsflyt`, `bidrag-automatisk-jobb`, `bidrag-dokument-forsendelse`)
+- `V{major}_{minor}_{patch}__{beskrivelse-med-bindestrek}.sql` (f.eks. `bidrag-grunnlag`, `bidrag-belopshistorikk`)
+- Enkelte apper bruker enkel sekvensnummerering: `V{n}__{beskrivelse}.sql` (f.eks. `bidrag-aktoerregister`)
 
 ### Eksempler (fra dette repoet)
 
 ```
-V1_0_9__alter-table-ainntektspost-rename-columns.sql
-V1_0_20__alter-table-kontantstotte-add-index.sql
-V1_0_22__create-table_forelder.sql
-V1_0_29__drop-table-husstandsmedlem.sql
+V2.56.0__create_table_forpleining.sql
+V1.5.5__oppgave_kolonne_tilordnet_ressurs.sql
+V1_0_6__alter-table-stønad-add-index-skyldner.sql
+V15__hendelsestyper.sql
 ```
 
 ### Regler
 
 - Versjonsnumre må være sekvensielle innenfor appens egen migrasjonshistorikk
 - **Endre ALDRI eksisterende migrasjoner** — opprett alltid en ny
-- Følg samme beskrivelsesstil som allerede brukes i målappens `db/migration`-mappe (noen bruker bindestrek, andre understrek i beskrivelsesdelen — vær konsistent med det som allerede finnes, ikke bland innenfor samme app)
+- Ikke bland versjons- eller beskrivelsesstil innenfor samme app
 
 ## Struktur på migrasjonsfil
 
 ```sql
--- V1_0_1__create-table-eksempel.sql
+-- V1.0.1__create_table_eksempel.sql
 
 CREATE TABLE eksempel (
     id BIGSERIAL PRIMARY KEY,
     ident VARCHAR(11) NOT NULL,
     periode_id UUID NOT NULL,
     fom DATE NOT NULL,
-    tom DATE NOT NULL,
+    tom DATE, -- NULL betyr åpen periode
     opprettet_tidspunkt TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
@@ -165,26 +169,33 @@ spring:
 ## Testing av migrasjoner
 
 ```kotlin
+import org.testcontainers.junit.jupiter.Container
+import org.testcontainers.junit.jupiter.Testcontainers
+import org.testcontainers.postgresql.PostgreSQLContainer
+
 @Testcontainers
 class MigrationTest {
     companion object {
         @Container
-        val postgres = PostgreSQLContainer<Nothing>("postgres:15")
+        val postgres = PostgreSQLContainer("postgres:15")
     }
 
     @Test
-    fun `migrations should run successfully`() {
+    fun `skal kjøre alle migrasjoner uten feil`() {
+        // Given
         val dataSource = HikariDataSource().apply {
             jdbcUrl = postgres.jdbcUrl
             username = postgres.username
             password = postgres.password
         }
 
-        val flyway = Flyway.configure()
+        // When
+        val result = Flyway.configure()
             .dataSource(dataSource)
             .load()
+            .migrate()
 
-        val result = flyway.migrate()
+        // Then
         result.migrationsExecuted shouldBeGreaterThan 0
     }
 }
@@ -221,4 +232,4 @@ class MigrationTest {
 |----------|---------|
 | `$flyway-migration`-skill | Flyway-migrasjonsmønstre og beste praksis |
 | `$postgresql-review`-skill | Spørringsoptimalisering og indekseringsstrategi |
-| `@nais-agent` | GCP Cloud SQL-konfigurasjon i Nais-manifester |
+| `$nais`-skill | GCP Cloud SQL-konfigurasjon i Nais-manifester |

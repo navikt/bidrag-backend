@@ -30,7 +30,6 @@ class PersonConsumer(
     private val hentPersonUri =
         UriComponentsBuilder
             .fromUri(bidragPersonUrl)
-            .pathSegment("bidrag-person")
             .pathSegment("informasjon")
             .build()
             .toUri()

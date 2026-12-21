@@ -51,6 +51,7 @@ import no.nav.bidrag.behandling.transformers.vedtak.hentPersonNyesteIdent
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.fravedtak.hentBehandlingDetaljer
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.fravedtak.hentSøknader
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.BeregnGebyrResultat
+import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregnFra
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregnTilDatoBehandling
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnInnkrevesFraDato
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnSkalInnkrevesPeriode
@@ -138,7 +139,6 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.SjablonMaksTilsynPerio
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SjablonSjablontallPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidrag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragAldersjustering
-import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragV2
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningIndeksregulering
 import no.nav.bidrag.transport.behandling.felles.grunnlag.TilleggsstønadPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.TilsynsutgiftBarn
@@ -331,7 +331,7 @@ fun Behandling.tilInntektberegningDto(rolle: Rolle, taMed12MndInntektHvisIngenVa
     return BeregnValgteInntekterGrunnlag(
         periode =
         ÅrMånedsperiode(
-            virkningstidspunktEllerSøktFomDato,
+            eldsteVirkningstidspunkt,
             finnBeregnTilDatoBehandling(),
         ),
         opphørsdato = rolle.opphørsdatoYearMonth ?: globalOpphørsdatoYearMonth,
@@ -344,10 +344,16 @@ fun Behandling.tilInntektberegningDto(rolle: Rolle, taMed12MndInntektHvisIngenVa
             }.map { PersonStønad(it.ident!!, it.stønadstype) },
         gjelderIdent = Personident(rolle.ident!!),
         grunnlagListe = inntekter.map {
+            val gjelderBarn = it.gjelderBarnRolle
             InntektsgrunnlagPeriode(
                 periode =
                 if (it.kilde == Kilde.OFFENTLIG && eksplisitteYtelser.contains(it.type)) {
-                    val datoFom = maxOf(it.opprinneligFom!!, virkningstidspunktEllerSøktFomDato)
+                    val datoFom = maxOfNullable(
+                        it.datoFomEllerOpprinneligFom!!,
+                        gjelderBarn?.finnBeregnFra()?.atDay(1),
+                        eldsteVirkningstidspunkt,
+
+                    )!!
                     val datoTil = it.bestemDatoTomForOffentligInntekt()?.plusDays(1)
                     ÅrMånedsperiode(
                         if (datoTil != null && datoFom > datoTil) it.opprinneligFom!! else datoFom,
@@ -835,8 +841,9 @@ fun BeregnetSærbidragResultat.tilDto(behandling: Behandling): ResultatSærbidra
 fun List<GrunnlagDto>.byggResultatInntekter(
     grunnlagsreferanseListe: List<Grunnlagsreferanse>,
     bidragsmottakerReferanse: Grunnlagsreferanse? = null,
+    søknadsbarnReferanse: Grunnlagsreferanse? = null,
 ) = ResultatBeregningInntekterDto(
-    inntektBarn = finnTotalInntektForRolle(grunnlagsreferanseListe, Rolletype.BARN),
+    inntektBarn = finnTotalInntektForRolle(grunnlagsreferanseListe, Rolletype.BARN, søknadsbarnReferanse),
     barnEndeligInntekt = finnDelberegningBidragspliktigesAndel(grunnlagsreferanseListe)?.barnEndeligInntekt,
     inntektBP =
     finnTotalInntektForRolle(
@@ -1090,6 +1097,8 @@ private fun List<GrunnlagDto>.byggPeriodeBeregningDto(
         } else if (resultatkode?.erAvslag() == true) {
             BidragPeriodeBeregningsdetaljer(
                 forskuddssats = finnForskuddssats(grunnlagsreferanseListe),
+                inntektBBMultiplikator = finnInntektBBMultiplikator(grunnlagsreferanseListe),
+                maksInntektBBMultiplikator = finnMaksInntektBBMultiplikator(grunnlagsreferanseListe),
                 barnetilleggBM = finnBarnetillegg(grunnlagsreferanseListe, Grunnlagstype.PERSON_BIDRAGSMOTTAKER, personobjekt?.bidragsmottakerReferanse),
                 barnetilleggBP = finnBarnetillegg(grunnlagsreferanseListe, Grunnlagstype.PERSON_BIDRAGSPLIKTIG),
                 sluttberegning = sluttberegning,
@@ -1097,7 +1106,7 @@ private fun List<GrunnlagDto>.byggPeriodeBeregningDto(
             )
         } else {
             val delberegningBPsEvne = finnDelberegningBidragsevne(grunnlagsreferanseListe)
-            val forholdsmessigFordeling = byggGrunnlagForholdsmessigFordeling(grunnlagsreferanseListe)
+            val forholdsmessigFordeling = byggGrunnlagForholdsmessigFordeling(grunnlagsreferanseListe, periode)
             BidragPeriodeBeregningsdetaljer(
                 delberegningBidragsevne = delberegningBPsEvne,
                 forholdsmessigFordeling = forholdsmessigFordeling,
@@ -1114,6 +1123,8 @@ private fun List<GrunnlagDto>.byggPeriodeBeregningDto(
                 ),
                 delberegningUnderholdskostnad = delberegningUnderholdskostnad,
                 forskuddssats = finnForskuddssats(grunnlagsreferanseListe),
+                inntektBBMultiplikator = finnInntektBBMultiplikator(grunnlagsreferanseListe),
+                maksInntektBBMultiplikator = finnMaksInntektBBMultiplikator(grunnlagsreferanseListe),
                 delberegningBidragspliktigesBeregnedeTotalBidrag =
                 finnDelberegningBPsBeregnedeTotalbidrag(
                     grunnlagsreferanseListe,
@@ -1121,7 +1132,7 @@ private fun List<GrunnlagDto>.byggPeriodeBeregningDto(
                 bpsAndel = bpsAndel,
                 sluttberegning = sluttberegning,
                 antallBarnIHusstanden = finnAntallBarnIHusstanden(grunnlagsreferanseListe),
-                inntekter = byggResultatInntekter(grunnlagsreferanseListe, personobjekt?.bidragsmottakerReferanse),
+                inntekter = byggResultatInntekter(grunnlagsreferanseListe, personobjekt?.bidragsmottakerReferanse, personobjekt?.referanse),
                 voksenIHusstanden = finnBorMedAndreVoksne(grunnlagsreferanseListe),
                 enesteVoksenIHusstandenErEgetBarn =
                 finnEnesteVoksenIHusstandenErEgetBarn(
@@ -1279,14 +1290,28 @@ fun List<GrunnlagDto>.finnDelberegningBPsBeregnedeTotalbidrag(
         finnGrunnlagSomErReferertAv(Grunnlagstype.DELBEREGNING_BIDRAGSPLIKTIGES_BEREGNEDE_TOTALBIDRAG, sluttberegning)
             .firstOrNull() ?: return null
     val delberegningObjekt = delberegning.innholdTilObjekt<DelberegningBidragspliktigesBeregnedeTotalbidrag>()
-
+    val valutakursGrunnlag =
+        finnGrunnlagSomErReferertAv(Grunnlagstype.VALUTAKURS_GRUNNLAG, delberegning)
+            .associateBy { it.referanse }
     return DelberegningBidragspliktigesBeregnedeTotalbidragDto(
         bidragspliktigesBeregnedeTotalbidrag = delberegningObjekt.bidragspliktigesBeregnedeTotalbidrag,
         periode = delberegningObjekt.periode,
         beregnetBidragPerBarnListe =
         delberegningObjekt.beregnetBidragPerBarnListe.map {
+            val valutakurs =
+                if (it.valutakode == Valutakode.NOK) {
+                    null
+                } else {
+                    it.valutakursGrunnlagsreferanse
+                        ?.let { referanse -> valutakursGrunnlag[referanse] }
+                        ?.innholdTilObjekt<ValutakursGrunnlag>()
+                        ?.valutakursListe
+                        ?.find { v -> v.valutakode1 == it.valutakode && v.valutakode2 == Valutakode.NOK }
+                        ?.valutakurs
+                }
             DelberegningBidragspliktigesBeregnedeTotalbidragDto.BeregnetBidragPerBarnDto(
                 beregnetBidragPerBarn = it,
+                valutakurs = valutakurs,
                 personidentBarn = hentPersonMedReferanse(it.gjelderBarn)?.personIdent!!,
             )
         },
@@ -1399,7 +1424,6 @@ fun List<GrunnlagDto>.finnDelberegningSamværsfradrag(
 
 fun List<InnholdMedReferanse<DelberegningUnderholdskostnad>>.tilUnderholdskostnadDto(
     underholdBeregning: List<GrunnlagDto>,
-    erBisysVedtak: Boolean,
 ) = this
     .map { delberegning ->
         val it = delberegning.innhold
@@ -1439,10 +1463,6 @@ fun List<InnholdMedReferanse<DelberegningUnderholdskostnad>>.tilUnderholdskostna
                 } else {
                     null
                 }
-            } else if (erBisysVedtak) {
-                underholdBeregning.tilUnderholdskostnadDetaljer(
-                    delberegning.grunnlag.grunnlagsreferanseListe,
-                )
             } else {
                 underholdBeregning.tilUnderholdskostnadDetaljer(
                     delberegning.grunnlag.grunnlagsreferanseListe,
@@ -1761,34 +1781,31 @@ fun List<GrunnlagDto>.harSlåttUtTilForholdsmessigFordeling(søknadsbarnReferans
 
 fun List<GrunnlagDto>.byggGrunnlagForholdsmessigFordeling(
     grunnlagsreferanseListe: List<Grunnlagsreferanse>,
+    periode: ÅrMånedsperiode,
 ): ForholdsmessigFordelingBeregningsdetaljer? {
     val sluttberegning = finnSluttberegningIReferanser(grunnlagsreferanseListe) ?: return null
-    val sluttberegningPeriode = sluttberegning.innholdTilObjekt<SluttberegningBarnebidragV2>().periode
-    val sumBidragTilFordelingGrunnlagsliste =
+
+    val sumBidragTilFordelingGrunnlagslisteEvnesprekk =
+        filtrerOgKonverterBasertPåEgenReferanse<DelberegningSumBidragTilFordeling>(
+            Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
+        ).filter {
+            it.referanse.endsWith(BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX)
+        }
+    val sumBidragTilBeregningSjekkMotEvnesprekk =
         finnOgKonverterGrunnlagSomErReferertFraGrunnlagsreferanseListe<DelberegningSumBidragTilFordeling>(
             Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
             sluttberegning.grunnlagsreferanseListe,
-        )
-    val sumBidragTilBeregningSjekkMotEvnesprekk =
-        sumBidragTilFordelingGrunnlagsliste
-            .filter {
-                it.referanse.endsWith(BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX)
-            }.maxByOrNull { it.innhold.periode.fom } ?: run {
-            // TODO: Dette er en fallback som egentlig ikke bør skje. Er det en feil i beregningen?
-            val sumBidragTilFordelingGrunnlagsliste =
-                filtrerOgKonverterBasertPåEgenReferanse<DelberegningSumBidragTilFordeling>(
-                    Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
-                ).filter {
-                    it.referanse.endsWith(BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX)
-                }
-            sumBidragTilFordelingGrunnlagsliste.find {
-                it.innhold.periode.overlapper(sluttberegningPeriode)
-            }
-        }
+        ).filter {
+            it.referanse.endsWith(BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX)
+        }.finnFørsteSomOverlapper(periode)
+            ?: sumBidragTilFordelingGrunnlagslisteEvnesprekk.finnFørsteSomOverlapper(periode)
 
     val sumBidragTilBeregning =
         // Hvis lista er lengre enn 1 så betyr det at det er opprettet FF og at det finnes en bidrag til fordeling for sjekk mot beløpshistorikk og en annen del for endelig beregning av R-barn og søknadsbarn
-        sumBidragTilFordelingGrunnlagsliste.firstOrNull {
+        finnOgKonverterGrunnlagSomErReferertFraGrunnlagsreferanseListe<DelberegningSumBidragTilFordeling>(
+            Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
+            sluttberegning.grunnlagsreferanseListe,
+        ).firstOrNull {
             !it.referanse.endsWith(BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX)
         }
             ?: return null
@@ -1822,6 +1839,16 @@ fun List<GrunnlagDto>.byggGrunnlagForholdsmessigFordeling(
         delberegningEvneRevurderingsbarn = finnDelberegningEvneRevurderingsbarn(grunnlagsreferanseListe),
     )
 }
+internal fun List<InnholdMedReferanse<DelberegningSumBidragTilFordeling>>.finnFørsteSomOverlapper(
+    periode: ÅrMånedsperiode,
+): InnholdMedReferanse<DelberegningSumBidragTilFordeling>? = sortedByDescending { it.innhold.periode }.firstOrNull {
+    val bidragTilFordelingPeriode = it.innhold.periode
+    // TODO: Erstatt dette med overlapper når den er fikset
+    (bidragTilFordelingPeriode.til == null || periode.fom < bidragTilFordelingPeriode.til) &&
+        (periode.til == null || bidragTilFordelingPeriode.fom < periode.til)
+}
+
+internal fun List<InnholdMedReferanse<DelberegningSumBidragTilFordeling>>.filtrerUtEvnesjekk2A() = filter { !it.referanse.endsWith(BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX) }
 
 private fun List<GrunnlagDto>.byggForholdsmessigFordelingBeregningSumFordeling(
     fraGrunnlag: InnholdMedReferanse<DelberegningSumBidragTilFordeling>,
@@ -1844,7 +1871,7 @@ private fun List<GrunnlagDto>.byggForholdsmessigFordelingBeregningSumFordeling(
         sumBidragTilFordelingIkkeSøknadsbarn =
         bidragTilFordelingAlle
             .filter {
-                !it.erSøknadsbarn && it.beregnetBidrag != null && !it.privatAvtale
+                !it.erSøknadsbarn && it.beregnetBidrag != null && !it.privatAvtale && !it.erBidragSomIkkeKanFordeles
             }.sumOf { it.beregnetBidrag!!.beregnetBidrag },
         sumBidragTilFordelingPrivatAvtale =
         bidragTilFordelingAlle
@@ -1910,6 +1937,7 @@ private fun List<GrunnlagDto>.finnBidragTilFordelingSøknadsbarn2(
                 fødselsdato = barn.fødselsdato,
                 navn = barn.navn,
                 erRevurderingsbarn = !barn.delAvOpprinneligBehandling,
+                stønadstype = barn.stønadstype,
             ),
             bidragTilFordeling = it.innhold.bidragTilFordeling,
         )
@@ -1925,7 +1953,7 @@ private fun List<GrunnlagDto>.finnBidragTilFordelingSøknadsbarn(
         finnOgKonverterGrunnlagSomErReferertFraGrunnlagsreferanseListe<DelberegningSumBidragTilFordeling>(
             Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
             sluttberegning.grunnlagsreferanseListe,
-        ).flatMap {
+        ).filtrerUtEvnesjekk2A().flatMap {
             finnOgKonverterGrunnlagSomErReferertAv<DelberegningBidragTilFordeling>(
                 Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING,
                 it.grunnlag,
@@ -1974,6 +2002,7 @@ private fun List<GrunnlagDto>.finnBidragTilFordelingSøknadsbarn(
                 fødselsdato = barn.fødselsdato,
                 navn = barn.navn,
                 erRevurderingsbarn = !barn.delAvOpprinneligBehandling,
+                stønadstype = barn.stønadstype,
             ),
             bidragTilFordeling = it.innhold.bidragTilFordeling,
         )
@@ -1989,7 +2018,7 @@ private fun List<GrunnlagDto>.finnDelberegningEvneRevurderingsbarn(
         finnOgKonverterGrunnlagSomErReferertFraGrunnlagsreferanseListe<DelberegningSumBidragTilFordeling>(
             Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
             sluttberegning.grunnlagsreferanseListe,
-        )
+        ).filtrerUtEvnesjekk2A()
 
     val bidragTilfordelingListe = sumBidragTilBeregning.flatMap { finnBidragTilFordelingLøpendeBidrag(it.grunnlag, it.innhold.periode) }
 
@@ -2074,6 +2103,7 @@ private fun List<GrunnlagDto>.finnBidragTilFordelingLøpendeBidrag(
                     fødselsdato = barn.fødselsdato,
                     navn = barn.navn,
                     erRevurderingsbarn = !barn.delAvOpprinneligBehandling,
+                    stønadstype = barn.stønadstype,
                 ),
                 beregnetBidrag =
                 BeregnetBidragBarnDto(
@@ -2119,7 +2149,7 @@ private fun List<GrunnlagDto>.finnBidragTilFordelingLøpendeBidrag(
             ForholdsmessigFordelingBidragTilFordelingBarn(
                 utenlandskbidrag = false,
                 privatAvtale = true,
-                erSøknadsbarn = false,
+                erSøknadsbarn = barn.delAvOpprinneligBehandling,
                 bidragTilFordeling = periodeBeregnet.beløp,
                 barn =
                 PersoninfoDto(
@@ -2127,6 +2157,7 @@ private fun List<GrunnlagDto>.finnBidragTilFordelingLøpendeBidrag(
                     fødselsdato = barn.fødselsdato,
                     navn = barn.navn,
                     erRevurderingsbarn = !barn.delAvOpprinneligBehandling,
+                    stønadstype = barn.stønadstype,
                 ),
                 beregnetBidrag =
                 BeregnetBidragBarnDto(
@@ -2198,7 +2229,8 @@ fun List<GrunnlagDto>.mapTilBeregnetBidragDto(
                     ident = barn.ident,
                     fødselsdato = barn.fødselsdato,
                     navn = barn.navn,
-                    erRevurderingsbarn = !barn.delAvOpprinneligBehandling,
+                    erRevurderingsbarn = false,
+                    stønadstype = barn.stønadstype,
                 )
             } else {
                 PersoninfoDto(ident = null, fødselsdato = null, navn = "Ingen tilgang", erRevurderingsbarn = false)
@@ -2217,7 +2249,7 @@ fun List<GrunnlagDto>.mapTilBeregnetBidragDto(
                 bruttoBidragEtterBarnetilleggBM = løpendeBidrag.bruttoBidragEtterBarnetilleggBM,
                 bruttoBidragEtterBarnetilleggBP = løpendeBidrag.bruttoBidragEtterBarnetilleggBP,
                 erVedtakKildeBBM = løpendeBidrag.erVedtakKildeBBM,
-                beregnetBeløp = løpendeBidrag.beregnetBeløp,
+                beregnetBeløp = løpendeBidrag.beregnetBeløp.multiply(valutakursNOKTilValuta ?: BigDecimal.ONE),
                 valutakode = løpendeBidrag.valutakode,
                 valutakurs = valutakursNOKTilValuta ?: BigDecimal.ONE,
                 reduksjonUnderholdskostnad = it.innhold.reduksjonUnderholdskostnad,
@@ -2326,14 +2358,23 @@ fun List<GrunnlagDto>.finnDelberegningBidragsevne(grunnlagsreferanseListe: List<
     )
 }
 
-fun List<GrunnlagDto>.finnForskuddssats(grunnlagsreferanseListe: List<Grunnlagsreferanse>): BigDecimal {
-    val sluttberegning =
-        finnSluttberegningIReferanser(grunnlagsreferanseListe)
-            ?: return BigDecimal.ZERO
+fun List<GrunnlagDto>.finnForskuddssats(grunnlagsreferanseListe: List<Grunnlagsreferanse>): BigDecimal = finnSjablontall(grunnlagsreferanseListe, SjablonTallNavn.FORSKUDDSSATS_BELØP) ?: BigDecimal.ZERO
+
+// Vedtak fattet før sjablon 0010 ble lagt i grunnlaget til BPs andel er beregnet med 30
+fun List<GrunnlagDto>.finnInntektBBMultiplikator(grunnlagsreferanseListe: List<Grunnlagsreferanse>): BigDecimal = finnSjablontall(grunnlagsreferanseListe, SjablonTallNavn.INNTEKT_BB_MULTIPLIKATOR) ?: BigDecimal.valueOf(30)
+
+// Vedtak fattet før sjablon 0012 ble lagt i grunnlaget til BPs andel er beregnet med 100
+fun List<GrunnlagDto>.finnMaksInntektBBMultiplikator(grunnlagsreferanseListe: List<Grunnlagsreferanse>): BigDecimal = finnSjablontall(grunnlagsreferanseListe, SjablonTallNavn.MAKS_INNTEKT_BB_MULTIPLIKATOR) ?: BigDecimal.valueOf(100)
+
+private fun List<GrunnlagDto>.finnSjablontall(
+    grunnlagsreferanseListe: List<Grunnlagsreferanse>,
+    sjablon: SjablonTallNavn,
+): BigDecimal? {
+    val sluttberegning = finnSluttberegningIReferanser(grunnlagsreferanseListe) ?: return null
     return finnGrunnlagSomErReferertAv(Grunnlagstype.SJABLON_SJABLONTALL, sluttberegning)
-        .find { it.innholdTilObjekt<SjablonSjablontallPeriode>().sjablon == SjablonTallNavn.FORSKUDDSSATS_BELØP }
-        ?.innholdTilObjekt<SjablonSjablontallPeriode>()
-        ?.verdi ?: BigDecimal.ZERO
+        .map { it.innholdTilObjekt<SjablonSjablontallPeriode>() }
+        .find { it.sjablon == sjablon }
+        ?.verdi
 }
 
 fun List<GrunnlagDto>.finnTotalInntektForRolle(

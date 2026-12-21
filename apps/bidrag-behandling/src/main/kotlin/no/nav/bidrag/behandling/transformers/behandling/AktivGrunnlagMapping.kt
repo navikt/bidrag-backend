@@ -35,6 +35,7 @@ import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.diverse.Kilde
 import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
 import no.nav.bidrag.domene.ident.Personident
+import no.nav.bidrag.domene.util.trimToNull
 import no.nav.bidrag.transport.behandling.grunnlag.response.ArbeidsforholdGrunnlagDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.BarnetilsynGrunnlagDto
 import no.nav.bidrag.transport.behandling.grunnlag.response.SivilstandGrunnlagDto
@@ -446,12 +447,11 @@ fun List<Grunnlag>.hentEndringerInntekter(
                         )
                 val erBeløpEndret =
                     eksisterendeInntekt.belop.nærmesteHeltall != grunnlag.sumInntekt.nærmesteHeltall
-                val er12MndOg3MndPeriodeEndret =
+                val erPeriodeEndret =
                     eksisterendeInntekt.opprinneligPeriode != null &&
-                        ainntekt12Og3Måneder.contains(eksisterendeInntekt.type) &&
                         eksisterendeInntekt.opprinneligPeriode != grunnlag.periode
                 if (erBeløpEndret ||
-                    er12MndOg3MndPeriodeEndret ||
+                    erPeriodeEndret ||
                     erInntektsposterEndret(
                         eksisterendeInntekt.inntektsposter,
                         grunnlag.inntektPostListe,
@@ -477,7 +477,11 @@ fun List<Grunnlag>.hentEndringerInntekter(
 
     val slettedeInntekter =
         inntekterRolle
-            .filter { it.kilde == Kilde.OFFENTLIG && type.inneholder(it.type) }
+            .filter {
+                it.kilde == Kilde.OFFENTLIG &&
+                    type.inneholder(it.type) &&
+                    !ainntekt12Og3MånederFraOpprinneligVedtakstidspunkt.contains(it.type)
+            }
             .filter { inntekt ->
                 oppdatertGrunnlag
                     ?.inntekter
@@ -500,7 +504,8 @@ fun Grunnlagsdatatype.inneholder(type: Inntektsrapportering) = when (this) {
 fun Inntekt.erDetSammeSom(grunnlag: SummertÅrsinntekt): Boolean {
     if (opprinneligPeriode == null || type != grunnlag.inntektRapportering) return false
     return if (eksplisitteYtelser.contains(type)) {
-        opprinneligPeriode!!.inneholder(grunnlag.periode)
+        opprinneligPeriode!!.inneholder(grunnlag.periode) &&
+            gjelderBarnIdent.trimToNull() == grunnlag.gjelderBarnPersonId.trimToNull()
     } else if (ainntekt12Og3Måneder.contains(type)) {
         grunnlag.inntektRapportering == type
     } else if (ainntekt12Og3MånederFraOpprinneligVedtakstidspunkt.contains(type)) {

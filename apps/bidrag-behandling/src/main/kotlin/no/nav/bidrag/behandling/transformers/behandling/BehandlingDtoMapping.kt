@@ -101,6 +101,8 @@ import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
 import no.nav.bidrag.domene.enums.inntekt.Inntektstype.Companion.erSkattefrittBarnetillegg
 import no.nav.bidrag.domene.enums.person.Sivilstandskode
 import no.nav.bidrag.domene.enums.rolle.Rolletype
+import no.nav.bidrag.domene.enums.sak.Sakskategori
+import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.særbidrag.Særbidragskategori
 import no.nav.bidrag.domene.enums.vedtak.BeregnTil
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
@@ -461,10 +463,14 @@ fun BehandlingSimple.kanFatteVedtakBegrunnelse(kanBehandleSjekk: Boolean = true)
 
     val harLøpendeBidragUtenlandskValuta =
         løpendeBidrag?.bidragssakerListe?.any {
-            it.valutakode.isNotEmpty() && it.valutakode != "NOK"
+            it.valutakode != Valutakode.NOK
         } == true
 
-    if (harLøpendeBidragUtenlandskValuta && !UnleashFeatures.FATTE_VEDTAK_BARNEBIDRAG_UTENLANDSK_VALUTA.isEnabled) {
+    val saker = hentAlleSaker(bidragspliktig!!.ident).filter { !it.avsluttet }
+
+    val harLøpendeBidrag = løpendeBidrag == null || løpendeBidrag.bidragssakerListe.isNotEmpty()
+    val harUtenlandsksakMedLøpendeBidrag = saker.any { it.kategori == Sakskategori.UTLAND } && harLøpendeBidrag
+    if ((harLøpendeBidragUtenlandskValuta || harUtenlandsksakMedLøpendeBidrag) && !UnleashFeatures.FATTE_VEDTAK_BARNEBIDRAG_UTENLANDSK_VALUTA.isEnabled) {
         return "Kan ikke fatte vedtak hvor BP har løpende bidrag med utenlandsk valuta"
     }
 
@@ -977,6 +983,13 @@ fun Behandling.tilInntektDtoV2(
 )
 
 fun Rolle.hentVirkningstidspunktValideringsfeilRolle(): VirkningstidspunktFeilV2Dto {
+    val erAvslagForAlleSøknadsbarn = behandling.søknadsbarn.filter { !it.erRevurderingsbarn }.all { it.avslag != null }
+    if (erAvslagForAlleSøknadsbarn && erRevurderingsbarn) {
+        // Trenger ikke å validere virkningstidspunkt for R-barn hvis det er avslag for alle søknadsbarn
+        return VirkningstidspunktFeilV2Dto(
+            gjelder = tilDto(),
+        )
+    }
     val erVirkningstidspunktSenereEnnOpprinnerligVirknignstidspunkt =
         behandling.erKlageEllerOmgjøring &&
             behandling.omgjøringsdetaljer?.opprinneligVirkningstidspunkt != null &&

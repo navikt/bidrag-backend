@@ -9,6 +9,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.mockk.every
+import io.mockk.mockk
 import io.mockk.mockkClass
 import io.mockk.verify
 import no.nav.bidrag.behandling.config.UnleashFeatures
@@ -46,6 +47,7 @@ import no.nav.bidrag.behandling.utils.testdata.testdataBarn1
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.BidragsberegningOrkestrator
 import no.nav.bidrag.beregn.barnebidrag.utils.tilDto
 import no.nav.bidrag.beregn.barnebidrag.utils.toYearMonth
+import no.nav.bidrag.beregn.særbidrag.BeregnSærbidragApi
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
@@ -93,6 +95,7 @@ class VedtakserviceBidragKlageTest : CommonVedtakTilBehandlingTest() {
     @BeforeEach
     fun initMocksKlage() {
         enableUnleashFeature(UnleashFeatures.FATTE_VEDTAK)
+        every { behandlingRepository.initialiserNotatbestillinger(any(), any()) } returns Unit
         bidragsberegningOrkestrator = mockkClass(BidragsberegningOrkestrator::class)
 //        bidragsberegningOrkestrator = BidragsberegningOrkestrator(BeregnBarnebidragApi(), klageOrkestrator, klageOrkestratorV2, hentLøpendeBidragService, personConsumer, sakConsumer)
 //        every { bidragsberegningOrkestrator.utførBidragsberegningV3(any()) } returns BidragsberegningOrkestratorResponseV2()
@@ -115,6 +118,7 @@ class VedtakserviceBidragKlageTest : CommonVedtakTilBehandlingTest() {
                 vedtakGrunnlagMapper,
                 aldersjusteringOrchestrator,
                 bidragsberegningOrkestrator,
+                BeregnSærbidragApi(),
             )
         behandlingTilVedtakMapping =
             BehandlingTilVedtakMapping(
@@ -138,6 +142,7 @@ class VedtakserviceBidragKlageTest : CommonVedtakTilBehandlingTest() {
                 validerBehandlingService,
                 forsendelseService,
                 virkningstidspunktService,
+                bestillAsyncJobService = bestillAsyncJobService,
             )
     }
 
@@ -292,7 +297,7 @@ class VedtakserviceBidragKlageTest : CommonVedtakTilBehandlingTest() {
         verify(exactly = 1) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -404,7 +409,7 @@ class VedtakserviceBidragKlageTest : CommonVedtakTilBehandlingTest() {
         verify(exactly = 1) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -574,7 +579,7 @@ class VedtakserviceBidragKlageTest : CommonVedtakTilBehandlingTest() {
         verify(exactly = 2) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -792,7 +797,7 @@ class VedtakserviceBidragKlageTest : CommonVedtakTilBehandlingTest() {
         verify(exactly = 2) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -912,7 +917,7 @@ class VedtakserviceBidragKlageTest : CommonVedtakTilBehandlingTest() {
         verify(exactly = 2) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -1257,7 +1262,7 @@ class VedtakserviceBidragKlageTest : CommonVedtakTilBehandlingTest() {
         verify(exactly = 3) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -1613,7 +1618,7 @@ class VedtakserviceBidragKlageTest : CommonVedtakTilBehandlingTest() {
         verify(exactly = 3) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -1955,7 +1960,7 @@ class VedtakserviceBidragKlageTest : CommonVedtakTilBehandlingTest() {
         verify(exactly = 3) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -2259,7 +2264,7 @@ class VedtakserviceBidragKlageTest : CommonVedtakTilBehandlingTest() {
         verify(exactly = 3) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -2501,7 +2506,7 @@ class VedtakserviceBidragKlageTest : CommonVedtakTilBehandlingTest() {
         verify(exactly = 3) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -2722,7 +2727,7 @@ class VedtakserviceBidragKlageTest : CommonVedtakTilBehandlingTest() {
         verify(exactly = 3) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     private fun initBehandlingTestdata(behandling: Behandling) {

@@ -13,6 +13,7 @@ Spring Boot-mønstre for `bidrag-backend`: controller, service, repository, vali
 ## Controller-laget
 
 ```kotlin
+@Protected
 @RestController
 @RequestMapping("/api")
 class ResourceController(
@@ -91,7 +92,7 @@ class ProtectedController {
 
 ## Konfigurasjon
 
-Bruk `application.yml` / `application-{profile}.yml` for Spring-konfigurasjon:
+Bruk `application.yaml` / `application-{profile}.yaml` for Spring-konfigurasjon:
 
 ```yaml
 spring:
@@ -158,7 +159,7 @@ class Application
 ## Testing
 
 Se `testing-kotlin.instructions.md` for teststrategi,
-Kotest/MockK-mønstre og eksempler på `@WebMvcTest`/`@DataJpaTest`/`@SpringBootTest`.
+Kotest/MockK-mønstre og eksempler på `@SpringBootTest`, Kafka, Testcontainers og `MockOAuth2Server`.
 
 Repo-spesifikt å huske på:
 
@@ -192,7 +193,6 @@ Repo-spesifikt å huske på:
 |------|------|-------------|
 | Skill | [$java-to-kotlin](../skills/java-to-kotlin/) | Migrere gjenværende Java-moduler til Kotlin |
 | Skill | [$spring-boot-scaffold](../skills/spring-boot-scaffold/) | Scaffolde en ny Spring Boot Kotlin-app i `apps/` |
-| Skill | [$flyway-migration](../skills/flyway-migration/) | Databasemigrasjonsmønstre |
 | Skill | [$code-review](../skills/code-review/) | Repo-spesifikk gjennomgang (pom.xml, sikkerhet, workflows) |
-| Instructions | [testing-kotlin.instructions.md](testing-kotlin.instructions.md) | Kotest/MockK-testmønstre, slice- og integrasjonstester |
-| Agent | @auth-agent | Oppsett av autentisering (TokenX, Azure AD) |
+| Instructions | [testing-kotlin.instructions.md](testing-kotlin.instructions.md) | Kotest/MockK-testmønstre, Testcontainers og MockOAuth2Server |
+| Instructions | [database.instructions.md](database.instructions.md) | Flyway-migrasjoner og PostgreSQL-mønstre |

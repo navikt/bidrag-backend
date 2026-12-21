@@ -51,7 +51,6 @@ import no.nav.bidrag.beregn.core.service.BeregnService
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.person.Bostatuskode
-import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
@@ -66,7 +65,9 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningEvne25Pros
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningSumBidragTilFordeling
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragV2
+import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutakursGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.bidragspliktig
+import no.nav.bidrag.transport.behandling.felles.grunnlag.filtrerOgKonverterBasertPåEgenReferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.hentPersonMedReferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.opprettDelberegningreferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.opprettSluttberegningreferanse
@@ -81,7 +82,8 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         grunnlagSøknadsbarnListe: List<BeregnGrunnlagJustert>,
         grunnlagLøpendeBidragListe: List<BeregnGrunnlagJustert>,
         grunnlagPrivatAvtaleListe: List<BeregnGrunnlagJustert>,
-        grunnlagValutakurs: GrunnlagDto? = null,
+        grunnlagValutakursListe: List<GrunnlagDto> = emptyList(),
+        grunnlagOpprinneligBeregningListe: List<GrunnlagDto> = emptyList(),
     ): List<BeregnGrunnlagJustert> {
         // Søknadsbarn: Kaller delberegning Bidragspliktiges andel delt bosted
         var utvidetGrunnlagSøknadsbarnListe = grunnlagSøknadsbarnListe.map { beregnGrunnlag ->
@@ -107,7 +109,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         val utvidetGrunnlagLøpendeBidragListe = grunnlagLøpendeBidragListe.map { beregnGrunnlag ->
             val delberegningBidragTilFordelingLøpendeBidrag = delberegningBidragTilFordelingLøpendeBidrag(
                 mottattGrunnlag = beregnGrunnlag.beregnGrunnlag,
-                valutakursGrunnlag = grunnlagValutakurs,
+                valutakursGrunnlagListe = grunnlagValutakursListe,
                 åpenSluttperiode = false, // Må alltid være false for å unngå at evt. nytt bidrag overstyres av løpende bidrag
             )
             beregnGrunnlag.utvidMedNyeGrunnlag(delberegningBidragTilFordelingLøpendeBidrag)
@@ -117,7 +119,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         val utvidetGrunnlagPrivatAvtaleListe = grunnlagPrivatAvtaleListe.map { beregnGrunnlag ->
             val delberegningBidragTilFordelingPrivatAvtale = delberegningBidragTilFordelingPrivatAvtale(
                 mottattGrunnlag = beregnGrunnlag.beregnGrunnlag,
-                valutakursGrunnlag = grunnlagValutakurs,
+                valutakursGrunnlagListe = grunnlagValutakursListe,
                 åpenSluttperiode = false, // Må alltid være false for å unngå at evt. nytt bidrag overstyres av privat avtale
             )
             beregnGrunnlag.utvidMedNyeGrunnlag(delberegningBidragTilFordelingPrivatAvtale)
@@ -175,6 +177,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                 mottattGrunnlag = beregnGrunnlag.beregnGrunnlag,
                 åpenSluttperiode = beregnGrunnlag.åpenSluttperiode,
                 virkningFraPeriode = beregnGrunnlag.virkningFraPeriode,
+                grunnlagOpprinneligBeregningListe = grunnlagOpprinneligBeregningListe,
             )
             beregnGrunnlag.utvidMedNyeGrunnlag(sluttberegningBarnebidrag)
         }
@@ -621,18 +624,19 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
 
     fun delberegningBidragTilFordelingLøpendeBidrag(
         mottattGrunnlag: BeregnGrunnlag,
-        valutakursGrunnlag: GrunnlagDto? = null,
+        valutakursGrunnlagListe: List<GrunnlagDto> = emptyList(),
         åpenSluttperiode: Boolean = true,
     ): List<GrunnlagDto> {
         val bidragTilFordelingLøpendeBidragPeriodeGrunnlag = EndeligBidragMapperV2.mapBidragTilFordelingLøpendeBidragGrunnlag(
             mottattGrunnlag = mottattGrunnlag,
-            valutakursGrunnlag = valutakursGrunnlag,
+            valutakursGrunnlag = null,
         )
 
         // Lager liste over bruddperioder
         val bruddPeriodeListe = lagBruddPeriodeListeBidragTilFordelingLøpendeBidrag(
             grunnlagListe = bidragTilFordelingLøpendeBidragPeriodeGrunnlag,
             beregningsperiode = mottattGrunnlag.periode,
+            valutakursGrunnlagListe = valutakursGrunnlagListe,
         )
 
         val bidragTilFordelingLøpendeBidragBeregningResultatListe = mutableListOf<BidragTilFordelingLøpendeBidragPeriodeResultat>()
@@ -643,6 +647,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                 lagBidragTilFordelingLøpendeBidragBeregningGrunnlag(
                     bidragTilFordelingLøpendeBidragPeriodeGrunnlag = bidragTilFordelingLøpendeBidragPeriodeGrunnlag,
                     bruddPeriode = bruddPeriode,
+                    valutakursGrunnlagListe = valutakursGrunnlagListe,
                 )
             bidragTilFordelingLøpendeBidragBeregningResultatListe.add(
                 BidragTilFordelingLøpendeBidragPeriodeResultat(
@@ -667,7 +672,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             grunnlagReferanseListe = bidragTilFordelingLøpendeBidragBeregningResultatListe
                 .flatMap { it.resultat.grunnlagsreferanseListe }
                 .distinct(),
-            mottattGrunnlag = mottattGrunnlag.grunnlagListe + listOfNotNull(valutakursGrunnlag),
+            mottattGrunnlag = mottattGrunnlag.grunnlagListe + valutakursGrunnlagListe,
             sjablonGrunnlag = emptyList(),
         )
 
@@ -694,18 +699,19 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
 
     fun delberegningBidragTilFordelingPrivatAvtale(
         mottattGrunnlag: BeregnGrunnlag,
-        valutakursGrunnlag: GrunnlagDto? = null,
+        valutakursGrunnlagListe: List<GrunnlagDto> = emptyList(),
         åpenSluttperiode: Boolean = true,
     ): List<GrunnlagDto> {
         val bidragTilFordelingPrivatAvtalePeriodeGrunnlag = EndeligBidragMapperV2.mapBidragTilFordelingPrivatAvtaleGrunnlag(
             mottattGrunnlag = mottattGrunnlag,
-            valutakursGrunnlag = valutakursGrunnlag,
+            valutakursGrunnlag = null,
         )
 
         // Lager liste over bruddperioder
         val bruddPeriodeListe = lagBruddPeriodeListeBidragTilFordelingPrivatAvtale(
             grunnlagListe = bidragTilFordelingPrivatAvtalePeriodeGrunnlag,
             beregningsperiode = mottattGrunnlag.periode,
+            valutakursGrunnlagListe = valutakursGrunnlagListe,
         )
 
         val bidragTilFordelingPrivatAvtaleBeregningResultatListe = mutableListOf<BidragTilFordelingPrivatAvtalePeriodeResultat>()
@@ -716,6 +722,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                 lagBidragTilFordelingPrivatAvtaleBeregningGrunnlag(
                     bidragTilFordelingPrivatAvtalePeriodeGrunnlag = bidragTilFordelingPrivatAvtalePeriodeGrunnlag,
                     bruddPeriode = bruddPeriode,
+                    valutakursGrunnlagListe = valutakursGrunnlagListe,
                 )
             // Grunnlag kan være null hvis indeksregulering mangler for perioden - i så fall gjøres det ingen beregning
             if (bidragTilFordelingPrivatAvtaleBeregningGrunnlag != null) {
@@ -743,7 +750,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             grunnlagReferanseListe = bidragTilFordelingPrivatAvtaleBeregningResultatListe
                 .flatMap { it.resultat.grunnlagsreferanseListe }
                 .distinct(),
-            mottattGrunnlag = mottattGrunnlag.grunnlagListe + listOfNotNull(valutakursGrunnlag),
+            mottattGrunnlag = mottattGrunnlag.grunnlagListe + valutakursGrunnlagListe,
             sjablonGrunnlag = emptyList(),
         )
 
@@ -862,17 +869,24 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         mottattGrunnlag: BeregnGrunnlag,
         åpenSluttperiode: Boolean = true,
         virkningFraPeriode: YearMonth? = null,
+        grunnlagOpprinneligBeregningListe: List<GrunnlagDto> = emptyList(),
     ): List<GrunnlagDto> {
         // Mapper ut grunnlag som skal brukes for sluttberegning barnebidrag
         val sluttberegningBarnebidragPeriodeGrunnlag = EndeligBidragMapperV2.mapSluttberegningBarnebidragGrunnlag(
             mottattGrunnlag = mottattGrunnlag,
         )
 
+        val sumBidragTilFordelingOpprinneligBeregningListe = grunnlagOpprinneligBeregningListe
+            .filtrerOgKonverterBasertPåEgenReferanse<DelberegningSumBidragTilFordeling>(
+                Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING,
+            )
+
         // Lager liste over bruddperioder
         val bruddPeriodeListe = lagBruddPeriodeListeSluttberegningBarnebidrag(
             grunnlagListe = sluttberegningBarnebidragPeriodeGrunnlag,
             beregningsperiode = mottattGrunnlag.periode,
             virkningFraPeriode = virkningFraPeriode,
+            opprinneligBeregningPeriodeListe = sumBidragTilFordelingOpprinneligBeregningListe.map { it.innhold.periode },
         )
 
         val sluttberegningBarnebidragBeregningResultatListe = mutableListOf<SluttberegningBarnebidragV2PeriodeResultat>()
@@ -884,10 +898,19 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                     sluttberegningBarnebidragBeregnetPeriodeGrunnlag = sluttberegningBarnebidragPeriodeGrunnlag,
                     bruddPeriode = bruddPeriode,
                 )
+            val resultat = EndeligBidragBeregningV2.beregnSluttberegningBarnebidrag(sluttberegningBarnebidragBeregningGrunnlag)
+            val sumBidragTilFordelingOpprinneligReferanse = sumBidragTilFordelingOpprinneligBeregningListe
+                .firstOrNull { it.innhold.periode.inneholder(bruddPeriode) }
+                ?.referanse
+            val resultatMedOpprinneligReferanse = if (sumBidragTilFordelingOpprinneligReferanse != null) {
+                resultat.copy(grunnlagsreferanseListe = resultat.grunnlagsreferanseListe + sumBidragTilFordelingOpprinneligReferanse)
+            } else {
+                resultat
+            }
             sluttberegningBarnebidragBeregningResultatListe.add(
                 SluttberegningBarnebidragV2PeriodeResultat(
                     periode = bruddPeriode,
-                    resultat = EndeligBidragBeregningV2.beregnSluttberegningBarnebidrag(sluttberegningBarnebidragBeregningGrunnlag),
+                    resultat = resultatMedOpprinneligReferanse,
                 ),
             )
         }
@@ -1456,14 +1479,45 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
 
     // DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG
 
+    private fun hentValutakursperioder(
+        valutakursGrunnlagListe: List<GrunnlagDto>,
+        bidragsperioder: List<Pair<ÅrMånedsperiode, Valutakode>>,
+    ): Sequence<ÅrMånedsperiode> {
+        val utenlandskeBidrag = bidragsperioder.filter { (_, valutakode) -> valutakode != Valutakode.NOK }
+        if (utenlandskeBidrag.isEmpty()) return emptySequence()
+
+        return valutakursGrunnlagListe
+            .filtrerOgKonverterBasertPåEgenReferanse<ValutakursGrunnlag>(Grunnlagstype.VALUTAKURS_GRUNNLAG)
+            .asSequence()
+            .mapNotNull { kurs ->
+                val kursperiode = requireNotNull(kurs.innhold.periode) {
+                    "Valutakursgrunnlaget må ha en periode ved beregning"
+                }
+                kursperiode.takeIf {
+                    utenlandskeBidrag.any { (bidragperiode, valutakode) ->
+                        // TODO: Skal endre til overlapper når overlapper er fikset i https://github.com/navikt/bidrag-backend/pull/583
+                        kurs.innhold.inneholderValutakursTilNok(valutakode) && kursperiode.overlapperEksklusivTil(bidragperiode)
+                    }
+                }
+            }
+    }
+
     // Lager en liste over alle bruddperioder basert på grunnlag som skal brukes i beregningen
     private fun lagBruddPeriodeListeBidragTilFordelingLøpendeBidrag(
         grunnlagListe: BidragTilFordelingLøpendeBidragPeriodeGrunnlag,
         beregningsperiode: ÅrMånedsperiode,
+        valutakursGrunnlagListe: List<GrunnlagDto>,
     ): List<ÅrMånedsperiode> {
         val periodeListe = sequenceOf(grunnlagListe.beregningsperiode)
             .plus(grunnlagListe.løpendeBidragPeriodeGrunnlagListe.asSequence().map { it.løpendeBidragPeriode.periode })
             .plus(grunnlagListe.samværsfradragDelberegningPeriodeGrunnlagListe.asSequence().map { it.samværsfradragPeriode.periode })
+            .plus(
+                hentValutakursperioder(
+                    valutakursGrunnlagListe,
+                    grunnlagListe.løpendeBidragPeriodeGrunnlagListe
+                        .map { it.løpendeBidragPeriode.periode to it.løpendeBidragPeriode.valutakode },
+                ),
+            )
 
         val løpendeBidragPerioder = grunnlagListe.løpendeBidragPeriodeGrunnlagListe
             .asSequence()
@@ -1482,6 +1536,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
     private fun lagBidragTilFordelingLøpendeBidragBeregningGrunnlag(
         bidragTilFordelingLøpendeBidragPeriodeGrunnlag: BidragTilFordelingLøpendeBidragPeriodeGrunnlag,
         bruddPeriode: ÅrMånedsperiode,
+        valutakursGrunnlagListe: List<GrunnlagDto>,
     ): BidragTilFordelingLøpendeBidragBeregningGrunnlag {
         val løpendeBidragBeregningGrunnlag = bidragTilFordelingLøpendeBidragPeriodeGrunnlag.løpendeBidragPeriodeGrunnlagListe
             .firstOrNull { it.løpendeBidragPeriode.periode.inneholder(bruddPeriode) }
@@ -1491,11 +1546,13 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             .firstOrNull { it.samværsfradragPeriode.periode.inneholder(bruddPeriode) }
             ?.let { SamværsfradragDelberegningBeregningGrunnlag(referanse = it.referanse, beløp = it.samværsfradragPeriode.beløp) }
 
-        // TODO Testen på erNorskBidrag kan muligens fjernes etter at henting av reelle valutakurser er på plass. Lagt inn for å forhindre at det
-        // TODO lenkes til hardkodet valutakursgrunnlag for norske bidrag.
-        val erNorskBidrag = løpendeBidragBeregningGrunnlag.løpendeBidrag.valutakode == Valutakode.NOK &&
-            løpendeBidragBeregningGrunnlag.løpendeBidrag.sakskategori == Sakskategori.NASJONAL
-        val valutakursBeregningGrunnlag = if (erNorskBidrag) null else bidragTilFordelingLøpendeBidragPeriodeGrunnlag.valutakursGrunnlag
+        val valutakursBeregningGrunnlag = EndeligBidragMapperV2.mapValutakurs(
+            hentValutakursGrunnlag(
+                grunnlagListe = valutakursGrunnlagListe,
+                periode = bruddPeriode,
+                valutakode = løpendeBidragBeregningGrunnlag.løpendeBidrag.valutakode,
+            ),
+        )
 
         return BidragTilFordelingLøpendeBidragBeregningGrunnlag(
             løpendeBidragBeregningGrunnlag = løpendeBidragBeregningGrunnlag,
@@ -1542,10 +1599,18 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
     private fun lagBruddPeriodeListeBidragTilFordelingPrivatAvtale(
         grunnlagListe: BidragTilFordelingPrivatAvtalePeriodeGrunnlag,
         beregningsperiode: ÅrMånedsperiode,
+        valutakursGrunnlagListe: List<GrunnlagDto>,
     ): List<ÅrMånedsperiode> {
         val periodeListe = sequenceOf(grunnlagListe.beregningsperiode)
             .plus(grunnlagListe.indeksreguleringPrivatAvtalePeriodeGrunnlagListe.asSequence().map { it.privatAvtalePeriode.periode })
             .plus(grunnlagListe.samværsfradragDelberegningPeriodeGrunnlagListe.asSequence().map { it.samværsfradragPeriode.periode })
+            .plus(
+                hentValutakursperioder(
+                    valutakursGrunnlagListe,
+                    grunnlagListe.indeksreguleringPrivatAvtalePeriodeGrunnlagListe
+                        .map { it.privatAvtalePeriode.periode to it.privatAvtalePeriode.valutakode },
+                ),
+            )
 
         return lagBruddPeriodeListe(periodeListe, beregningsperiode)
     }
@@ -1554,6 +1619,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
     private fun lagBidragTilFordelingPrivatAvtaleBeregningGrunnlag(
         bidragTilFordelingPrivatAvtalePeriodeGrunnlag: BidragTilFordelingPrivatAvtalePeriodeGrunnlag,
         bruddPeriode: ÅrMånedsperiode,
+        valutakursGrunnlagListe: List<GrunnlagDto>,
     ): BidragTilFordelingPrivatAvtaleBeregningGrunnlag? {
         val indeksreguleringPrivatAvtaleBeregningGrunnlag =
             bidragTilFordelingPrivatAvtalePeriodeGrunnlag.indeksreguleringPrivatAvtalePeriodeGrunnlagListe
@@ -1569,12 +1635,6 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             .firstOrNull { it.samværsfradragPeriode.periode.inneholder(bruddPeriode) }
             ?.let { SamværsfradragDelberegningBeregningGrunnlag(referanse = it.referanse, beløp = it.samværsfradragPeriode.beløp) }
 
-        // TODO Testen på erNorskBidrag kan muligens fjernes etter at henting av reelle valutakurser er på plass. Lagt inn for å forhindre at det
-        // TODO lenkes til hardkodet valutakursgrunnlag for norske bidrag.
-        val erNorskBidrag = indeksreguleringPrivatAvtaleBeregningGrunnlag?.valutakode == Valutakode.NOK &&
-            bidragTilFordelingPrivatAvtalePeriodeGrunnlag.privatAvtaleGrunnlag.sakskategori == Sakskategori.NASJONAL
-        val valutakursBeregningGrunnlag = if (erNorskBidrag) null else bidragTilFordelingPrivatAvtalePeriodeGrunnlag.valutakursGrunnlag
-
         // Det kan mangle indeksregulering for den aktuelle perioden - da skal det heller ikke gjøres beregning
         return if (indeksreguleringPrivatAvtaleBeregningGrunnlag == null) {
             null
@@ -1583,7 +1643,13 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
                 privatAvtaleBeregningGrunnlag = bidragTilFordelingPrivatAvtalePeriodeGrunnlag.privatAvtaleGrunnlag,
                 indeksreguleringPrivatAvtaleBeregningGrunnlag = indeksreguleringPrivatAvtaleBeregningGrunnlag,
                 samværsfradragBeregningGrunnlag = samværsfradragBeregningGrunnlag,
-                valutakursBeregningGrunnlag = valutakursBeregningGrunnlag,
+                valutakursBeregningGrunnlag = EndeligBidragMapperV2.mapValutakurs(
+                    hentValutakursGrunnlag(
+                        grunnlagListe = valutakursGrunnlagListe,
+                        periode = bruddPeriode,
+                        valutakode = indeksreguleringPrivatAvtaleBeregningGrunnlag.valutakode,
+                    ),
+                ),
             )
         }
     }
@@ -1712,6 +1778,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
         grunnlagListe: SluttberegningBarnebidragV2PeriodeGrunnlag,
         beregningsperiode: ÅrMånedsperiode,
         virkningFraPeriode: YearMonth? = null,
+        opprinneligBeregningPeriodeListe: List<ÅrMånedsperiode> = emptyList(),
     ): List<ÅrMånedsperiode> {
         val periodeListe = sequenceOf(grunnlagListe.beregningsperiode)
             .plus(
@@ -1731,6 +1798,7 @@ internal object BeregnEndeligBidragServiceV2 : BeregnService() {
             )
             .plus(grunnlagListe.underholdskostnadDelberegningPeriodeGrunnlagListe.asSequence().map { it.underholdskostnadPeriode.periode })
             .plus(virkningFraPeriode?.let { sequenceOf(ÅrMånedsperiode(it, null)) } ?: emptySequence())
+            .plus(opprinneligBeregningPeriodeListe.asSequence())
 
         return lagBruddPeriodeListe(periodeListe, beregningsperiode)
     }

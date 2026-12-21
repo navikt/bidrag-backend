@@ -65,6 +65,7 @@ class BehandlingBeregnControllerTest : KontrollerTestRunner() {
         stubUtils.stubAlleBidragVedtakForStønad()
         stubUtils.stubBidraBBMHentBeregning()
         stubUtils.stubBidragBeløpshistorikkLøpendeSaker()
+        stubUtils.stubBidragStønaderIPeriode()
     }
 
     @Test

@@ -23,6 +23,8 @@ import no.nav.bidrag.behandling.dto.v2.behandling.TotalBeregningUtgifterDto
 import no.nav.bidrag.behandling.dto.v2.behandling.UtgiftBeregningDto
 import no.nav.bidrag.behandling.dto.v2.behandling.UtgiftspostDto
 import no.nav.bidrag.behandling.dto.v2.behandling.innhentesForRolle
+import no.nav.bidrag.behandling.dto.v2.privatavtale.PrivatAvtaleBarnDtoV2
+import no.nav.bidrag.behandling.dto.v2.privatavtale.PrivatAvtaleDtoV3
 import no.nav.bidrag.behandling.dto.v2.samvær.SamværBarnDto
 import no.nav.bidrag.behandling.service.NotatService.Companion.henteInntektsnotat
 import no.nav.bidrag.behandling.service.NotatService.Companion.henteNotatinnhold
@@ -129,6 +131,7 @@ import no.nav.bidrag.transport.dokumentmaler.notat.NotatSamværBarnDto
 import no.nav.bidrag.transport.dokumentmaler.notat.NotatSamværDto
 import no.nav.bidrag.transport.dokumentmaler.notat.NotatSivilstand
 import no.nav.bidrag.transport.dokumentmaler.notat.NotatSærbidragKategoriDto
+import no.nav.bidrag.transport.dokumentmaler.notat.NotatSærbidragRimeligÅInnvilgeDto
 import no.nav.bidrag.transport.dokumentmaler.notat.NotatSærbidragUtgifterDto
 import no.nav.bidrag.transport.dokumentmaler.notat.NotatTotalBeregningUtgifterDto
 import no.nav.bidrag.transport.dokumentmaler.notat.NotatUnderholdBarnDto
@@ -170,14 +173,44 @@ class NotatOpplysningerService(
         maxAttempts = 3,
         backoff = Backoff(delay = 200, maxDelay = 1000, multiplier = 2.0),
     )
-    @Transactional
+    // Kun lesing: PDF-produksjon og journalføring skal ikke holde radlås, og entiteten lastet her skal ikke flushes over samtidige endringer
+    @Transactional(readOnly = true)
     fun opprettNotat(
         behandlingId: Long,
         oppdaterDatoDokument: Boolean = false,
         saksnummer: String? = null,
     ): String {
         val behandling = behandlingService.hentBehandlingById(behandlingId)
-        val notatDto = hentNotatOpplysninger(behandlingId, saksnummer)
+        return opprettNotat(behandling, oppdaterDatoDokument, saksnummer)
+    }
+
+    @Retryable(
+        value = [Exception::class],
+        maxAttempts = 3,
+        backoff = Backoff(delay = 200, maxDelay = 1000, multiplier = 2.0),
+    )
+    @Transactional(readOnly = true)
+    fun opprettNotatManuelt(behandlingId: Long): String {
+        val behandling = behandlingService.hentBehandlingById(behandlingId)
+        val bestillinger = behandling.metadata?.hentNotatbestillinger()
+            ?: return behandling.notatJournalpostId ?: opprettNotat(behandling, true, null)
+        check(bestillinger.isNotEmpty()) { "Ingen notater bestilt for behandling $behandlingId" }
+        return bestillinger.map { opprettNotat(behandling, true, it.saksnummer) }.first()
+    }
+
+    private fun opprettNotat(
+        behandling: Behandling,
+        oppdaterDatoDokument: Boolean,
+        saksnummer: String?,
+    ): String {
+        val behandlingId = requireNotNull(behandling.id)
+        behandling.metadata?.hentNotatbestillinger()?.let { bestillinger ->
+            val bestilling = checkNotNull(bestillinger.find { it.saksnummer == saksnummer }) {
+                "Notatet er ikke bestilt for behandling $behandlingId"
+            }
+            bestilling.journalpostId?.let { return it }
+        }
+        val notatDto = hentNotatOpplysningerForBehandling(behandling, saksnummer)
         secureLogger.info { "Oppretter notat med opplysninger $notatDto og saksnummer $saksnummer" }
         val notatPdf = bidragDokumentProduksjonConsumer.opprettNotat(notatDto)
         log.info { "Oppretter notat for behandling $behandlingId i sak ${behandling.saksnummer}" }
@@ -205,17 +238,19 @@ class NotatOpplysningerService(
                     ),
                 ),
             )
-        val response = opprettJournalpostEllerHentEksisterende(forespørsel)
-        lagreJournalpostId(behandling, response.journalpostId)
+        val journalpostId = checkNotNull(opprettJournalpostEllerHentEksisterende(forespørsel).journalpostId?.takeIf { it.isNotBlank() }) {
+            "Journalføring av notat for behandling $behandlingId ga ingen journalpost-ID"
+        }
+        behandlingService.lagreNotatJournalpostId(behandlingId, journalpostId, saksnummer)
         secureLogger.info {
             "Opprettet notat for behandling $behandlingId i sak ${behandling.saksnummer} " +
-                "med journalpostId ${response.journalpostId} med forespørsel $forespørsel"
+                "med journalpostId $journalpostId med forespørsel $forespørsel"
         }
         log.info {
             "Opprettet notat for behandling $behandlingId i sak ${behandling.saksnummer} " +
-                "med journalpostId ${response.journalpostId}"
+                "med journalpostId $journalpostId"
         }
-        return response.journalpostId ?: ""
+        return journalpostId
     }
 
     // Journalposten kan være opprettet i Joark selv om kallet feilet (f.eks. timeout). Sjekker derfor om den finnes via referanseId.
@@ -234,13 +269,6 @@ class NotatOpplysningerService(
             "Opprettelse av notat feilet, men fant eksisterende journalpost $eksisterendeJournalpostId med referanseId $referanseId. Bruker denne"
         }
         OpprettJournalpostResponse(journalpostId = eksisterendeJournalpostId)
-    }
-
-    private fun lagreJournalpostId(
-        behandling: Behandling,
-        journalpostId: String?,
-    ) {
-        behandling.notatJournalpostId = journalpostId
     }
 
     fun hentNotatOpplysninger(
@@ -611,51 +639,7 @@ class NotatOpplysningerService(
                 mapper.run {
                     behandling
                         .tilPrivatAvtaleDtoV3()
-                        .søknadsbarn
-                        .filter { erKnyttetTilSaksnummer(it.gjelderBarn.id) }
-                        .sortedBy { it.gjelderBarn.fødselsdato }
-                        .filter { it.privatAvtale != null }
-                        .map {
-                            NotatPrivatAvtaleDto(
-                                gjelderBarn = it.gjelderBarn.tilNotatRolle(behandling),
-                                begrunnelse = NotatBegrunnelseDto(it.begrunnelse, it.begrunnelseFraOpprinneligVedtak),
-                                avtaleDato = it.privatAvtale!!.avtaleDato,
-                                avtaleType = it.privatAvtale.avtaleType,
-                                skalIndeksreguleres = it.privatAvtale.skalIndeksreguleres,
-                                utlandsbidrag = it.privatAvtale.gjelderUtland,
-                                vedtakslisteUtenInnkreving =
-                                it.privatAvtale.manuelleVedtakUtenInnkreving?.map {
-                                    DokumentmalManuellVedtak(
-                                        valgt = it.valgt,
-                                        fattetTidspunkt = it.fattetTidspunkt,
-                                        virkningsDato = it.virkningsDato,
-                                        vedtakstype = it.vedtakstype,
-                                        resultatSistePeriode = it.resultatSistePeriode,
-                                        privatAvtale = it.privatAvtale,
-                                        begrensetRevurdering = it.begrensetRevurdering,
-                                    )
-                                } ?: emptyList(),
-                                perioder =
-                                it.privatAvtale.perioder.map {
-                                    NotatPrivatAvtalePeriodeDto(
-                                        periode = DatoperiodeDto(it.periode.fom, it.periode.tom),
-                                        beløp = it.beløp,
-                                        samværsklasse = it.samværsklasse,
-                                        valutakode = it.valutakode,
-                                    )
-                                },
-                                beregnetPrivatAvtalePerioder =
-                                it.privatAvtale.beregnetPrivatAvtale?.let {
-                                    it.perioder.map {
-                                        NotatBeregnetPrivatAvtalePeriodeDto(
-                                            periode = DatoperiodeDto(it.periode.fom, it.periode.til),
-                                            beløp = it.beløp,
-                                            indeksfaktor = it.indeksprosent,
-                                        )
-                                    }
-                                } ?: emptyList(),
-                            )
-                        }
+                        .tilNotatPrivatAvtaler(behandling, saksnummer, søknadsbarnIdForNotat)
                 }
             } else {
                 emptyList()
@@ -899,6 +883,8 @@ private fun no.nav.bidrag.behandling.dto.v1.beregning.ResultatBarnebidragsberegn
             bpHarEvne = it.bpHarEvne,
             antallBarnIHusstanden = it.antallBarnIHusstanden,
             forskuddssats = it.forskuddssats,
+            inntektBBMultiplikator = it.inntektBBMultiplikator,
+            maksInntektBBMultiplikator = it.maksInntektBBMultiplikator,
             barnetilleggBM = it.barnetilleggBM.tilNotatDto(),
             indeksreguleringDetaljer =
             it.indeksreguleringDetaljer?.let {
@@ -1212,6 +1198,14 @@ private fun SærbidragUtgifterDto.tilNotatUtgiftDto(behandling: Behandling) = No
             begrunnelse = it.begrunnelse,
         )
     },
+    // Vurderingen vises bare når beregningen viser at barnets inntekt er lik eller høyere enn 100 ganger forskuddssats
+    rimeligÅInnvilge =
+    rimeligÅInnvilge?.takeIf { it.barnetsInntektErOverGrensen }?.let {
+        NotatSærbidragRimeligÅInnvilgeDto(
+            rimeligÅInnvilge = it.rimeligÅInnvilge,
+            begrunnelse = it.begrunnelse,
+        )
+    },
     totalBeregning = totalBeregning.map { it.tilNotatDto() },
 )
 
@@ -1337,6 +1331,84 @@ private fun Behandling.tilVirkningstidspunktBarn(søknadsbarnForNotat: List<Roll
     )
 }
 
+internal fun PrivatAvtaleDtoV3.tilNotatPrivatAvtaler(
+    behandling: Behandling,
+    saksnummer: String?,
+    søknadsbarnIdForNotat: Set<Long>,
+): List<NotatPrivatAvtaleDto> {
+    fun mapTilNotat(
+        gjelderBarn: PersoninfoDto,
+        privatAvtale: PrivatAvtaleBarnDtoV2?,
+        begrunnelse: String?,
+        begrunnelseFraOpprinneligVedtak: String?,
+    ): NotatPrivatAvtaleDto? = privatAvtale?.let {
+        NotatPrivatAvtaleDto(
+            gjelderBarn = gjelderBarn.tilNotatRolle(behandling),
+            begrunnelse = NotatBegrunnelseDto(begrunnelse, begrunnelseFraOpprinneligVedtak),
+            avtaleDato = it.avtaleDato,
+            avtaleType = it.avtaleType,
+            skalIndeksreguleres = it.skalIndeksreguleres,
+            utlandsbidrag = it.gjelderUtland,
+            vedtakslisteUtenInnkreving =
+            it.manuelleVedtakUtenInnkreving?.map { vedtak ->
+                DokumentmalManuellVedtak(
+                    valgt = vedtak.valgt,
+                    fattetTidspunkt = vedtak.fattetTidspunkt,
+                    virkningsDato = vedtak.virkningsDato,
+                    vedtakstype = vedtak.vedtakstype,
+                    resultatSistePeriode = vedtak.resultatSistePeriode,
+                    privatAvtale = vedtak.privatAvtale,
+                    begrensetRevurdering = vedtak.begrensetRevurdering,
+                )
+            } ?: emptyList(),
+            perioder =
+            it.perioder.map { periode ->
+                NotatPrivatAvtalePeriodeDto(
+                    periode = DatoperiodeDto(periode.periode.fom, periode.periode.tom),
+                    beløp = periode.beløp,
+                    samværsklasse = periode.samværsklasse,
+                    valutakode = periode.valutakode,
+                )
+            },
+            beregnetPrivatAvtalePerioder =
+            it.beregnetPrivatAvtale?.perioder?.map { periode ->
+                NotatBeregnetPrivatAvtalePeriodeDto(
+                    periode = DatoperiodeDto(periode.periode.fom, periode.periode.til),
+                    beløp = periode.beløp,
+                    indeksfaktor = periode.indeksprosent,
+                )
+            } ?: emptyList(),
+        )
+    }
+
+    val søknadsbarnAvtaler =
+        søknadsbarn
+            .filter { saksnummer == null || it.gjelderBarn.id == null || søknadsbarnIdForNotat.contains(it.gjelderBarn.id) }
+            .mapNotNull {
+                mapTilNotat(
+                    it.gjelderBarn,
+                    it.privatAvtale,
+                    it.begrunnelse,
+                    it.begrunnelseFraOpprinneligVedtak,
+                )
+            }
+    val andreBarnAvtaler =
+        andreBarn?.barn
+            .orEmpty()
+            .filter { saksnummer == null || it.saksnummer == null || it.saksnummer == saksnummer }
+            .distinctBy { it.privatAvtale?.id }
+            .mapNotNull {
+                mapTilNotat(
+                    it.gjelderBarn,
+                    it.privatAvtale,
+                    andreBarn?.begrunnelse,
+                    andreBarn?.begrunnelseFraOpprinneligVedtak,
+                )
+            }
+
+    return (søknadsbarnAvtaler + andreBarnAvtaler).sortedBy { it.gjelderBarn.fødselsdato }
+}
+
 private fun RolleDto.tilNotatRolle() = DokumentmalPersonDto(
     rolle = rolletype,
     navn = navn,
@@ -1349,7 +1421,14 @@ private fun RolleDto.tilNotatRolle() = DokumentmalPersonDto(
 )
 
 private fun PersoninfoDto.tilNotatRolle(behandling: Behandling): DokumentmalPersonDto {
-    val rolle = behandling.roller.find { it.erSammeRolle(it.ident!!, it.stønadstype) }
+    val rolle =
+        if (medIBehandlingen == false) {
+            null
+        } else {
+            ident?.let { personident ->
+                behandling.roller.find { it.erSammeRolle(personident.verdi, stønadstype) }
+            }
+        }
     return DokumentmalPersonDto(
         rolle = if (medIBehandlingen == true) rolle?.rolletype else null,
         navn = ident?.let { hentPersonVisningsnavn(it.verdi) } ?: navn,
@@ -1543,6 +1622,7 @@ private fun DelberegningBidragspliktigesBeregnedeTotalbidragDto.tilNotatDto() = 
             .NotatBeregnetBidragPerBarnDto(
                 beregnetBidragPerBarn = it.beregnetBidragPerBarn,
                 personidentBarn = it.personidentBarn,
+                valutakurs = it.valutakurs,
             )
     },
 )

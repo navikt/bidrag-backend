@@ -14,6 +14,8 @@ import no.nav.bidrag.behandling.database.datamodell.Rolle
 import no.nav.bidrag.behandling.database.datamodell.Samvær
 import no.nav.bidrag.behandling.database.datamodell.Utgift
 import no.nav.bidrag.behandling.database.datamodell.extensions.BehandlingMetadataDo
+import no.nav.bidrag.behandling.database.datamodell.extensions.BehandlingMetadataDo.Companion.NOTATBESTILLINGER
+import no.nav.bidrag.behandling.database.datamodell.extensions.Notatbestilling
 import no.nav.bidrag.behandling.database.datamodell.extensions.hentDefaultÅrsak
 import no.nav.bidrag.behandling.database.datamodell.fjernGebyrForSøknad
 import no.nav.bidrag.behandling.database.datamodell.json.FattetVedtak
@@ -48,6 +50,8 @@ import no.nav.bidrag.behandling.transformers.Dtomapper
 import no.nav.bidrag.behandling.transformers.behandling.oppdaterBehandlingEtterOppdatertRoller
 import no.nav.bidrag.behandling.transformers.behandling.tilBehandlingDetaljerDtoV2
 import no.nav.bidrag.behandling.transformers.finnEksisterendeVedtakMedOpphør
+import no.nav.bidrag.behandling.transformers.identverdier
+import no.nav.bidrag.behandling.transformers.kanoniskPersonidentitet
 import no.nav.bidrag.behandling.transformers.kreverGrunnlag
 import no.nav.bidrag.behandling.transformers.opprettForsendelse
 import no.nav.bidrag.behandling.transformers.tilForsendelseRolleDto
@@ -56,6 +60,7 @@ import no.nav.bidrag.behandling.transformers.toRolle
 import no.nav.bidrag.behandling.transformers.valider
 import no.nav.bidrag.commons.security.utils.TokenUtils
 import no.nav.bidrag.commons.service.organisasjon.EnhetProvider
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.behandling.Behandlingstatus
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
@@ -105,6 +110,7 @@ class BehandlingService(
     private val bestillAsyncJobService: BestillAsyncJobService? = null,
     @Lazy
     private val forholdsmessigFordelingService: ForholdsmessigFordelingService? = null,
+    private val identConsumer: IdentConsumer? = null,
 ) {
     @Transactional
     fun slettBehandling(
@@ -342,7 +348,7 @@ class BehandlingService(
             !behandlingstyperSomIkkeSkalInkluderesIFF.contains(opprettBehandling.behandlingstype)
         ) {
             val bp = opprettBehandling.roller.find { it.rolletype == Rolletype.BIDRAGSPLIKTIG }
-            behandlingRepository.finnHovedbehandlingForBpVedFF(bp!!.ident!!.verdi)?.let { behandling ->
+            behandlingRepository.finnHovedbehandlingForBpVedFF(identConsumer.kanoniskPersonidentitet(bp!!.ident!!.verdi).identverdier())?.let { behandling ->
                 val bm = opprettBehandling.roller.find { it.rolletype == Rolletype.BIDRAGSMOTTAKER }
                 val søknadsdetaljer =
                     ForholdsmessigFordelingSøknadBarn(
@@ -382,8 +388,6 @@ class BehandlingService(
                         behandling.id!!,
                         data,
                     )
-                    metadata.setOpprettelseAvFFBehandlingFeilet(data)
-                    behandling.metadata = metadata
                 }
 
                 return OpprettBehandlingResponse(behandling.id!!)
@@ -592,6 +596,45 @@ class BehandlingService(
             }
     }
 
+    /**
+     * Egen kort transaksjon med radlås slik at journalpostId lagres på siste committede tilstand av behandlingen,
+     * og ikke overskriver samtidige oppdateringer (f.eks. fra [no.nav.bidrag.behandling.kafka.VedtakHendelseListener]).
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    fun lagreNotatJournalpostId(
+        behandlingId: Long,
+        journalpostId: String,
+        saksnummer: String? = null,
+    ) {
+        behandlingRepository.låsBehandlingForOppdatering(behandlingId)
+        val behandling = hentBehandlingById(behandlingId)
+        val bestillinger = behandling.metadata?.hentNotatbestillinger()
+        if (bestillinger == null) {
+            behandling.notatJournalpostId = journalpostId
+            return
+        }
+
+        val bestilling = checkNotNull(bestillinger.find { it.saksnummer == saksnummer }) {
+            "Notatet er ikke bestilt for behandling $behandlingId"
+        }
+        if (bestilling.journalpostId != null) return
+
+        if (behandling.notatJournalpostId == null) behandling.notatJournalpostId = journalpostId
+        lagreNotatbestillinger(
+            behandlingId,
+            bestillinger.map { if (it.saksnummer == saksnummer) it.copy(journalpostId = journalpostId) else it },
+        )
+    }
+
+    private fun lagreNotatbestillinger(
+        behandlingId: Long,
+        bestillinger: List<Notatbestilling>,
+    ) = behandlingRepository.lagreMetadataObjekt(
+        behandlingId,
+        NOTATBESTILLINGER,
+        commonObjectmapper.writeValueAsString(bestillinger),
+    )
+
     @Retryable(
         value = [CannotAcquireLockException::class],
         maxAttempts = 3,
@@ -603,6 +646,7 @@ class BehandlingService(
         vedtaksid: Int,
         fattetAvEnhet: String,
         unikreferanse: String? = null,
+        saksnumreForNotat: List<String?>? = null,
     ) {
         behandlingRepository
             .finnAlleRelaterteBehandlinger(behandlingsid)
@@ -632,6 +676,13 @@ class BehandlingService(
                     it.behandlingstatus = Behandlingstatus.VEDTAK_FATTET
                 }
             }
+
+        saksnumreForNotat?.let { saksnumre ->
+            behandlingRepository.initialiserNotatbestillinger(
+                behandlingsid,
+                commonObjectmapper.writeValueAsString(saksnumre.map { Notatbestilling(it) }),
+            )
+        }
 
         bestillAsyncJobService!!.bestillHendelse(
             BehandlingHendelseBestilling(
@@ -710,7 +761,7 @@ class BehandlingService(
 
     @Transactional(readOnly = true)
     fun hentÅpneBehandlingerMedFF(bpIdent: String): List<ÅpenBehandling> = behandlingRepository
-        .finnÅpneBidragsbehandlingerForBpMedFF(bpIdent)
+        .finnÅpneBidragsbehandlingerForBpMedFF(identConsumer.kanoniskPersonidentitet(bpIdent).identverdier())
         .filter { it.stonadstype != null }
         .map {
             ÅpenBehandling(
@@ -739,7 +790,7 @@ class BehandlingService(
 
     @Transactional(readOnly = true)
     fun hentÅpneBehandlinger(barnIdent: String): List<ÅpenBehandling> = behandlingRepository
-        .finnÅpneBidragsbehandlingerForBarn(barnIdent)
+        .finnÅpneBidragsbehandlingerForBarn(identConsumer.kanoniskPersonidentitet(barnIdent).identverdier())
         .filter { it.stonadstype != null }
         .map { ÅpenBehandling(it.stonadstype!!, it.id!!, emptyList()) }
 
@@ -795,7 +846,7 @@ class BehandlingService(
             behandlingRepository.findBehandlingById(behandlingId).get().let {
                 if (it.erIForholdsmessigFordeling && UnleashFeatures.BEHANDLE_BARNEBIDRAG_FLERE_BARN_LØPENDE_BIDRAG.isEnabled) {
                     behandlingRepository.finnHovedbehandlingForBpVedFF(
-                        it.bidragspliktig!!.ident!!,
+                        identConsumer.kanoniskPersonidentitet(it.bidragspliktig!!.ident!!).identverdier(),
                         it.omgjøringsdetaljer?.opprinneligVedtakId,
                         it.omgjøringsdetaljer?.omgjørVedtakId,
                     )!!

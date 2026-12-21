@@ -9,13 +9,11 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.tags.Tag
 import no.nav.bidrag.commons.security.utils.TokenUtils
-import no.nav.bidrag.tilgangskontroll.konfigurasjon.Cache
-import no.nav.bidrag.tilgangskontroll.konsumer.MicrosoftGraphConsumer
+import no.nav.bidrag.tilgangskontroll.konsumer.EntraProxyConsumer
 import no.nav.bidrag.tilgangskontroll.model.graph.BrukerEnheterRespons
 import no.nav.bidrag.tilgangskontroll.model.graph.BrukerGrupperResponse
 import no.nav.bidrag.tilgangskontroll.model.graph.BrukerinformasjonResponse
 import no.nav.bidrag.tilgangskontroll.model.graph.Søknadsgruppe
-import no.nav.bidrag.tilgangskontroll.tjeneste.CacheService
 import no.nav.bidrag.tilgangskontroll.tjeneste.TilgangskontrollService
 import no.nav.bidrag.transport.tilgang.Brukertilganger
 import no.nav.bidrag.transport.tilgang.TilgangTilPersonRequest
@@ -40,8 +38,7 @@ import org.springframework.web.bind.annotation.RestController
 )
 class TilgangControllerV2(
     private val tilgangskontrollService: TilgangskontrollService,
-    private val microsoftGraphConsumer: MicrosoftGraphConsumer,
-    private val cacheService: CacheService,
+    private val entraProxyConsumer: EntraProxyConsumer,
 ) {
     @PostMapping("/sak")
     @Operation(
@@ -111,7 +108,9 @@ class TilgangControllerV2(
                 content = [Content(schema = Schema(implementation = TilgangskontrollResponse::class))],
             ),
             ApiResponse(responseCode = "401", description = "Manglende eller ugyldig token", content = [Content()]),
+            ApiResponse(responseCode = "400", description = "Ugyldig Nav-ident", content = [Content()]),
             ApiResponse(responseCode = "500", description = "Intern serverfeil ved tilgangssjekk", content = [Content()]),
+            ApiResponse(responseCode = "502", description = "Feil ved oppslag mot Entra-proxy", content = [Content()]),
         ],
     )
     fun sjekkTilgangTema(
@@ -148,8 +147,8 @@ class TilgangControllerV2(
     @Operation(
         summary = "Hent brukerens AD-grupper",
         description =
-        "Henter alle Azure AD-grupper som en saksbehandler er medlem av via Microsoft Graph API. " +
-            "Brukes for å kartlegge brukerens tilganger og roller.",
+        "Henter saksbehandlerens gruppemedlemskap via Entra-proxy. " +
+            "Ved brukerkall brukes identen fra tokenet. Ved applikasjonskall brukes oppgitt navident.",
         security = [SecurityRequirement(name = "bearer-key")],
     )
     @ApiResponses(
@@ -159,19 +158,20 @@ class TilgangControllerV2(
                 description = "Liste over AD-grupper brukeren er medlem av",
                 content = [Content(schema = Schema(implementation = BrukerGrupperResponse::class))],
             ),
+            ApiResponse(responseCode = "400", description = "Ugyldig Nav-ident", content = [Content()]),
             ApiResponse(responseCode = "401", description = "Manglende eller ugyldig token", content = [Content()]),
-            ApiResponse(responseCode = "500", description = "Feil ved oppslag mot Microsoft Graph", content = [Content()]),
+            ApiResponse(responseCode = "502", description = "Feil ved oppslag mot Entra-proxy", content = [Content()]),
         ],
     )
     fun hentBrukergrupper(
         @Parameter(description = "NAV-ident til saksbehandleren", example = "Z999999")
         @RequestParam navident: String,
-    ): ResponseEntity<BrukerGrupperResponse>? = ResponseEntity.ok(microsoftGraphConsumer.hentGrupperForBruker(navident))
+    ): ResponseEntity<BrukerGrupperResponse>? = ResponseEntity.ok(entraProxyConsumer.hentGrupperForBruker(navident))
 
     @GetMapping("/enhet")
     @Operation(
         summary = "Hent brukere tilknyttet enhet",
-        description = "Henter alle saksbehandlere som er tilknyttet en gitt NAV-enhet via Microsoft Graph API.",
+        description = "Henter saksbehandlere som tilhører den oppgitte Nav-enheten og er medlemmer av TEMA_BID, via Entra-proxy.",
         security = [SecurityRequirement(name = "bearer-key")],
     )
     @ApiResponses(
@@ -181,21 +181,22 @@ class TilgangControllerV2(
                 description = "Liste over brukere tilknyttet enheten",
                 content = [Content(schema = Schema(implementation = BrukerinformasjonResponse::class))],
             ),
+            ApiResponse(responseCode = "400", description = "Enhetsnummeret må bestå av fire sifre", content = [Content()]),
             ApiResponse(responseCode = "401", description = "Manglende eller ugyldig token", content = [Content()]),
-            ApiResponse(responseCode = "500", description = "Feil ved oppslag mot Microsoft Graph", content = [Content()]),
+            ApiResponse(responseCode = "502", description = "Feil ved oppslag mot Entra-proxy", content = [Content()]),
         ],
     )
     fun hentBrukereForEnhet(
         @Parameter(description = "NAV-enhetsnummer", example = "4806")
         @RequestParam enhet: String,
-    ): ResponseEntity<BrukerinformasjonResponse>? = ResponseEntity.ok(microsoftGraphConsumer.hentBrukereForEnhet(enhet))
+    ): ResponseEntity<BrukerinformasjonResponse>? = ResponseEntity.ok(entraProxyConsumer.hentBrukereForEnhet(enhet))
 
     @GetMapping("/enheter")
     @Operation(
         summary = "Hent enheter for bruker",
         description =
-        "Henter alle NAV-enheter som en saksbehandler tilhører. " +
-            "Hvis navident ikke oppgis, brukes identiteten fra innlogget token.",
+        "Henter saksbehandlerens enheter fra gruppemedlemskap i Entra-proxy. " +
+            "Ved brukerkall brukes identen fra tokenet. Ved applikasjonskall må navident oppgis.",
         security = [SecurityRequirement(name = "bearer-key")],
     )
     @ApiResponses(
@@ -207,30 +208,28 @@ class TilgangControllerV2(
             ),
             ApiResponse(
                 responseCode = "400",
-                description = "NAV-ident kunne ikke utledes fra token eller parameter",
+                description = "Nav-ident mangler i token eller parameter, eller er ugyldig",
                 content = [Content()],
             ),
             ApiResponse(responseCode = "401", description = "Manglende eller ugyldig token", content = [Content()]),
-            ApiResponse(responseCode = "500", description = "Feil ved oppslag mot Microsoft Graph", content = [Content()]),
+            ApiResponse(responseCode = "502", description = "Feil ved oppslag mot Entra-proxy", content = [Content()]),
         ],
     )
     fun hentEnheterForBruker(
-        @Parameter(description = "NAV-ident til saksbehandleren. Valgfri — utledes fra token om ikke oppgitt.", example = "Z999999")
+        @Parameter(description = "Nav-ident til saksbehandleren. Oppgis ved applikasjonskall og ignoreres ved brukerkall.", example = "Z999999")
         @RequestParam(required = false) navident: String?,
     ): ResponseEntity<BrukerEnheterRespons> {
-        val ident = navident ?: TokenUtils.hentSaksbehandlerIdent()
+        val ident = if (TokenUtils.erApplikasjonsbruker()) navident else TokenUtils.hentSaksbehandlerIdent()
         if (ident == null) {
             return ResponseEntity.badRequest().build()
         }
-        return ResponseEntity.ok(microsoftGraphConsumer.hentEnheterForBruker(ident))
+        return ResponseEntity.ok(entraProxyConsumer.hentEnheterForBruker(ident))
     }
 
     @GetMapping("/brukerinformasjon")
     @Operation(
         summary = "Hent brukerinformasjon",
-        description =
-        "Henter detaljert brukerinformasjon (navn, e-post, avdeling, jobbtittel) " +
-            "for en saksbehandler fra Microsoft Graph API.",
+        description = "Henter navn, e-postadresse og Nav-ident for en saksbehandler via Entra-proxy.",
         security = [SecurityRequirement(name = "bearer-key")],
     )
     @ApiResponses(
@@ -240,35 +239,15 @@ class TilgangControllerV2(
                 description = "Brukerinformasjon for oppgitt NAV-ident",
                 content = [Content(schema = Schema(implementation = BrukerinformasjonResponse::class))],
             ),
+            ApiResponse(responseCode = "400", description = "Ugyldig Nav-ident", content = [Content()]),
             ApiResponse(responseCode = "401", description = "Manglende eller ugyldig token", content = [Content()]),
-            ApiResponse(responseCode = "500", description = "Feil ved oppslag mot Microsoft Graph", content = [Content()]),
+            ApiResponse(responseCode = "502", description = "Feil ved oppslag mot Entra-proxy", content = [Content()]),
         ],
     )
     fun hentBrukerinformasjon(
         @Parameter(description = "NAV-ident til saksbehandleren", example = "Z999999")
         @RequestParam navident: String,
-    ): ResponseEntity<BrukerinformasjonResponse> = ResponseEntity.ok(microsoftGraphConsumer.hentBrukerinformasjon(navident))
-
-    @GetMapping("/cache/clear")
-    @Operation(
-        summary = "Tøm cache",
-        description = "Tømmer spesifisert cache-type. Brukes ved feilsøking eller når tilgangsdata må oppdateres umiddelbart.",
-        security = [SecurityRequirement(name = "bearer-key")],
-    )
-    @ApiResponses(
-        value = [
-            ApiResponse(responseCode = "200", description = "Cache tømt", content = [Content()]),
-            ApiResponse(responseCode = "401", description = "Manglende eller ugyldig token", content = [Content()]),
-            ApiResponse(responseCode = "500", description = "Intern serverfeil", content = [Content()]),
-        ],
-    )
-    fun tømCache(
-        @Parameter(description = "Type cache som skal tømmes")
-        @RequestParam cacheType: Cache.CacheType,
-    ): ResponseEntity<Any> {
-        cacheService.tømCache(cacheType.name)
-        return ResponseEntity.ok().build()
-    }
+    ): ResponseEntity<BrukerinformasjonResponse> = ResponseEntity.ok(entraProxyConsumer.hentBrukerinformasjon(navident))
 
     @PostMapping("/soknadsgrupper")
     @Operation(
@@ -287,7 +266,9 @@ class TilgangControllerV2(
                 content = [Content(schema = Schema(implementation = TilgangskontrollResponse::class))],
             ),
             ApiResponse(responseCode = "401", description = "Manglende eller ugyldig token", content = [Content()]),
+            ApiResponse(responseCode = "400", description = "Ugyldig Nav-ident", content = [Content()]),
             ApiResponse(responseCode = "500", description = "Intern serverfeil ved tilgangssjekk", content = [Content()]),
+            ApiResponse(responseCode = "502", description = "Feil ved oppslag mot Entra-proxy", content = [Content()]),
         ],
     )
     fun sjekkTilgangSoknadsgrupper(
@@ -315,6 +296,8 @@ class TilgangControllerV2(
             ),
             ApiResponse(responseCode = "401", description = "Manglende eller ugyldig token", content = [Content()]),
             ApiResponse(responseCode = "500", description = "Intern serverfeil ved henting av tilganger", content = [Content()]),
+            ApiResponse(responseCode = "400", description = "Ugyldig Nav-ident i tokenet", content = [Content()]),
+            ApiResponse(responseCode = "502", description = "Feil ved oppslag mot Entra-proxy", content = [Content()]),
         ],
     )
     fun hentBrukertilganger(): Brukertilganger = tilgangskontrollService.hentBrukertilganger()

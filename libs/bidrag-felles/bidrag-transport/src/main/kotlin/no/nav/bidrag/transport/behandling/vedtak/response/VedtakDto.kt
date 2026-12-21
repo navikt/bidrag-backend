@@ -34,6 +34,8 @@ data class VedtakForStønad(
     val behandlingsreferanser: List<BehandlingsreferanseDto>,
     @Schema(description = "Navn på applikasjon som vedtaket er opprettet i")
     val kildeapplikasjon: String,
+    @Schema(description = "Angir om vedtaket inneholder flere enn ett grunnlag")
+    val inneholderGrunnlag: Boolean = false,
 )
 
 @Schema

@@ -3,17 +3,21 @@ package no.nav.bidrag.grunnlag.aop
 import com.fasterxml.jackson.databind.JsonMappingException
 import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.bidrag.commons.util.secureLogger
+import no.nav.security.token.support.spring.validation.interceptor.JwtTokenUnauthorizedException
 import org.hibernate.HibernateException
 import org.springframework.core.Ordered
 import org.springframework.core.annotation.Order
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.web.bind.MethodArgumentNotValidException
+import org.springframework.web.bind.ServletRequestBindingException
 import org.springframework.web.bind.annotation.ControllerAdvice
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.ResponseBody
 import org.springframework.web.client.HttpStatusCodeException
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 import org.springframework.web.server.ResponseStatusException
 
 fun <T> Boolean?.ifTrue(block: (Boolean) -> T?): T? = if (this == true) block(this) else null
@@ -23,6 +27,17 @@ private val LOGGER = KotlinLogging.logger {}
 @ControllerAdvice
 @Suppress("unused")
 class DefaultExceptionHandler {
+
+    @ResponseBody
+    @ExceptionHandler(JwtTokenUnauthorizedException::class)
+    fun handleUnauthorizedException(): ResponseEntity<Void> {
+        val feilmelding = "Ugyldig eller manglende sikkerhetstoken"
+        LOGGER.warn { feilmelding }
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+            .header(HttpHeaders.WARNING, feilmelding)
+            .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+            .build()
+    }
 
     @ResponseBody
     @ExceptionHandler(HibernateException::class)
@@ -55,6 +70,20 @@ class DefaultExceptionHandler {
         val headers = HttpHeaders()
         headers.add(HttpHeaders.WARNING, feilmelding)
         return ResponseEntity.status(e.statusCode).body(ResponseEntity(e.message, headers, e.statusCode))
+    }
+
+    @ResponseBody
+    @ExceptionHandler(
+        HttpMessageNotReadableException::class,
+        MethodArgumentTypeMismatchException::class,
+        ServletRequestBindingException::class,
+    )
+    fun handleRequestBindingExceptions(): ResponseEntity<String> {
+        val feilmelding = "Ugyldig forespørsel"
+        LOGGER.warn { feilmelding }
+        return ResponseEntity.badRequest()
+            .header(HttpHeaders.WARNING, feilmelding)
+            .body(feilmelding)
     }
 
     @ResponseBody

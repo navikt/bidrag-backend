@@ -20,6 +20,7 @@ import no.nav.bidrag.behandling.database.datamodell.json.FatteVedtakDetaljerFraO
 import no.nav.bidrag.behandling.database.datamodell.json.ForholdsmessigFordeling
 import no.nav.bidrag.behandling.database.datamodell.json.Omgjøringsdetaljer
 import no.nav.bidrag.behandling.database.repository.BehandlingRepository
+import no.nav.bidrag.behandling.database.repository.PersonRepository
 import no.nav.bidrag.behandling.dto.v1.beregning.ResultatSærbidragsberegningDto
 import no.nav.bidrag.behandling.dto.v2.behandling.LesemodusVedtak
 import no.nav.bidrag.behandling.dto.v2.behandling.UtgiftBeregningDto
@@ -41,6 +42,7 @@ import no.nav.bidrag.behandling.transformers.tilType
 import no.nav.bidrag.behandling.transformers.utgift.tilBeregningDto
 import no.nav.bidrag.behandling.transformers.utgift.tilDto
 import no.nav.bidrag.behandling.transformers.vedtak.mapping.tilvedtak.finnBeregnTilDatoBehandling
+import no.nav.bidrag.behandling.transformers.vedtak.resultatkoderSomErManuellVedtak
 import no.nav.bidrag.commons.security.utils.TokenUtils
 import no.nav.bidrag.commons.service.organisasjon.SaksbehandlernavnProvider
 import no.nav.bidrag.domene.enums.barnetilsyn.Skolealder
@@ -53,6 +55,7 @@ import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.privatavtale.PrivatAvtaleType
 import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.rolle.SøktAvType
+import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.vedtak.BeregnTil
 import no.nav.bidrag.domene.enums.vedtak.Beslutningstype
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
@@ -87,6 +90,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjektListe
 import no.nav.bidrag.transport.behandling.felles.grunnlag.personIdent
 import no.nav.bidrag.transport.behandling.felles.grunnlag.personObjekt
 import no.nav.bidrag.transport.behandling.felles.grunnlag.stønadstype
+import no.nav.bidrag.transport.behandling.felles.grunnlag.særbidragRimeligÅInnvilge
 import no.nav.bidrag.transport.behandling.felles.grunnlag.særbidragskategori
 import no.nav.bidrag.transport.behandling.felles.grunnlag.utgiftDirekteBetalt
 import no.nav.bidrag.transport.behandling.felles.grunnlag.utgiftMaksGodkjentBeløp
@@ -102,6 +106,7 @@ import no.nav.bidrag.transport.behandling.vedtak.response.virkningstidspunkt
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import no.nav.bidrag.transport.felles.ifTrue
 import org.springframework.stereotype.Component
+import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
 import no.nav.bidrag.transport.behandling.felles.grunnlag.NotatGrunnlag.NotatType as Notattype
@@ -111,6 +116,7 @@ class VedtakTilBehandlingMapping(
     val validerBeregning: ValiderBeregning,
     private val underholdService: UnderholdService,
     private val behandlingRepository: BehandlingRepository,
+    private val personRepository: PersonRepository,
 ) {
     fun VedtakDto.tilBehandling(
         omgjørVedtakId: Int,
@@ -265,6 +271,7 @@ class VedtakTilBehandlingMapping(
 
         if (lesemodus) {
             val behandlingDetaljer = grunnlagListe.hentBehandlingDetaljer()
+            val resultatkode = resultatkodeSærbidrag()
             behandling.lesemodusVedtak =
                 LesemodusVedtak(
                     erAvvist = stønadsendringListe.all { it.beslutning == Beslutningstype.AVVIST } ||
@@ -272,6 +279,8 @@ class VedtakTilBehandlingMapping(
                     opprettetAvBatch = kilde == Vedtakskilde.AUTOMATISK,
                     erOrkestrertVedtak = erOrkestrertVedtak,
                     inneholderBareRevurderingsbarn = inneholderBareRevurderingsbarn,
+                    erManuellVedtak = resultatkode != null && resultatkode in resultatkoderSomErManuellVedtak,
+                    resultatkodeSærbidrag = resultatkode,
                     fattetTidspunkt = this.vedtakstidspunkt ?: LocalDateTime.now(),
                 )
             behandling.grunnlagslisteFraVedtak = grunnlagListe
@@ -479,9 +488,19 @@ class VedtakTilBehandlingMapping(
     fun VedtakDto.tilBeregningResultatSærbidrag(): ResultatSærbidragsberegningDto? = engangsbeløpListe.firstOrNull()?.let { engangsbeløp ->
         val behandling =
             tilBehandling(1, innkrevingstype = engangsbeløp.innkreving)
+        // For vedtak som ble fattet i Bisys så ble beløp i engangsbeløp satt til å være beregning minus beløpDirekteBetaltAvBp
+        // I ny løsning så settes beløp til å være resultat fra beregningen og det som er direkte betalt blir satt til betaltBeløp i engangsbeløp objektet
+        // Dette blir trukket fra resultat i bidrag-regnskap før det innkreves. Dette er en justering for å få riktig resultat i visningen
+        val beløp = engangsbeløp.beløp
+        val direkteBetalt = behandling.utgift?.beløpDirekteBetaltAvBp ?: BigDecimal.ZERO
+        val beløpResultat = if (beløp != null && direkteBetalt > BigDecimal.ZERO && engangsbeløp.betaltBeløp == null) {
+            beløp + direkteBetalt
+        } else {
+            beløp
+        }
         grunnlagListe.byggResultatSærbidragsberegning(
             behandling.virkningstidspunkt!!,
-            engangsbeløp.beløp,
+            beløpResultat,
             Resultatkode.fraKode(engangsbeløp.resultatkode)!!,
             engangsbeløp.grunnlagReferanseListe,
             behandling.utgift?.tilBeregningDto() ?: UtgiftBeregningDto(),
@@ -499,17 +518,20 @@ class VedtakTilBehandlingMapping(
         lesemodus: Boolean,
     ): Utgift? {
         if (behandling.tilType() !== TypeBehandling.SÆRBIDRAG ||
-            validerBeregning.run { behandling.tilSærbidragAvslagskode() }?.erAvslagSomInneholderUtgifter() == false
+            // TODO: Unntak for bisys her for at det skal være mulig å se utgifter i bisys vedtak for å verifisere overføring.
+            (!behandling.erBisysVedtak && validerBeregning.run { behandling.tilSærbidragAvslagskode() }?.erAvslagSomInneholderUtgifter() == false)
         ) {
             return null
         }
         val utgift =
             Utgift(
                 behandling,
-                beløpDirekteBetaltAvBp = utgiftDirekteBetalt!!.beløpDirekteBetalt,
+                beløpDirekteBetaltAvBp = utgiftDirekteBetalt?.beløpDirekteBetalt ?: BigDecimal.ZERO,
                 maksGodkjentBeløpTaMed = utgiftMaksGodkjentBeløp != null,
                 maksGodkjentBeløp = utgiftMaksGodkjentBeløp?.beløp,
                 maksGodkjentBeløpBegrunnelse = utgiftMaksGodkjentBeløp?.begrunnelse,
+                rimeligÅInnvilge = særbidragRimeligÅInnvilge?.rimeligÅInnvilge ?: false,
+                rimeligÅInnvilgeBegrunnelse = særbidragRimeligÅInnvilge?.begrunnelse,
             )
         utgift.utgiftsposter =
             utgiftsposter
@@ -534,7 +556,6 @@ class VedtakTilBehandlingMapping(
         lesemodus: Boolean,
     ): MutableSet<PrivatAvtale> = filtrerBasertPåEgenReferanse(Grunnlagstype.PRIVAT_AVTALE_PERIODE_GRUNNLAG)
         .groupBy { if (it.gjelderBarnReferanse.isNullOrEmpty()) it.gjelderReferanse else it.gjelderBarnReferanse }
-        .filterBarnIBehandling(this, behandling)
         .map {
             val privatAvtaleGrunnlag =
                 filtrerOgKonverterBasertPåFremmedReferanse<PrivatAvtaleGrunnlagV2>(
@@ -586,6 +607,8 @@ class VedtakTilBehandlingMapping(
                         avtaleType = privatAvtaleGrunnlag?.innhold?.avtaleType ?: PrivatAvtaleType.PRIVAT_AVTALE,
                         behandling = behandling,
                         rolle = rolleSøknadsbarn,
+                        utenlandsk = privatAvtaleGrunnlag?.innhold?.sakskategori == Sakskategori.UTLAND,
+                        person = if (rolleSøknadsbarn == null) Person(id = -1, ident = personFraVedtak.ident?.verdi, fødselsdato = personFraVedtak.fødselsdato) else null,
                         stønadstype = rolleSøknadsbarn?.stønadstype,
                     )
                 } else {
@@ -595,6 +618,13 @@ class VedtakTilBehandlingMapping(
                         skalIndeksreguleres = privatAvtaleGrunnlag?.innhold?.skalIndeksreguleres ?: false,
                         behandling = behandling,
                         rolle = rolleSøknadsbarn,
+                        utenlandsk = privatAvtaleGrunnlag?.innhold?.sakskategori == Sakskategori.UTLAND,
+                        person = if (rolleSøknadsbarn == null) {
+                            personRepository.findFirstByIdent(personFraVedtak.ident?.verdi!!)
+                                ?: Person(ident = personFraVedtak.ident?.verdi, fødselsdato = personFraVedtak.fødselsdato)
+                        } else {
+                            null
+                        },
                         stønadstype = rolleSøknadsbarn?.stønadstype,
                     )
                 }
@@ -607,6 +637,8 @@ class VedtakTilBehandlingMapping(
                         fom = grunnlag.periode.fom.atDay(1),
                         tom = grunnlag.periode.til?.atEndOfMonth(),
                         beløp = grunnlag.beløp,
+                        valutakode = grunnlag.valutakode,
+                        samværsklasse = grunnlag.samværsklasse,
                     )
                 privatAvtale.perioder.add(paPeriode)
             }

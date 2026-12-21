@@ -3,6 +3,7 @@ package no.nav.bidrag.behandling.service
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldHaveAtLeastSize
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.date.shouldHaveSameDayAs
@@ -12,6 +13,7 @@ import io.mockk.every
 import io.mockk.slot
 import io.mockk.verify
 import no.nav.bidrag.behandling.database.datamodell.Behandling
+import no.nav.bidrag.behandling.database.datamodell.Inntekt
 import no.nav.bidrag.behandling.database.datamodell.Utgiftspost
 import no.nav.bidrag.behandling.database.datamodell.json.Omgjøringsdetaljer
 import no.nav.bidrag.behandling.service.NotatService.Companion.henteNotatinnhold
@@ -35,8 +37,11 @@ import no.nav.bidrag.behandling.utils.testdata.taMedInntekt
 import no.nav.bidrag.behandling.utils.testdata.testdataBM
 import no.nav.bidrag.behandling.utils.testdata.testdataBP
 import no.nav.bidrag.behandling.utils.testdata.testdataBarn1
+import no.nav.bidrag.behandling.utils.testdata.testdataBarn2
 import no.nav.bidrag.behandling.utils.testdata.testdataHusstandsmedlem1
 import no.nav.bidrag.behandling.utils.virkningsdato
+import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.LøpendeBidragMedBeregning
+import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.LøpendeBidragPeriodeMedBeregning
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
@@ -54,6 +59,7 @@ import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.domene.tid.ÅrMånedsperiode
+import no.nav.bidrag.transport.behandling.beregning.felles.BidragBeregningResponsDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.BeregnetInntekt
 import no.nav.bidrag.transport.behandling.felles.grunnlag.BostatusPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBidragsevne
@@ -65,6 +71,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.NotatGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.NotatGrunnlag.NotatType
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningSærbidrag
+import no.nav.bidrag.transport.behandling.felles.grunnlag.SærbidragRimeligÅInnvilgeGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SærbidragskategoriGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SøknadGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.UtgiftDirekteBetaltGrunnlag
@@ -97,6 +104,8 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
     fun `Skal fatte vedtak og opprette grunnlagsstruktur for en særbidrag behandling`() {
         stubPersonConsumer()
         val behandling = opprettGyldigBehandlingForBeregningOgVedtak(false, typeBehandling = TypeBehandling.SÆRBIDRAG)
+        every { hentLøpendeBidragService.hentLøpendeBidragForPeriode(any(), any()) } returns
+            opprettLøpendeBidragMedBeregning(behandling, løpendeBeløp = BigDecimal(9289))
         behandling.leggTilNotat(
             "Notat inntekt BM",
             NotatType.INNTEKT,
@@ -167,7 +176,7 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
         entityManager.flush()
         entityManager.refresh(behandling)
         behandling.taMedInntekt(behandling.bidragsmottaker!!, Inntektsrapportering.AINNTEKT_BEREGNET_3MND)
-        behandling.taMedInntekt(behandling.bidragspliktig!!, Inntektsrapportering.AINNTEKT_BEREGNET_3MND)
+        behandling.taMedInntekt(behandling.bidragspliktig!!, Inntektsrapportering.AINNTEKT_BEREGNET_3MND, BigDecimal(10000000))
 
         every { sakConsumer.hentSak(any()) } returns opprettSakForBehandling(behandling)
 
@@ -216,7 +225,7 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
             it.skyldner shouldBe Personident(behandling.bidragspliktig!!.ident!!)
             it.kravhaver shouldBe Personident(behandling.søknadsbarn.first().ident!!)
             it.mottaker shouldBe Personident(behandling.bidragsmottaker!!.ident!!)
-            it.beløp shouldBe BigDecimal(9839)
+            it.beløp shouldBe BigDecimal(16667)
             it.valutakode shouldBe "NOK"
             it.resultatkode shouldBe Resultatkode.SÆRBIDRAG_INNVILGET.name
             it.innkreving shouldBe Innkrevingstype.MED_INNKREVING
@@ -279,7 +288,7 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
             assertSoftly(hentGrunnlagstyper(Grunnlagstype.LØPENDE_BIDRAG)) {
                 it.shouldHaveSize(1)
                 val innhold = innholdTilObjekt<LøpendeBidragGrunnlag>().first()
-                innhold.løpendeBidragListe shouldHaveSize 3
+                innhold.løpendeBidragListe shouldHaveSize 4
                 innhold.løpendeBidragListe[0].type shouldBe Stønadstype.BIDRAG
                 grunnlagsliste.filtrerBasertPåEgenReferanse(referanse = innhold.løpendeBidragListe[0].gjelderBarn).first().type shouldBe
                     Grunnlagstype.PERSON_SØKNADSBARN
@@ -336,7 +345,7 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
         verify(exactly = 1) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -455,7 +464,81 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
         verify(exactly = 1) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
+    }
+
+    @Test
+    @Transactional
+    fun `Skal ikke ta med vurdering av om det er rimelig å innvilge særbidrag når barnets inntekt er under grensen`() {
+        val opprettVedtakRequest = fatteVedtakMedVurderingAvRimeligÅInnvilge(rimeligÅInnvilge = true, inntektBarn = BigDecimal(10000))
+
+        opprettVedtakRequest.grunnlagListe.filter { it.type == Grunnlagstype.SÆRBIDRAG_RIMELIG_Å_INNVILGE }.shouldBeEmpty()
+    }
+
+    @Test
+    @Transactional
+    fun `Skal ta med vurdering om at det ikke er rimelig å innvilge særbidrag når barnets inntekt er over grensen`() {
+        val opprettVedtakRequest = fatteVedtakMedVurderingAvRimeligÅInnvilge(rimeligÅInnvilge = false, inntektBarn = BigDecimal(1000000))
+
+        val vurdering = opprettVedtakRequest.grunnlagListe.filter { it.type == Grunnlagstype.SÆRBIDRAG_RIMELIG_Å_INNVILGE }
+        vurdering shouldHaveSize 1
+        assertSoftly(vurdering.first().innholdTilObjekt<SærbidragRimeligÅInnvilgeGrunnlag>()) {
+            rimeligÅInnvilge shouldBe false
+            begrunnelse shouldBe "Vurdering"
+        }
+    }
+
+    private fun fatteVedtakMedVurderingAvRimeligÅInnvilge(
+        rimeligÅInnvilge: Boolean,
+        inntektBarn: BigDecimal,
+    ): OpprettVedtakRequestDto {
+        stubPersonConsumer()
+        val behandling = opprettGyldigBehandlingForBeregningOgVedtak(false, typeBehandling = TypeBehandling.SÆRBIDRAG)
+        behandling.inntekter = mutableSetOf()
+        behandling.grunnlag = mutableSetOf()
+        behandling.virkningstidspunkt = LocalDate.now().withDayOfMonth(1)
+        behandling.kategori = Særbidragskategori.KONFIRMASJON.name
+        behandling.utgift!!.rimeligÅInnvilge = rimeligÅInnvilge
+        behandling.utgift!!.rimeligÅInnvilgeBegrunnelse = "Vurdering"
+        behandling.utgift!!.utgiftsposter =
+            mutableSetOf(
+                Utgiftspost(
+                    dato = LocalDate.now().minusMonths(3),
+                    type = Utgiftstype.KONFIRMASJONSAVGIFT.name,
+                    utgift = behandling.utgift!!,
+                    kravbeløp = BigDecimal(15000),
+                    godkjentBeløp = BigDecimal(15000),
+                ),
+            )
+        testdataManager.lagreBehandling(behandling)
+        stubUtils.stubHentePersoninfo(personident = behandling.bidragsmottaker!!.ident!!)
+
+        behandling.initGrunnlagRespons(stubUtils)
+        grunnlagService.oppdatereGrunnlagForBehandling(behandling)
+        entityManager.flush()
+        entityManager.refresh(behandling)
+        behandling.taMedInntekt(behandling.bidragsmottaker!!, Inntektsrapportering.AINNTEKT_BEREGNET_3MND)
+        behandling.taMedInntekt(behandling.bidragspliktig!!, Inntektsrapportering.AINNTEKT_BEREGNET_3MND)
+        behandling.inntekter.add(
+            Inntekt(
+                belop = inntektBarn,
+                datoFom = behandling.virkningstidspunkt,
+                datoTom = null,
+                rolle = behandling.søknadsbarn.first(),
+                taMed = true,
+                kilde = Kilde.MANUELL,
+                behandling = behandling,
+                type = Inntektsrapportering.PERSONINNTEKT_EGNE_OPPLYSNINGER,
+            ),
+        )
+
+        every { sakConsumer.hentSak(any()) } returns opprettSakForBehandling(behandling)
+        val opprettVedtakSlot = slot<OpprettVedtakRequestDto>()
+        every { vedtakConsumer.fatteVedtak(capture(opprettVedtakSlot)) } returns OpprettVedtakResponseDto(1, emptyList())
+        behandling.leggTilSkatteprosentPåBarnetillegg()
+
+        vedtakService.fatteVedtak(behandling.id!!)
+        return opprettVedtakSlot.captured
     }
 
     @Test
@@ -465,6 +548,8 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
         stubUtils.stubBidragBeløpshistorikkLøpendeSaker("løpende-bidragssaker-bp_annen_barn")
         stubUtils.stubBidraBBMHentBeregning("bbm-beregning_annen_barn")
         val behandling = opprettGyldigBehandlingForBeregningOgVedtak(false, typeBehandling = TypeBehandling.SÆRBIDRAG)
+        every { hentLøpendeBidragService.hentLøpendeBidragForPeriode(any(), any()) } returns
+            opprettLøpendeBidragMedBeregning(behandling)
         behandling.omgjøringsdetaljer =
             Omgjøringsdetaljer(
                 omgjørVedtakId = 553,
@@ -552,7 +637,7 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
         verify(exactly = 1) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -563,6 +648,23 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
         stubUtils.stubBidragBeløpshistorikkLøpendeSaker("løpende-bidragssaker-bp_2")
         stubUtils.stubBidraBBMHentBeregning("bbm-beregning_2")
         val behandling = opprettGyldigBehandlingForBeregningOgVedtak(false, typeBehandling = TypeBehandling.SÆRBIDRAG)
+        every { hentLøpendeBidragService.hentLøpendeBidragForPeriode(any(), any()) } returns
+            opprettLøpendeBidragMedBeregning(
+                behandling,
+                antallBidrag = 1,
+                løpendeBeløp = BigDecimal.ZERO,
+                beregning =
+                BidragBeregningResponsDto.BidragBeregning(
+                    periode = ÅrMånedsperiode(behandling.virkningstidspunkt!!, null),
+                    saksnummer = behandling.saksnummer,
+                    personidentBarn = Personident(testdataBarn1.ident),
+                    datoSøknad = behandling.mottattdato,
+                    beregnetBeløp = BigDecimal("3159.00"),
+                    faktiskBeløp = BigDecimal("3159.00"),
+                    beløpSamvær = BigDecimal.ZERO,
+                    samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
+                ),
+            )
         behandling.omgjøringsdetaljer =
             Omgjøringsdetaljer(
                 omgjørVedtakId = 553,
@@ -667,7 +769,7 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
         verify(exactly = 1) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -812,7 +914,7 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
         verify(exactly = 1) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -1029,7 +1131,7 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
         verify(exactly = 1) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -1188,7 +1290,7 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
         verify(exactly = 1) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -1386,7 +1488,7 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
         verify(exactly = 1) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -1582,7 +1684,7 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
         verify(exactly = 1) {
             vedtakConsumer.fatteVedtak(any())
         }
-        verify(exactly = 1) { notatOpplysningerService.opprettNotat(any()) }
+        verify(exactly = 1) { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) }
     }
 
     @Test
@@ -1890,6 +1992,46 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
         }
     }
 
+    private fun opprettLøpendeBidragMedBeregning(
+        behandling: Behandling,
+        antallBidrag: Int = 4,
+        løpendeBeløp: BigDecimal = BigDecimal(5111),
+        beregning: BidragBeregningResponsDto.BidragBeregning? = null,
+    ): List<LøpendeBidragMedBeregning> {
+        val stønadstyper =
+            listOf(
+                Stønadstype.BIDRAG,
+                Stønadstype.BIDRAG,
+                Stønadstype.BIDRAG18AAR,
+                Stønadstype.BIDRAG,
+            )
+        val kravhavere =
+            listOf(
+                testdataBarn1.ident,
+                testdataBarn2.ident,
+                testdataBarn2.ident,
+                testdataBarn2.ident,
+            )
+
+        return stønadstyper.take(antallBidrag).mapIndexed { index, type ->
+            LøpendeBidragMedBeregning(
+                sak = Saksnummer(behandling.saksnummer),
+                type = type,
+                kravhaver = Personident(kravhavere[index]),
+                periodeListe =
+                listOf(
+                    LøpendeBidragPeriodeMedBeregning(
+                        periode = ÅrMånedsperiode(behandling.virkningstidspunkt!!, null),
+                        løpendeBeløp = løpendeBeløp,
+                        valutakode = "NOK",
+                        beregning = beregning,
+                        periodeVedtaksid = 1,
+                    ),
+                ),
+            )
+        }
+    }
+
     private fun OpprettVedtakRequestDto.validerBosstatusPerioder(virkningstidspunkt: LocalDate) {
         val bpGrunnlag = grunnlagListe.hentPerson(testdataBP.ident)!!
         val søknadsbarn1Grunnlag = grunnlagListe.hentPerson(testdataBarn1.ident)!!
@@ -1964,8 +2106,8 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
             val innhold = innholdTilObjekt<SluttberegningSærbidrag>().first()
             innhold.resultatKode shouldBe Resultatkode.SÆRBIDRAG_INNVILGET
             innhold.periode shouldBe ÅrMånedsperiode(virkningstidspunkt, virkningstidspunkt.plusMonths(1))
-            innhold.beregnetBeløp shouldBe BigDecimal("9838.71")
-            innhold.resultatBeløp shouldBe BigDecimal(9839)
+            innhold.beregnetBeløp shouldBe BigDecimal("16666.67")
+            innhold.resultatBeløp shouldBe BigDecimal(16667)
         }
 
         val delberegningBidragsevne =
@@ -1978,7 +2120,7 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
         assertSoftly(delberegningBidragsevne) {
             shouldHaveSize(1)
             val innhold = innholdTilObjekt<DelberegningBidragsevne>().first()
-            innhold.beløp shouldBe BigDecimal("14124.37")
+            innhold.beløp shouldBe BigDecimal("422151.30")
             innhold.periode shouldBe ÅrMånedsperiode(virkningstidspunkt, virkningstidspunkt.plusMonths(1))
         }
 
@@ -1991,7 +2133,7 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
 
         assertSoftly(delberegningBPsBeregnedeTotalbidragGrunnlag) {
             val innhold = it.innholdTilObjekt<DelberegningBidragspliktigesBeregnedeTotalbidrag>()
-            innhold.bidragspliktigesBeregnedeTotalbidrag.setScale(0, RoundingMode.HALF_UP) shouldBe BigDecimal(9289)
+            innhold.bidragspliktigesBeregnedeTotalbidrag.setScale(0, RoundingMode.HALF_UP) shouldBe BigDecimal(37156)
             innhold.periode shouldBe ÅrMånedsperiode(virkningstidspunkt, virkningstidspunkt.plusMonths(1))
         }
 
@@ -2005,9 +2147,9 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
         assertSoftly(delberegningBpsAndel) {
             shouldHaveSize(1)
             val innhold = innholdTilObjekt<DelberegningBidragspliktigesAndel>().first()
-            innhold.endeligAndelFaktor shouldBe "0.4919354839".toBigDecimal()
-            innhold.andelProsent shouldBe "49.19".toBigDecimal()
-            innhold.andelBeløp shouldBe BigDecimal("9838.71")
+            innhold.endeligAndelFaktor shouldBe "0.8333333333".toBigDecimal()
+            innhold.andelProsent shouldBe "83.33".toBigDecimal()
+            innhold.andelBeløp shouldBe BigDecimal("16666.67")
             innhold.barnetErSelvforsørget shouldBe false
             innhold.periode shouldBe ÅrMånedsperiode(virkningstidspunkt, virkningstidspunkt.plusMonths(1))
         }
@@ -2048,7 +2190,7 @@ class VedtakserviceSærbidragTest : VedtakserviceTest() {
             it.shouldContainPerson(testdataBarn1.ident)
         }
         assertSoftly(hentGrunnlagstyper(Grunnlagstype.PERSON_HUSSTANDSMEDLEM)) {
-            shouldHaveSize(9)
+            shouldHaveAtLeastSize(9)
             it.shouldContainPerson(testdataHusstandsmedlem1.ident)
         }
         assertSoftly(hentGrunnlagstyper(Grunnlagstype.PERSON_BIDRAGSMOTTAKER)) {

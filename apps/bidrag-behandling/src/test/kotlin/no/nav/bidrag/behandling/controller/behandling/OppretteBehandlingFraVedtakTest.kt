@@ -2,8 +2,10 @@ package no.nav.bidrag.behandling.controller.behandling
 
 import com.fasterxml.jackson.databind.node.POJONode
 import io.kotest.assertions.assertSoftly
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterBeregnTilDatoRequestDto
@@ -11,6 +13,7 @@ import no.nav.bidrag.behandling.dto.v1.behandling.OppdaterOpphørsdatoRequestDto
 import no.nav.bidrag.behandling.dto.v1.behandling.OpprettBehandlingFraVedtakRequest
 import no.nav.bidrag.behandling.dto.v1.behandling.OpprettBehandlingResponse
 import no.nav.bidrag.behandling.dto.v2.behandling.BehandlingDtoV2
+import no.nav.bidrag.behandling.dto.v2.behandling.Grunnlagsdatatype
 import no.nav.bidrag.behandling.utils.testdata.lagVedtaksdata
 import no.nav.bidrag.behandling.utils.testdata.testdataBM
 import no.nav.bidrag.behandling.utils.testdata.testdataBP
@@ -18,6 +21,7 @@ import no.nav.bidrag.behandling.utils.testdata.testdataBarn1
 import no.nav.bidrag.behandling.utils.testdata.testdataBarn2
 import no.nav.bidrag.commons.web.mock.sjablonTallResponse
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
+import no.nav.bidrag.domene.enums.rolle.Rolletype
 import no.nav.bidrag.domene.enums.rolle.SøktAvType
 import no.nav.bidrag.domene.enums.vedtak.BeregnTil
 import no.nav.bidrag.domene.enums.vedtak.Innkrevingstype
@@ -91,6 +95,13 @@ class OppretteBehandlingFraVedtakTest : BehandlingControllerTest() {
             omgjøringsdetaljer!!.omgjortVedtakstidspunktListe shouldContain LocalDateTime.parse("2024-02-23T15:34:27.275019")
             omgjøringsdetaljer?.omgjørVedtakId shouldBe 12333
             grunnlag.filter { it.aktiv == null }.shouldHaveSize(10)
+            grunnlag
+                .filter {
+                    it.type == Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER &&
+                        !it.erBearbeidet &&
+                        it.rolle.rolletype == Rolletype.BARN &&
+                        it.aktiv == null
+                }.shouldBeEmpty()
             sivilstand shouldHaveSize 2
             // TODO: Boforhold grunnlag inneholder sju unike husstandsmedlemmer - fikse stub-vedtaksdata slik at tallene stemmer
             husstandsmedlem shouldHaveSize 7

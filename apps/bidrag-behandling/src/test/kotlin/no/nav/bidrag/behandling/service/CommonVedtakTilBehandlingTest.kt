@@ -4,6 +4,7 @@ import io.getunleash.FakeUnleash
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import io.mockk.junit5.MockKExtension
+import io.mockk.mockk
 import no.nav.bidrag.behandling.async.BestillAsyncJobService
 import no.nav.bidrag.behandling.config.UnleashFeatures
 import no.nav.bidrag.behandling.consumer.BidragBeløpshistorikkConsumer
@@ -37,17 +38,24 @@ import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.BidragsberegningOrk
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.HentLøpendeBidragService
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.OmgjøringOrkestrator
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.OmgjøringOrkestratorV2
+import no.nav.bidrag.beregn.core.consumer.ValutakursConsumer
+import no.nav.bidrag.beregn.core.service.ValutakursService
+import no.nav.bidrag.beregn.særbidrag.BeregnSærbidragApi
 import no.nav.bidrag.beregn.vedtak.Vedtaksfiltrering
 import no.nav.bidrag.commons.util.IdentUtils
 import no.nav.bidrag.commons.web.mock.stubKodeverkProvider
 import no.nav.bidrag.commons.web.mock.stubSjablonProvider
 import no.nav.bidrag.commons.web.mock.stubSjablonService
+import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.LøpendeBidragPeriodeResponse
 import no.nav.bidrag.transport.behandling.vedtak.response.OpprettVedtakResponseDto
+import no.nav.bidrag.transport.grunnlag.ValutakursgrunnlagDto
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.extension.ExtendWith
+import java.math.BigDecimal
+import java.time.LocalDate
 
 @ExtendWith(MockKExtension::class)
 abstract class CommonVedtakTilBehandlingTest : CommonMockServiceTest() {
@@ -93,8 +101,9 @@ abstract class CommonVedtakTilBehandlingTest : CommonMockServiceTest() {
         stubVedtakConsumer(vedtakConsumer)
         stubUnderholdskostnadRepository(underholdskostnadRepository)
         stubBehandlingrepository(behandlingRepository)
-        hentLøpendeBidragService = HentLøpendeBidragService(vedtakServiceBeregning)
-        bidragsberegningOrkestrator = BidragsberegningOrkestrator(BeregnBarnebidragApi(), klageOrkestrator, klageOrkestratorV2, hentLøpendeBidragService, personConsumer, sakConsumer)
+        hentLøpendeBidragService = HentLøpendeBidragService(vedtakServiceBeregning, bbmConsumer)
+        val valutakursService = lagValutakursService()
+        bidragsberegningOrkestrator = BidragsberegningOrkestrator(BeregnBarnebidragApi(), klageOrkestrator, klageOrkestratorV2, hentLøpendeBidragService, personConsumer, sakConsumer, valutakursService)
 
         every { forholdsmessigFordelingService.fjernSammeknytningHovedsøknad(any()) } returns Unit
         validerBeregning = ValiderBeregning()
@@ -128,13 +137,13 @@ abstract class CommonVedtakTilBehandlingTest : CommonMockServiceTest() {
                 notatService,
                 personService,
             )
-        vedtakTilBehandlingMapping = VedtakTilBehandlingMapping(validerBeregning, underholdService = underholdService, behandlingRepository)
+        vedtakTilBehandlingMapping = VedtakTilBehandlingMapping(validerBeregning, underholdService = underholdService, behandlingRepository, personRepository)
         val identConsumer = stubIdentConsumer()
         val identUtils = IdentUtils(identConsumer)
         aldersjusteringOrchestrator =
             AldersjusteringOrchestrator(
                 no.nav.bidrag.beregn.barnebidrag.service.external
-                    .VedtakService(vedtakConsumer, bidragStønadConsumer, bbmConsumer, Vedtaksfiltrering(), identUtils),
+                    .VedtakService(vedtakConsumer, bidragStønadConsumer, Vedtaksfiltrering(), identUtils),
                 sakConsumer,
                 BeregnBarnebidragApi(),
                 personConsumer,
@@ -146,6 +155,7 @@ abstract class CommonVedtakTilBehandlingTest : CommonMockServiceTest() {
                 vedtakGrunnlagMapper,
                 aldersjusteringOrchestrator,
                 bidragsberegningOrkestrator,
+                BeregnSærbidragApi(valutakursService),
             )
         behandlingTilVedtakMapping =
             BehandlingTilVedtakMapping(
@@ -171,10 +181,12 @@ abstract class CommonVedtakTilBehandlingTest : CommonMockServiceTest() {
                 forsendelseService,
                 virkningstidspunktService,
                 behandlingRepository = behandlingRepository,
+                bestillAsyncJobService = bestillAsyncJobService,
             )
 
         unleash.enableAll()
         enableUnleashFeature(UnleashFeatures.FATTE_VEDTAK_BARNEBIDRAG_FLERE_BARN_LØPENDE_BIDRAG)
+        enableUnleashFeature(UnleashFeatures.OPPRETT_NOTAT_ASYNC)
         enableUnleashFeature(UnleashFeatures.BEHANDLE_BARNEBIDRAG_FLERE_BARN_LØPENDE_BIDRAG)
         every { vedtakServiceBeregning.hentAlleStønaderForBidragspliktig(any()) } returns LøpendeBidragPeriodeResponse()
 
@@ -182,8 +194,9 @@ abstract class CommonVedtakTilBehandlingTest : CommonMockServiceTest() {
         every { tilgangskontrollService.sjekkTilgangPersonISak(any(), any()) } returns Unit
         every { tilgangskontrollService.sjekkTilgangBehandling(any()) } returns Unit
         every { tilgangskontrollService.sjekkTilgangVedtak(any()) } returns Unit
-        every { notatOpplysningerService.opprettNotat(any()) } returns "213"
-        every { behandlingService.oppdaterVedtakFattetStatus(any(), any(), any()) } returns Unit
+        every { notatOpplysningerService.opprettNotat(any(), saksnummer = any()) } returns "213"
+        every { bestillAsyncJobService.bestillOpprettelseAvNotat(any()) } returns Unit
+        every { behandlingService.oppdaterVedtakFattetStatus(any(), any(), any(), any(), any()) } returns Unit
         every { behandlingService.oppdaterDelvedtakFattetStatus(any(), any(), any()) } returns Unit
         every { forsendelseService.opprettForsendelseForAldersjustering(any()) } returns Unit
         every { validerBehandlingService.validerKanBehandlesINyLøsning(any()) } returns Unit
@@ -212,4 +225,32 @@ abstract class CommonVedtakTilBehandlingTest : CommonMockServiceTest() {
         stubSaksbehandlernavnProvider()
         stubKodeverkProvider()
     }
+}
+
+private fun lagValutakursService(): ValutakursService {
+    val consumer = mockk<ValutakursConsumer>()
+    every { consumer.hentValutakurs(any(), any()) } answers {
+        val valutakode = firstArg<Valutakode>()
+        val dato = secondArg<LocalDate>()
+        val brukFra = dato.atStartOfDay()
+        val brukTil = brukFra.plusMonths(6)
+        val kurs = when (valutakode.name) {
+            "EUR" -> BigDecimal("11.45")
+            "SEK" -> BigDecimal("1.09")
+            "DKK" -> BigDecimal("1.53")
+            "GBP" -> BigDecimal("13.21")
+            "USD" -> BigDecimal("9.60")
+            else -> error("Valuta er ikke stubbet")
+        }
+        ValutakursgrunnlagDto(
+            brukFra = brukFra,
+            brukTil = brukTil,
+            kurs = kurs,
+            multiplikator = 0,
+            basisvaluta = valutakode,
+            kvoteringsvaluta = Valutakode.NOK,
+            feiletHenting = false,
+        )
+    }
+    return ValutakursService(consumer)
 }

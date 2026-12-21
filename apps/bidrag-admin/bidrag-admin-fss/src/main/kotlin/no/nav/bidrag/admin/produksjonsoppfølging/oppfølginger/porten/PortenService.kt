@@ -16,6 +16,7 @@ class PortenService(
     private val jiraService: JiraService,
 ) : Oppfølging {
     companion object {
+        private val FØDSELSNUMMER = Regex("([0-9]{6}\\s*)[0-9]{5}")
         private val LOG_PRE: String? =
             Matcher.quoteReplacement(
                 "https://logs.az.nav.no/app/data-explorer/discover?security_tenant=navlogs#?_g=(time:(from:now-7d,to:now))&_q=(filters:!(),query:(language:kuery,query:%22",
@@ -28,7 +29,7 @@ class PortenService(
     }
 
     private fun varsleSak(jiraSak: JiraSak) {
-        LOGGER.info { "Behandler sak ${jiraSak.issue} med tittel ${jiraSak.summary}" }
+        LOGGER.info { "Behandler sak ${jiraSak.issue}" }
 
         try {
             jiraService.addLabel(jiraSak.issue!!, "Slack")
@@ -38,7 +39,7 @@ class PortenService(
 
             val summary: String? =
                 jiraSak.summary
-                    ?.replace("([0-9]{6}\\s*)[0-9]{5}", "$1xxxxx")
+                    ?.replace(FØDSELSNUMMER, "[MASKERT]")
                     ?.replace("([0-9a-zA-Z]{3}-[0-9a-zA-Z]{4})", "<$LOG_PRE$1$LOG_POST|$1>")
 
             slackService.sendMelding(melding = melding, markdownTekst = summary)

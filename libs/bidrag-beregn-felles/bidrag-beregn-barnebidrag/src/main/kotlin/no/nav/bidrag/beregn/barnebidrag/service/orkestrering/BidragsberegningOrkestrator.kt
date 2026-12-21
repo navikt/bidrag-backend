@@ -1,6 +1,5 @@
 package no.nav.bidrag.beregn.barnebidrag.service.orkestrering
 
-import com.fasterxml.jackson.databind.node.POJONode
 import no.nav.bidrag.beregn.barnebidrag.BeregnBarnebidragApi
 import no.nav.bidrag.beregn.barnebidrag.service.external.BeregningPersonConsumer
 import no.nav.bidrag.beregn.barnebidrag.service.external.BeregningSakConsumer
@@ -9,12 +8,11 @@ import no.nav.bidrag.beregn.core.exception.IkkeFullBidragsevneOgOppfostringsbidr
 import no.nav.bidrag.beregn.core.exception.IkkeFullBidragsevneOgOppfostringsbidragException
 import no.nav.bidrag.beregn.core.exception.IkkeFullBidragsevneOgUfullstendigeGrunnlagBeregningException
 import no.nav.bidrag.beregn.core.exception.IkkeFullBidragsevneOgUfullstendigeGrunnlagException
-import no.nav.bidrag.commons.security.SikkerhetsKontekst
+import no.nav.bidrag.beregn.core.service.ValutakursService
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.beregning.Beregningstype
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.sak.Sakskategori
-import no.nav.bidrag.domene.enums.samhandler.Valutakode
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.domene.ident.Personident
@@ -36,8 +34,6 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.Person
 import no.nav.bidrag.transport.behandling.felles.grunnlag.PrivatAvtaleGrunnlagV2
 import no.nav.bidrag.transport.behandling.felles.grunnlag.PrivatAvtalePeriodeGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.SluttberegningBarnebidragV2
-import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutaPar
-import no.nav.bidrag.transport.behandling.felles.grunnlag.ValutakursGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.bidragspliktig
 import no.nav.bidrag.transport.behandling.felles.grunnlag.erPerson
 import no.nav.bidrag.transport.behandling.felles.grunnlag.erRevurderingsbarn
@@ -53,9 +49,7 @@ import no.nav.bidrag.transport.person.PersonStønad
 import org.springframework.context.annotation.Import
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
-import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.RestClientResponseException
-import java.math.BigDecimal
 import java.time.LocalDate
 
 data class BeregningResultat(
@@ -77,7 +71,7 @@ data class BeregningsResultatOrkestrert(
 const val BARNEBIDRAG_BEREGNING_GRUNNLAGSREFERANSE_SJEKK_EVNESPREKK_ETTER_FF_POSTFIX = "_2A"
 
 @Service
-@Import(BeregnBarnebidragApi::class, OmgjøringOrkestrator::class, OmgjøringOrkestratorV2::class)
+@Import(BeregnBarnebidragApi::class, OmgjøringOrkestrator::class, OmgjøringOrkestratorV2::class, ValutakursService::class)
 class BidragsberegningOrkestrator(
     private val barnebidragApi: BeregnBarnebidragApi,
     private val omgjøringOrkestrator: OmgjøringOrkestrator,
@@ -85,6 +79,7 @@ class BidragsberegningOrkestrator(
     private val hentLøpendeBidragService: HentLøpendeBidragService,
     private val personConsumer: BeregningPersonConsumer,
     private val sakConsumer: BeregningSakConsumer,
+    private val valutakursService: ValutakursService,
 ) {
 
     fun utførBidragsberegningV3(request: BidragsberegningOrkestratorRequestV2): BidragsberegningOrkestratorResponseV2 = when (request.beregningstype) {
@@ -107,17 +102,17 @@ class BidragsberegningOrkestrator(
                 BidragsberegningOrkestratorResponseV2(
                     grunnlagListe = resultat.grunnlagsliste,
                     resultat =
-                    resultat.resultatListe.map { bergningResultat ->
+                    resultat.resultatListe.map { beregningResultat ->
                         BidragsberegningResultatBarnV2(
-                            søknadsbarnreferanse = bergningResultat.søknadsbarnreferanse,
-                            fatteVedtakAnbefalt = bergningResultat.fatteVedtakAnbefalt,
-                            avvistRevurderingsbarn = bergningResultat.avvistRevurderingsbarn,
-                            beregningsfeil = bergningResultat.beregningsfeil,
+                            søknadsbarnreferanse = beregningResultat.søknadsbarnreferanse,
+                            fatteVedtakAnbefalt = beregningResultat.fatteVedtakAnbefalt,
+                            avvistRevurderingsbarn = beregningResultat.avvistRevurderingsbarn,
+                            beregningsfeil = beregningResultat.beregningsfeil,
                             // Når alle søknadsbarn har avslag skal avvist revurderingsbarn ikke ha vedtaksperioder da det kan føre til opphør av løpende bidrag
-                            resultatVedtakListe = if (alleSøknadsbarnHarAvslag && bergningResultat.avvistRevurderingsbarn) {
+                            resultatVedtakListe = if (alleSøknadsbarnHarAvslag && beregningResultat.avvistRevurderingsbarn) {
                                 emptyList()
                             } else {
-                                bergningResultat.beregnetBarnebidragResultat?.let {
+                                beregningResultat.beregnetBarnebidragResultat?.let {
                                     listOf(
                                         ResultatVedtakV2(
                                             periodeListe = it.beregnetBarnebidragPeriodeListe,
@@ -260,7 +255,11 @@ class BidragsberegningOrkestrator(
             }
 
             BidragsberegningOrkestratorResponseV2(
-                grunnlagListe = (grunnlagslisteJustert + grunnlagslisteFraRunde2A + referertGrunnlagslisteFraRunde2A).distinctBy { it.referanse },
+                grunnlagListe = buildList {
+                    addAll(grunnlagslisteJustert)
+                    addAll(grunnlagslisteFraRunde2A)
+                    addAll(referertGrunnlagslisteFraRunde2A)
+                }.distinctBy { it.referanse },
                 resultat = respons.map { it.first },
             )
         }
@@ -627,13 +626,13 @@ class BidragsberegningOrkestrator(
                 løpendeBidragOgBeregningerGrunnlag = hentGrunnlagForLøpendeBidrag(request)
             }
             val grunnlagSøknadsbarnListe = request.tilListeBeregnGrunnlagV1()
-            val totalBeregningsperiode = finnTotalBeregningsperiode(request)
+            val totalBeregningsperiode = request.beregningsperiode
             val privatAvtaleGrunnlag = finnPrivatAvtaleGrunnlag(
                 grunnlagSøknadsbarnListe = grunnlagSøknadsbarnListe,
                 request = request,
                 totalBeregningsperiode = totalBeregningsperiode,
             )
-            val grunnlagValutakursListe = byggValutakursListe()
+            val grunnlagValutakursListe = valutakursService.hentValutakursgrunnlag(løpendeBidragOgBeregningerGrunnlag + privatAvtaleGrunnlag)
 
             val beregningResultatListe = barnebidragApi.beregnV2(
                 beregningsperiode = totalBeregningsperiode,
@@ -645,8 +644,6 @@ class BidragsberegningOrkestrator(
             )
 
             secureLogger.debug { "Resultat av bidragsberegning: $beregningResultatListe" }
-
-            sperrBeregningNårBarnetErSelvforsørgetIfUnleashToggleIsOn(beregningResultatListe)
 
             val alleSøknadsbarnHarAvslag = request.alleSøknadsbarnHarAvslag()
             beregningResultatListe.map { resultat ->
@@ -871,12 +868,6 @@ class BidragsberegningOrkestrator(
         ?.innhold?.bidragsmottaker
         ?: throw IllegalArgumentException("Fant ikke bidragsmottaker for barn med referanse $søknadsbarnreferanse")
 
-    private fun finnTotalBeregningsperiode(request: BidragsberegningOrkestratorRequestV2): ÅrMånedsperiode {
-        val fom = request.beregningBarn.minOf { it.beregningsperiode.fom }
-        val til = request.beregningBarn.maxOf { it.beregningsperiode.til ?: throw IllegalArgumentException("beregningsperiode.til mangler") }
-        return ÅrMånedsperiode(fom, til)
-    }
-
     // Filtrerer ut grunnlag som er relevante for privat avtale og legger disse i en egen liste
     internal fun finnPrivatAvtaleGrunnlag(
         grunnlagSøknadsbarnListe: List<BeregnGrunnlag>,
@@ -1072,14 +1063,10 @@ class BidragsberegningOrkestrator(
     private fun hentGrunnlagForLøpendeBidrag(request: BidragsberegningOrkestratorRequestV2): List<BeregnGrunnlag> {
         val søknadsbarnListe = hentAlleSøknadsbarn(request.beregningBarn, request.grunnlagsliste)
         val bidragspliktig = request.grunnlagsliste.bidragspliktig!!
-
-        val beregningsperiode = ÅrMånedsperiode(
-            fom = request.beregningBarn.minOf { it.beregningsperiode.fom },
-            til = request.beregningBarn.mapNotNull { it.beregningsperiode.til }.maxOrNull(),
-        )
+        val beregningsperiode = request.beregningsperiode
 
         // Henter grunnlag for løpende bidrag
-        val løpendeBidragOgBeregninger = hentLøpendeBidragService.hentLøpendeBidragForBehandling(
+        val løpendeBidragListe = hentLøpendeBidragService.hentLøpendeBidragForBehandling(
             bpIdent = Personident(bidragspliktig.personIdent!!),
             beregningsperiode = beregningsperiode,
             request = request,
@@ -1087,7 +1074,7 @@ class BidragsberegningOrkestrator(
 
         val løpendeBarnFødselsdatoMap = mutableMapOf<Personident, LocalDate?>()
 
-        løpendeBidragOgBeregninger.løpendeBidragListe
+        løpendeBidragListe
             .filterNot { lb ->
                 PersonStønad(
                     ident = lb.kravhaver.verdi,
@@ -1109,14 +1096,14 @@ class BidragsberegningOrkestrator(
             }
 
         // Sjekker om sak for innhentede løpende bidrag er utlandssaker og lager en liste med disse
-        val utlandssakerListe = løpendeBidragOgBeregninger.løpendeBidragListe
+        val utlandssakerListe = løpendeBidragListe
             .distinctBy { it.sak }
             .mapNotNull {
                 val sak = sakConsumer.hentSak(it.sak.toString())
                 if (sak.kategori == Sakskategori.UTLAND) it.sak.toString() else null
             }
 
-        return løpendeBidragOgBeregninger.tilBeregnGrunnlag(
+        return løpendeBidragListe.tilBeregnGrunnlag(
             bpReferanse = bidragspliktig.referanse,
             søknadsbarnListe = søknadsbarnListe,
             løpendeBarnFødselsdatoMap = løpendeBarnFødselsdatoMap,
@@ -1125,30 +1112,6 @@ class BidragsberegningOrkestrator(
             utlandssakerListe = utlandssakerListe,
         )
     }
-
-    private fun byggValutakursListe(): List<GrunnlagDto> = listOf(
-        GrunnlagDto(
-            referanse = "innhentet_valutakurs_grunnlag",
-            type = Grunnlagstype.VALUTAKURS_GRUNNLAG,
-            innhold = POJONode(hentValutakurser()),
-        ),
-    )
-
-    // TODO Skal hente valutakurser fra ekstern tjeneste i bidrag-grunnlag
-    private fun hentValutakurser() = ValutakursGrunnlag(
-        listOf(
-            ValutaPar(valutakode1 = Valutakode.NOK, valutakode2 = Valutakode.SEK, valutakurs = BigDecimal.valueOf(0.92)),
-            ValutaPar(valutakode1 = Valutakode.SEK, valutakode2 = Valutakode.NOK, valutakurs = BigDecimal.valueOf(1.09)),
-            ValutaPar(valutakode1 = Valutakode.NOK, valutakode2 = Valutakode.DKK, valutakurs = BigDecimal.valueOf(0.65)),
-            ValutaPar(valutakode1 = Valutakode.DKK, valutakode2 = Valutakode.NOK, valutakurs = BigDecimal.valueOf(1.53)),
-            ValutaPar(valutakode1 = Valutakode.NOK, valutakode2 = Valutakode.EUR, valutakurs = BigDecimal.valueOf(0.087)),
-            ValutaPar(valutakode1 = Valutakode.EUR, valutakode2 = Valutakode.NOK, valutakurs = BigDecimal.valueOf(11.45)),
-            ValutaPar(valutakode1 = Valutakode.NOK, valutakode2 = Valutakode.GBP, valutakurs = BigDecimal.valueOf(0.076)),
-            ValutaPar(valutakode1 = Valutakode.GBP, valutakode2 = Valutakode.NOK, valutakurs = BigDecimal.valueOf(13.21)),
-            ValutaPar(valutakode1 = Valutakode.NOK, valutakode2 = Valutakode.USD, valutakurs = BigDecimal.valueOf(0.10)),
-            ValutaPar(valutakode1 = Valutakode.USD, valutakode2 = Valutakode.NOK, valutakurs = BigDecimal.valueOf(9.60)),
-        ),
-    )
 
     private fun mapBeregningExceptionToResponse(
         data: List<BeregnetBarnebidragResultatV2>,

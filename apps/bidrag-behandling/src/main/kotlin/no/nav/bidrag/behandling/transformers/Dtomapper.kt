@@ -49,6 +49,7 @@ import no.nav.bidrag.behandling.dto.v2.behandling.IkkeAktiveGrunnlagsdata
 import no.nav.bidrag.behandling.dto.v2.behandling.IkkeAktiveInntekter
 import no.nav.bidrag.behandling.dto.v2.behandling.PeriodeAndreVoksneIHusstanden
 import no.nav.bidrag.behandling.dto.v2.behandling.PersoninfoDto
+import no.nav.bidrag.behandling.dto.v2.behandling.SærbidragRimeligÅInnvilgeDto
 import no.nav.bidrag.behandling.dto.v2.behandling.SærbidragUtgifterDto
 import no.nav.bidrag.behandling.dto.v2.boforhold.BoforholdDtoV2
 import no.nav.bidrag.behandling.dto.v2.boforhold.HusstandsmedlemDtoV2
@@ -78,6 +79,7 @@ import no.nav.bidrag.behandling.dto.v2.underhold.UnderholdDto
 import no.nav.bidrag.behandling.dto.v2.utgift.OppdatereUtgiftResponse
 import no.nav.bidrag.behandling.dto.v2.validering.GrunnlagFeilDto
 import no.nav.bidrag.behandling.dto.v2.validering.InntektValideringsfeilV2Dto
+import no.nav.bidrag.behandling.dto.v2.validering.SærbidragRimeligÅInnvilgeValideringsfeil
 import no.nav.bidrag.behandling.objectmapper
 import no.nav.bidrag.behandling.service.BeregningService
 import no.nav.bidrag.behandling.service.NotatService
@@ -115,6 +117,7 @@ import no.nav.bidrag.behandling.transformers.behandling.tilRolle
 import no.nav.bidrag.behandling.transformers.behandling.tilSøknadsdetaljerDto
 import no.nav.bidrag.behandling.transformers.behandling.toSivilstand
 import no.nav.bidrag.behandling.transformers.beregning.ValiderBeregning
+import no.nav.bidrag.behandling.transformers.beregning.manglerSynligTekst
 import no.nav.bidrag.behandling.transformers.boforhold.tilBostatusperiode
 import no.nav.bidrag.behandling.transformers.grunnlag.tilGrunnlagPerson
 import no.nav.bidrag.behandling.transformers.samvær.tilDto
@@ -137,11 +140,13 @@ import no.nav.bidrag.beregn.barnebidrag.BeregnBarnebidragApi
 import no.nav.bidrag.beregn.boforhold.dto.BoforholdResponseV2
 import no.nav.bidrag.beregn.boforhold.dto.Bostatus
 import no.nav.bidrag.beregn.core.BeregnApi
+import no.nav.bidrag.commons.util.IdentConsumer
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
 import no.nav.bidrag.domene.enums.diverse.Kilde
 import no.nav.bidrag.domene.enums.person.Bostatuskode
 import no.nav.bidrag.domene.enums.person.Familierelasjon
 import no.nav.bidrag.domene.enums.rolle.Rolletype
+import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.enums.vedtak.BeregnTil
 import no.nav.bidrag.domene.enums.vedtak.Innkrevingstype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
@@ -187,6 +192,7 @@ class Dtomapper(
     val beregningService: BeregningService? = null,
     val vedtakTilBehandlingMapping: VedtakTilBehandlingMapping? = null,
     val bidragSakConsumer: BidragSakConsumer? = null,
+    val identConsumer: IdentConsumer? = null,
 ) {
     private fun Rolle.tilDtoCached(rolleDtoCache: Map<Long, RolleDto>): RolleDto = this.id?.let { rolleDtoCache[it] } ?: this.tilDto()
 
@@ -404,7 +410,7 @@ class Dtomapper(
                 it.tilPersoninfoDto(),
                 underholdBeregning
                     .finnAlleDelberegningUnderholdskostnad(personObjekt ?: it.tilGrunnlagPerson())
-                    .tilUnderholdskostnadDto(underholdBeregning, erBisysVedtak),
+                    .tilUnderholdskostnadDto(underholdBeregning),
             )
         }.toSet()
 
@@ -481,6 +487,7 @@ class Dtomapper(
             SærbidragUtgifterDto(
                 avslag = avslag,
                 kategori = tilSærbidragKategoriDto(),
+                rimeligÅInnvilge = tilSærbidragRimeligÅInnvilgeDto(),
                 begrunnelse = BegrunnelseDto(henteNotatinnhold(this, NotatType.UTGIFTER)),
                 begrunnelseFraOpprinneligVedtak = utgiftBegrunnelseFraOpprinneligVedtak(),
                 valideringsfeil = valideringsfeil,
@@ -492,6 +499,7 @@ class Dtomapper(
                 beregning = utgift.tilBeregningDto(),
                 kategori = tilSærbidragKategoriDto(),
                 maksGodkjentBeløp = utgift.tilMaksGodkjentBeløpDto(),
+                rimeligÅInnvilge = tilSærbidragRimeligÅInnvilgeDto(),
                 begrunnelse = BegrunnelseDto(henteNotatinnhold(this, NotatType.UTGIFTER)),
                 begrunnelseFraOpprinneligVedtak = utgiftBegrunnelseFraOpprinneligVedtak(),
                 utgifter = utgift.utgiftsposter.sorter().map { it.tilDto() },
@@ -509,6 +517,18 @@ class Dtomapper(
         )
     } else {
         null
+    }
+
+    fun Behandling.tilSærbidragRimeligÅInnvilgeDto(): SærbidragRimeligÅInnvilgeDto {
+        val barnetsInntektErOverGrensen = beregningService?.barnetsInntektErOverGrensenForSelvforsørget(this) ?: false
+        val begrunnelse = utgift?.rimeligÅInnvilgeBegrunnelse
+        return SærbidragRimeligÅInnvilgeDto(
+            barnetsInntektErOverGrensen = barnetsInntektErOverGrensen,
+            rimeligÅInnvilge = utgift?.rimeligÅInnvilge ?: false,
+            begrunnelse = begrunnelse,
+            valideringsfeil =
+            if (barnetsInntektErOverGrensen && begrunnelse.manglerSynligTekst()) SærbidragRimeligÅInnvilgeValideringsfeil() else null,
+        )
     }
 
     fun Behandling.utgiftBegrunnelseFraOpprinneligVedtak() = if (erKlageEllerOmgjøring) {
@@ -1090,7 +1110,7 @@ class Dtomapper(
                 )
 
         val bpsSaker by lazy {
-            bidragSakConsumer?.hentSakerPerson(bidragspliktig!!.ident!!)?.filtrerSakerHvorPersonErBP(bidragspliktig!!.ident!!)
+            bidragSakConsumer?.hentSakerPerson(bidragspliktig!!.ident!!)?.filtrerSakerHvorPersonErBP(identConsumer.kanoniskPersonidentitet(bidragspliktig!!.ident!!))
                 ?: emptyList()
         }
         val alleBpsBarnUtenLøpendeBidrag = cachedBpsBarnUtenLøpendeBidrag
@@ -1100,11 +1120,10 @@ class Dtomapper(
                 val privatAvtale = privatAvtale.find { it.person?.ident == barn.ident }
                 val beløpshistorikk = barn.finnBeløpshistorikk(privatAvtale?.stønadstype)
                 val sakForBarn =
-                    if (barn.saksnummer.isNullOrBlank() || barn.enhet.isNullOrBlank()) {
-                        bpsSaker.find { it.barn.any { it.fødselsnummer?.verdi == barn.ident } }
-                    } else {
-                        null
-                    }
+                    bpsSaker.find { it.saksnummer.verdi == barn.saksnummer }
+                        ?: bpsSaker.find {
+                            it.barn.any { barnISak -> barnISak.fødselsnummer?.verdi == barn.ident }
+                        }
                 PrivatAvtaleAndreBarnDtoV2(
                     PersoninfoDto(
                         null,
@@ -1120,6 +1139,7 @@ class Dtomapper(
                     perioderLøperBidrag = beløpshistorikk?.periodeListe?.map { it.periode } ?: emptyList(),
                     saksnummer = barn.saksnummer ?: sakForBarn?.saksnummer?.verdi,
                     enhet = barn.enhet ?: sakForBarn?.eierfogd?.verdi,
+                    erSakskategoriUtland = sakForBarn?.kategori == Sakskategori.UTLAND,
                 )
             }
 

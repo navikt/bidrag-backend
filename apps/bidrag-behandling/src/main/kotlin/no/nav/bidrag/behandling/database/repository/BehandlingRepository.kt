@@ -5,6 +5,8 @@ package no.nav.bidrag.behandling.database.repository
 import no.nav.bidrag.behandling.database.datamodell.Behandling
 import no.nav.bidrag.behandling.database.datamodell.PrivatAvtale
 import no.nav.bidrag.behandling.database.datamodell.Rolle
+import no.nav.bidrag.behandling.database.datamodell.extensions.BehandlingMetadataDo.Companion.NOTATBESTILLINGER
+import no.nav.bidrag.behandling.database.datamodell.extensions.BehandlingMetadataDo.Companion.OPPRETTELSE_AV_FF_BEHANDLING_FEILET
 import no.nav.bidrag.behandling.database.datamodell.minified.BehandlingSimple
 import no.nav.bidrag.behandling.database.datamodell.minified.RolleSimple
 import no.nav.bidrag.behandling.behandlingNotFoundException
@@ -15,6 +17,10 @@ import org.springframework.data.repository.query.Param
 import java.time.LocalDateTime
 import java.util.Optional
 
+interface BehandlingMedManglendeNotater {
+    val id: Long
+    val notatbestillinger: String?
+}
 
 interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandlingRepository {
 
@@ -32,13 +38,23 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
         @Param("jsonValue") jsonValue: String,
     )
 
+    @Modifying(flushAutomatically = true)
+    @Query(
+        """
+        update behandling
+        set metadata = coalesce(metadata, hstore('')) || hstore('$NOTATBESTILLINGER', :json)
+        where id = :behandlingId and deleted = false and metadata -> '$NOTATBESTILLINGER' is null
+        """,
+        nativeQuery = true,
+    )
+    fun initialiserNotatbestillinger(behandlingId: Long, json: String)
 
 
     @Modifying
     @Query("update behandling set metadata = coalesce(metadata, hstore('')) || hstore(array['laster_grunnlag_async_status', 'laster_grunnlag_async_tidspunkt'], array['BESTILT', now()::text]) where id = :id and deleted = false", nativeQuery = true)
     fun oppdaterLasterGrunnlagStatus(id: Long)
 
-    @Modifying
+    @Modifying(flushAutomatically = true)
     @Query("update behandling set metadata = coalesce(metadata, hstore('')) || hstore(array['laster_grunnlag_async_status', 'laster_grunnlag_async_tidspunkt'], array['FERDIG', now()::text]) where id = :id and deleted = false", nativeQuery = true)
     fun resetLasterGrunnlagStatus(id: Long)
 
@@ -129,12 +145,39 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
 
     // FF-behandlinger som ikke er hovedbehandling ignoreres fordi notatet lagres på hovedbehandlingen
     @Query(
-        "select b.* from behandling b where b.deleted = false and b.vedtaksid is not null and b.notat_journalpost_id is null " +
-                "and b.vedtakstidspunkt >= :afterDate and b.vedtakstype != 'ALDERSJUSTERING' " +
-                "and (b.forholdsmessig_fordeling is null or b.forholdsmessig_fordeling ->> 'erHovedbehandling' = 'true')",
+        """
+        select b.id, b.metadata -> '$NOTATBESTILLINGER' as notatbestillinger
+        from behandling b
+        where b.id > :etterId and b.deleted = false and b.vedtaksid is not null
+          and (
+              (
+                  b.metadata -> '$NOTATBESTILLINGER' is null
+                  and b.notat_journalpost_id is null and b.vedtakstidspunkt >= :etterDato
+                  and b.vedtakstype != 'ALDERSJUSTERING'
+                  and (b.forholdsmessig_fordeling is null or b.forholdsmessig_fordeling ->> 'erHovedbehandling' = 'true')
+              )
+              or (
+                  b.metadata -> '$NOTATBESTILLINGER' is not null
+                  and b.vedtakstidspunkt >= :etterDato
+                  and b.vedtakstidspunkt <= :førDato
+                  and exists (
+                      select 1
+                      from jsonb_array_elements(cast(b.metadata -> '$NOTATBESTILLINGER' as jsonb)) as bestilling
+                      where bestilling ->> 'journalpostId' is null
+                  )
+              )
+          )
+        order by b.id
+        limit :batchstørrelse
+        """,
         nativeQuery = true,
     )
-    fun hentBehandlingerSomManglerNotater(afterDate: LocalDateTime): List<Behandling>
+    fun hentBehandlingerSomManglerNotater(
+        etterDato: LocalDateTime,
+        førDato: LocalDateTime,
+        etterId: Long,
+        batchstørrelse: Int,
+    ): List<BehandlingMedManglendeNotater>
 
 
     @Query(
@@ -165,12 +208,12 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
     @Query(
         """
             SELECT b.* FROM behandling b JOIN rolle br ON br.behandling_id = b.id 
-            WHERE b.stonadstype is not null and br.rolletype = 'BIDRAGSPLIKTIG' AND br.ident = :bpIdent and b.deleted is false and b.vedtak_detaljer is null 
+            WHERE b.stonadstype is not null and br.rolletype = 'BIDRAGSPLIKTIG' AND br.ident IN (:bpIdenter) and b.deleted is false and b.vedtak_detaljer is null 
             and b.id != :ignorerBehandling and b.forholdsmessig_fordeling is null""",
         nativeQuery = true,
     )
     fun finnÅpneBidragsbehandlingerForBp(
-        @Param("bpIdent") bpIdent: String,
+        @Param("bpIdenter") bpIdenter: Collection<String>,
         @Param("ignorerBehandling") ignorerBehandling: Long,
     ): List<Behandling>
 
@@ -183,10 +226,10 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
 
     @Query(
         "SELECT b FROM behandling b JOIN b.roller bp JOIN b.roller barn " +
-            "WHERE barn.rolletype = 'BARN' AND barn.ident = :barnIdent and b.deleted is false and b.vedtakDetaljer is null",
+            "WHERE barn.rolletype = 'BARN' AND barn.ident IN :barnIdenter and b.deleted is false and b.vedtakDetaljer is null",
     )
     fun finnÅpneBidragsbehandlingerForBarn(
-        @Param("barnIdent") barnIdent: String,
+        @Param("barnIdenter") barnIdenter: Collection<String>,
     ): List<Behandling>
 
     @Query(
@@ -194,7 +237,7 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
         SELECT b.* FROM behandling b
         JOIN rolle br ON br.behandling_id = b.id
         WHERE br.rolletype = 'BIDRAGSPLIKTIG'
-          AND br.ident = :bpIdent
+          AND br.ident IN (:bpIdenter)
           AND b.deleted = false
           AND b.vedtak_detaljer IS NULL
           AND b.forholdsmessig_fordeling IS not NULL AND (b.forholdsmessig_fordeling->>'erHovedbehandling') = 'true'
@@ -202,7 +245,7 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
         nativeQuery = true,
     )
     fun finnÅpneBidragsbehandlingerForBpMedFF(
-        @Param("bpIdent") bpIdent: String,
+        @Param("bpIdenter") bpIdenter: Collection<String>,
     ): List<Behandling>
 
     @Query(
@@ -210,7 +253,7 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
         SELECT DISTINCT b.id FROM behandling b
         JOIN rolle br ON br.behandling_id = b.id
         WHERE br.rolletype = 'BIDRAGSPLIKTIG'
-          AND br.ident = :bpIdent
+          AND br.ident IN (:bpIdenter)
           AND b.deleted = false
           AND b.vedtak_detaljer IS NULL
           AND b.forholdsmessig_fordeling IS not NULL AND (b.forholdsmessig_fordeling->>'erHovedbehandling') = 'true'
@@ -218,7 +261,7 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
         nativeQuery = true,
     )
     fun finnIdÅpneBidragsbehandlingerForBpMedFF(
-        @Param("bpIdent") bpIdent: String,
+        @Param("bpIdenter") bpIdenter: Collection<String>,
     ): List<Long>
 
     @Query(
@@ -226,7 +269,7 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
         SELECT b.* FROM behandling b
         JOIN rolle br ON br.behandling_id = b.id
         WHERE br.rolletype = 'BIDRAGSPLIKTIG'
-          AND br.ident = :bpIdent
+          AND br.ident IN (:bpIdenter)
           and ((:opprinneligVedtakId is not null and b.klagedetaljer is not null) or (:opprinneligVedtakId is null and b.klagedetaljer is null))
           AND b.deleted = false
           AND b.vedtakstidspunkt IS NULL
@@ -238,7 +281,7 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
         nativeQuery = true,
     )
     fun finnHovedbehandlingForBpVedFF(
-        @Param("bpIdent") bpIdent: String,
+        @Param("bpIdenter") bpIdenter: Collection<String>,
         @Param("opprinneligVedtakId") opprinneligVedtakId: Int? = null,
         @Param("omgjørVedtakId") omgjørVedtakId: Int? = null,
     ): Behandling?
@@ -278,7 +321,7 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
     )
     fun hentIdSlettedeBehandlingerHvorOpprettelseAvFFFeilet(): List<Long>
 
-    @Modifying
+    @Modifying(flushAutomatically = true)
     @Query(
         "update behandling b set metadata = coalesce(b.metadata, hstore('')) || hstore('opprettelseEllerOppdateringAvFFFeilet', 'false') where b.id = :behandling_id",
         nativeQuery = true
@@ -292,9 +335,9 @@ interface BehandlingRepository : CrudRepository<Behandling, Long>, CustomBehandl
     )
     fun markerOppdateringFFRollerFeilet(behandling_id: Long, data: String)
 
-    @Modifying
+    @Modifying(flushAutomatically = true)
     @Query(
-        "update behandling b set metadata = coalesce(b.metadata, hstore('')) || hstore('opprettelseAvFFRollerFeilet', :data) where b.id = :behandling_id",
+        "update behandling b set metadata = coalesce(b.metadata, hstore('')) || hstore('$OPPRETTELSE_AV_FF_BEHANDLING_FEILET', :data) where b.id = :behandling_id",
         nativeQuery = true
     )
     fun markerOpprettelseAvFFBehandlingFeilet(behandling_id: Long, data: String)

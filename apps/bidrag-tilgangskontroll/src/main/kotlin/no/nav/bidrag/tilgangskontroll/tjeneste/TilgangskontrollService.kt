@@ -7,7 +7,7 @@ import no.nav.bidrag.commons.web.MdcConstants
 import no.nav.bidrag.domene.enums.behandling.Behandlingstema
 import no.nav.bidrag.domene.ident.Personident
 import no.nav.bidrag.tilgangskontroll.konfigurasjon.UnleashFeatures
-import no.nav.bidrag.tilgangskontroll.konsumer.MicrosoftGraphConsumer
+import no.nav.bidrag.tilgangskontroll.konsumer.EntraProxyConsumer
 import no.nav.bidrag.tilgangskontroll.konsumer.SakPipKonsumer
 import no.nav.bidrag.tilgangskontroll.konsumer.TilgangsmaskinConsumer
 import no.nav.bidrag.tilgangskontroll.model.graph.BrukerGrupperResponse
@@ -28,7 +28,7 @@ private val LOGGER = KotlinLogging.logger {}
 class TilgangskontrollService(
     private val sakPipKonsumer: SakPipKonsumer,
     private val tilgangsmaskinConsumer: TilgangsmaskinConsumer,
-    private val microsoftGraphConsumer: MicrosoftGraphConsumer,
+    private val entraProxyConsumer: EntraProxyConsumer,
     private val kodeverkService: KodeverkService,
     @param:Value($$"${IDENTENTER_SOM_KAN_OPPRETTE_SAK_UTEN_BM}") private val identerSomKanOppretteSakUtenBm: List<String>,
 ) {
@@ -160,7 +160,7 @@ class TilgangskontrollService(
             )
         }
 
-        val brukergrupper = microsoftGraphConsumer.hentGrupperForBruker(navident)
+        val brukergrupper = entraProxyConsumer.hentGrupperForBruker(navident)
         søknadsgruppe.enheter.forEach { enhet ->
             brukergrupper?.value?.find { it.navn == "0000-GA-ENHET_$enhet" }?.let {
                 return TilgangskontrollResponse(
@@ -211,7 +211,7 @@ class TilgangskontrollService(
             )
         }
 
-        microsoftGraphConsumer
+        entraProxyConsumer
             .hentGrupperForBruker(navident)
             ?.value
             ?.find { it.navn == "0000-GA-TEMA_$tema" }
@@ -297,26 +297,26 @@ class TilgangskontrollService(
         val brukerAdgrupper: List<String> = hentAdgrupper()
 
         return Brukertilganger(
-            bisysTilgang = brukerAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.BISYS)),
-            utlandTilgang = brukerAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.UTLAND)),
-            leseSakTilgang = brukerAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.LESE)),
-            behandleSakTilgang = brukerAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.BEHANDLE)),
+            bisysTilgang = harInformasjonstilgang(brukerAdgrupper, Informasjonstilgang.BISYS),
+            utlandTilgang = harInformasjonstilgang(brukerAdgrupper, Informasjonstilgang.UTLAND),
+            leseSakTilgang = harInformasjonstilgang(brukerAdgrupper, Informasjonstilgang.LESE),
+            behandleSakTilgang = harInformasjonstilgang(brukerAdgrupper, Informasjonstilgang.BEHANDLE),
             foreldreskapTilgang = brukerAdgrupper.contains(kodeverkService.hentAdgruppe(Behandlingstema.FARSSKAP)),
-            administrasjonTilgang = brukerAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.ADMINISTRASJON)),
+            administrasjonTilgang = harInformasjonstilgang(brukerAdgrupper, Informasjonstilgang.ADMINISTRASJON),
             behandlingstemaer = hentAlleBehandlingstemaerTilBruker(brukerAdgrupper),
         )
     }
 
     private fun hentAdgrupper(): List<String> {
         val navident = TokenUtils.hentSaksbehandlerIdent()
-        val brukerGrupper = microsoftGraphConsumer.hentGrupperForBruker(navident)
+        val brukerGrupper = entraProxyConsumer.hentGrupperForBruker(navident)
         val brukerAdgrupper: List<String> = hentAlleAdgrupperForBruker(brukerGrupper)
         return brukerAdgrupper
     }
 
     fun sjekkLesetilgangTilBehandlingstema(behandlingstema: List<Behandlingstema>): TilgangskontrollResponse {
         val brukersAdgrupper: List<String> = hentAdgrupper()
-        val harTilgangTilBisys = brukersAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.BISYS))
+        val harTilgangTilBisys = harInformasjonstilgang(brukersAdgrupper, Informasjonstilgang.BISYS)
         if (!harTilgangTilBisys) {
             return TilgangskontrollResponse(
                 harTilgang = false,
@@ -331,7 +331,7 @@ class TilgangskontrollService(
             )
         }
 
-        val harLeseTilgang = brukersAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.LESE))
+        val harLeseTilgang = harInformasjonstilgang(brukersAdgrupper, Informasjonstilgang.LESE)
         if (!harLeseTilgang) {
             return TilgangskontrollResponse(
                 harTilgang = false,
@@ -372,7 +372,7 @@ class TilgangskontrollService(
     fun sjekkSkrivetilgangTilBehandlingstema(behandlingstema: List<Behandlingstema>): TilgangskontrollResponse {
         val brukersAdgrupper: List<String> = hentAdgrupper()
 
-        val harTilgangTilBisys = brukersAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.BISYS))
+        val harTilgangTilBisys = harInformasjonstilgang(brukersAdgrupper, Informasjonstilgang.BISYS)
         if (!harTilgangTilBisys) {
             return TilgangskontrollResponse(
                 harTilgang = false,
@@ -387,7 +387,7 @@ class TilgangskontrollService(
             )
         }
 
-        val harBehandlingstilgang = brukersAdgrupper.contains(kodeverkService.hentAdgruppe(Informasjonstilgang.BEHANDLE))
+        val harBehandlingstilgang = harInformasjonstilgang(brukersAdgrupper, Informasjonstilgang.BEHANDLE)
         if (!harBehandlingstilgang) {
             return TilgangskontrollResponse(
                 harTilgang = false,
@@ -435,12 +435,20 @@ class TilgangskontrollService(
         return behhandlingstemaer
     }
 
+    private fun harInformasjonstilgang(
+        brukerAdgrupper: List<String>,
+        informasjonstilgang: Informasjonstilgang,
+    ): Boolean {
+        val gyldigeAdgrupper = kodeverkService.hentAdgrupper(informasjonstilgang)
+        return brukerAdgrupper.any { it in gyldigeAdgrupper }
+    }
+
     private fun hentAlleAdgrupperForBruker(brukerGrupper: BrukerGrupperResponse?): List<String> {
         val brukerAdgrupper: List<String> =
             brukerGrupper
                 ?.value
-                ?.filter { it.navn?.startsWith("0000-GA-") == true }
-                ?.map { it.navn!! }
+                ?.map { it.navn }
+                ?.filter { it.startsWith("0000-GA-") }
                 ?: emptyList()
         return brukerAdgrupper
     }

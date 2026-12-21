@@ -29,6 +29,7 @@ import no.nav.bidrag.domene.sak.Saksnummer
 import no.nav.bidrag.generer.testdata.person.genererPersonident
 import no.nav.bidrag.sak.domain.Bidragssak
 import no.nav.bidrag.sak.domain.Hendelse
+import no.nav.bidrag.sak.domain.Rolle
 import no.nav.bidrag.sak.domain.Søknad
 import no.nav.bidrag.sak.domain.Søknadslinje
 import no.nav.bidrag.sak.domain.Tilgang
@@ -40,6 +41,8 @@ import no.nav.bidrag.sak.repository.RolleRepository
 import no.nav.bidrag.sak.repository.VedtakOverføringRepository
 import no.nav.bidrag.sak.util.FnrGenerator
 import no.nav.bidrag.sak.validering.BidragssakValidator
+import no.nav.bidrag.transport.person.Identgruppe
+import no.nav.bidrag.transport.person.PersonidentDto
 import no.nav.bidrag.transport.sak.OppdaterRollerISakRequest
 import no.nav.bidrag.transport.sak.OpprettMidlertidligTilgangRequest
 import no.nav.bidrag.transport.sak.OpprettSakRequest
@@ -86,6 +89,7 @@ internal class BidragSakServiceTest {
         saveSakSlot = slot()
         every { bidragssakRepositoryMock.save(capture(saveSakSlot)) }.answers { saveSakSlot.captured }
         every { identConsumer.hentAlleIdenter(any()) }.answers { listOf(firstArg()) }
+        every { identConsumer.hentPersonidenter(any()) }.answers { listOf(PersonidentDto(firstArg(), false, Identgruppe.FOLKEREGISTERIDENT)) }
         every { rolleService.brukGjeldendeIdent(any()) } answers { firstArg() }
         every { identConsumer.hentPersonInformasjon(any()) } returns null
         every { identConsumer.hentGjeldendeIdent(any()) } answers { firstArg() }
@@ -528,6 +532,29 @@ internal class BidragSakServiceTest {
             verify {
                 bidragssakRepositoryMock.hentMaxLoepenummerSomIkkeOverskrider(AARSTALL_MAKSIMUMSGRENSE)
             }
+        }
+    }
+
+    @Nested
+    inner class FinnSakerFor {
+        @Test
+        fun `skal returnere rollen ved begrenset tilgang når saken er koblet mot en tidligere ident`() {
+            val tidligereIdent = FnrGenerator.generer()
+            val nyIdent = FnrGenerator.generer()
+            val sak = Bidragssak(saksnummer = "2600001", eierfogd = "1234")
+            sak.roller.add(Rolle(fødselsnummer = tidligereIdent, rolleType = Rolletype.BIDRAGSPLIKTIG, bidragssak = sak))
+            every { identConsumer.hentPersonidenter(nyIdent) } returns
+                listOf(
+                    PersonidentDto(nyIdent, false, Identgruppe.FOLKEREGISTERIDENT),
+                    PersonidentDto(tidligereIdent, true, Identgruppe.FOLKEREGISTERIDENT),
+                )
+            every { bidragssakRepositoryMock.findByRoller(listOf(nyIdent, tidligereIdent)) } returns listOf(sak)
+            every { tilgangClientMock.harTilgangSaksnummer(Saksnummer("2600001")) } returns false
+
+            val saker = bidragSakService.finnSakerFor(Personident(nyIdent))
+
+            saker shouldHaveSize 1
+            saker.first().roller.map { it.type } shouldBe listOf(Rolletype.BIDRAGSPLIKTIG)
         }
     }
 

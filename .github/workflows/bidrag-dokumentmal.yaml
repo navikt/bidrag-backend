@@ -9,11 +9,10 @@ on:
         options:
           - prod
           - q1
+          - q2
   push:
     branches:
-      - '**'
-      # Merge-queue branch
-      - '!gh-readonly-queue/**'
+      - 'main'
     paths:
       - '.nais/bidrag-dokumentmal/**.yaml'
       - 'apps/bidrag-dokumenthåndtering/bidrag-dokument-produksjon/bidrag-dokumentmal/**'
@@ -48,7 +47,7 @@ jobs:
       id-token: "write"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: nais/docker-build-push@d3a1f7e259ecc381a50435e1d4add9059429ebd7 # v0
+      - uses: nais/docker-build-push@2cbd64fdee88210aa12d6e871b4672f036a55ee7 # v0
         id: docker-push
         with:
           team: bidrag
@@ -61,7 +60,7 @@ jobs:
           build_secrets: |
             "reader_token=${{ secrets.READER_TOKEN }}"
       - name: Deploy to prod-gcp
-        uses: nais/deploy/actions/deploy@6a9dcd6df697ec2d38edc78cadb0b9acd1232f50 # v3
+        uses: nais/deploy/actions/deploy@427e29c94d911626a023a76f402f6dcae1f840b7 # v3
         env:
           CLUSTER: prod-gcp
           RESOURCE: .nais/bidrag-dokumentmal/nais.yaml
@@ -70,7 +69,7 @@ jobs:
 
   deploy_q1:
     needs: detect_changes
-    if: needs.detect_changes.outputs.changed == 'true' && (success() && ((github.event_name == 'push' && github.ref != 'refs/heads/main' && github.actor != 'dependabot[bot]') || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'q1')))
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'q1'
     name: "Build and deploy to Q1"
     concurrency:
       group: deploy-dokumentmal-q1-${{ github.ref }}
@@ -81,7 +80,7 @@ jobs:
       id-token: "write"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: nais/docker-build-push@d3a1f7e259ecc381a50435e1d4add9059429ebd7 # v0
+      - uses: nais/docker-build-push@2cbd64fdee88210aa12d6e871b4672f036a55ee7 # v0
         id: docker-push
         with:
           team: bidrag
@@ -94,9 +93,42 @@ jobs:
           build_secrets: |
             "reader_token=${{ secrets.READER_TOKEN }}"
       - name: Deploy to dev-gcp
-        uses: nais/deploy/actions/deploy@6a9dcd6df697ec2d38edc78cadb0b9acd1232f50 # v3
+        uses: nais/deploy/actions/deploy@427e29c94d911626a023a76f402f6dcae1f840b7 # v3
         env:
           CLUSTER: dev-gcp
           RESOURCE: .nais/bidrag-dokumentmal/nais.yaml
           VARS: .nais/bidrag-dokumentmal/q1.yaml
+          IMAGE: ${{ steps.docker-push.outputs.image }}
+
+  deploy_q2:
+    needs: detect_changes
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'q2'
+    name: "Build and deploy to Q2"
+    concurrency:
+      group: deploy-dokumentmal-q2-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: "read"
+      id-token: "write"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: nais/docker-build-push@2cbd64fdee88210aa12d6e871b4672f036a55ee7 # v0
+        id: docker-push
+        with:
+          team: bidrag
+          identity_provider: ${{ secrets.NAIS_WORKLOAD_IDENTITY_PROVIDER }}
+          project_id: ${{ vars.NAIS_MANAGEMENT_PROJECT_ID }}
+          image_suffix: bidrag-dokumentmal
+          tag: bidrag-dokumentmal
+          docker_context: ./apps/bidrag-dokumenthåndtering/bidrag-dokument-produksjon/bidrag-dokumentmal
+          dockerfile: ./apps/bidrag-dokumenthåndtering/bidrag-dokument-produksjon/bidrag-dokumentmal/Dockerfile
+          build_secrets: |
+            "reader_token=${{ secrets.READER_TOKEN }}"
+      - name: Deploy to dev-gcp
+        uses: nais/deploy/actions/deploy@427e29c94d911626a023a76f402f6dcae1f840b7 # v3
+        env:
+          CLUSTER: dev-gcp
+          RESOURCE: .nais/bidrag-dokumentmal/nais.yaml
+          VARS: .nais/bidrag-dokumentmal/q2.yaml
           IMAGE: ${{ steps.docker-push.outputs.image }}

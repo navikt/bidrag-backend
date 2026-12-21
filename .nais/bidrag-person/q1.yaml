@@ -22,9 +22,6 @@ azure:
       - application: bidrag-behandling-q1
         namespace: bidrag
         cluster: dev-gcp
-      - application: bidrag-ui-feature
-        namespace: bidrag
-        cluster: dev-fss
       - application: bidrag-arbeidsflyt-feature
         namespace: bidrag
         cluster: dev-gcp
@@ -50,6 +47,9 @@ azure:
         namespace: bidrag
         cluster: dev-gcp
       - application: bidrag-sak-q1
+        namespace: bidrag
+        cluster: dev-fss
+      - application: bidrag-bbm-feature
         namespace: bidrag
         cluster: dev-fss
       - application: bidrag-dokument-forsendelse-feature

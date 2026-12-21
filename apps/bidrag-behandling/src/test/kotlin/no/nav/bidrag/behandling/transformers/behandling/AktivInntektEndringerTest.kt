@@ -17,11 +17,14 @@ import no.nav.bidrag.behandling.utils.testdata.testdataBarn1
 import no.nav.bidrag.behandling.utils.testdata.testdataBarn2
 import no.nav.bidrag.domene.enums.inntekt.Inntektsrapportering
 import no.nav.bidrag.domene.enums.rolle.Rolletype
+import no.nav.bidrag.domene.tid.ÅrMånedsperiode
 import no.nav.bidrag.transport.behandling.inntekt.response.InntektPost
 import no.nav.bidrag.transport.behandling.inntekt.response.SummertÅrsinntekt
+import no.nav.bidrag.transport.felles.commonObjectmapper
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.time.LocalDateTime
 import java.time.YearMonth
 
 class AktivInntektEndringerTest : AktivGrunnlagTestFelles() {
@@ -499,6 +502,152 @@ class AktivInntektEndringerTest : AktivGrunnlagTestFelles() {
                 }!!
             ainntekt3Mnd.periode.fom shouldBe YearMonth.parse("2023-11")
             ainntekt3Mnd.periode.til shouldBe YearMonth.parse("2024-01")
+        }
+
+        @Test
+        fun `skal vise endring når eksplisitt ytelse får snevrere periode med samme beløp`() {
+            val behandling = byggBehandling()
+            val bm = behandling.bidragsmottaker!!
+            val eksisterendeInntekt =
+                opprettInntekt(
+                    datoFom = YearMonth.of(2023, 1),
+                    datoTom = YearMonth.of(2024, 6),
+                    type = Inntektsrapportering.UTVIDET_BARNETRYGD,
+                    beløp = BigDecimal(12000),
+                    ident = bm.ident!!,
+                )
+            val nyttGrunnlag =
+                no.nav.bidrag.behandling.database.datamodell.Grunnlag(
+                    behandling = behandling,
+                    type = Grunnlagsdatatype.UTVIDET_BARNETRYGD,
+                    erBearbeidet = true,
+                    rolle = bm,
+                    innhentet = LocalDateTime.now(),
+                    data =
+                    commonObjectmapper.writeValueAsString(
+                        SummerteInntekter(
+                            versjon = "1",
+                            inntekter =
+                            listOf(
+                                SummertÅrsinntekt(
+                                    inntektRapportering = Inntektsrapportering.UTVIDET_BARNETRYGD,
+                                    sumInntekt = BigDecimal(12000),
+                                    periode = ÅrMånedsperiode(YearMonth.of(2023, 1), YearMonth.of(2024, 3)),
+                                    inntektPostListe = emptyList(),
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+
+            val resultat =
+                listOf(nyttGrunnlag).hentEndringerInntekter(
+                    bm,
+                    setOf(eksisterendeInntekt),
+                    Grunnlagsdatatype.UTVIDET_BARNETRYGD,
+                )
+
+            resultat shouldHaveSize 1
+            resultat.first().endringstype shouldBe GrunnlagInntektEndringstype.ENDRING
+            resultat.first().periode shouldBe ÅrMånedsperiode(YearMonth.of(2023, 1), YearMonth.of(2024, 3))
+        }
+
+        @Test
+        fun `skal ikke rapportere 12mnd og 3mnd fra opprinnelig vedtakstidspunkt som slettet`() {
+            val behandling = byggBehandling()
+            val bm = behandling.bidragsmottaker!!
+            val inntekter =
+                setOf(
+                    opprettInntekt(
+                        datoFom = YearMonth.of(2023, 1),
+                        datoTom = YearMonth.of(2023, 12),
+                        type = Inntektsrapportering.AINNTEKT_BEREGNET_12MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT,
+                        beløp = BigDecimal(500000),
+                        ident = bm.ident!!,
+                    ),
+                    opprettInntekt(
+                        datoFom = YearMonth.of(2023, 10),
+                        datoTom = YearMonth.of(2023, 12),
+                        type = Inntektsrapportering.AINNTEKT_BEREGNET_3MND_FRA_OPPRINNELIG_VEDTAKSTIDSPUNKT,
+                        beløp = BigDecimal(500000),
+                        ident = bm.ident!!,
+                    ),
+                )
+
+            val resultat =
+                behandling.grunnlag.toList().hentEndringerInntekter(
+                    bm,
+                    inntekter,
+                    Grunnlagsdatatype.SKATTEPLIKTIGE_INNTEKTER,
+                )
+
+            resultat.filter { it.endringstype == GrunnlagInntektEndringstype.SLETTET } shouldHaveSize 0
+        }
+
+        @Test
+        fun `skal matche barnetillegg per barn når to barn har samme periode`() {
+            val behandling = byggBehandling()
+            val bm = behandling.bidragsmottaker!!
+            val periode = ÅrMånedsperiode(YearMonth.of(2023, 1), YearMonth.of(2023, 12))
+            val inntekter =
+                setOf(
+                    opprettInntekt(
+                        datoFom = YearMonth.of(2023, 1),
+                        datoTom = YearMonth.of(2023, 12),
+                        type = Inntektsrapportering.BARNETILLEGG,
+                        beløp = BigDecimal(12000),
+                        ident = bm.ident!!,
+                        gjelderBarn = testdataBarn1.ident,
+                    ),
+                    opprettInntekt(
+                        datoFom = YearMonth.of(2023, 1),
+                        datoTom = YearMonth.of(2023, 12),
+                        type = Inntektsrapportering.BARNETILLEGG,
+                        beløp = BigDecimal(24000),
+                        ident = bm.ident!!,
+                        gjelderBarn = testdataBarn2.ident,
+                    ),
+                )
+            val nyttGrunnlag =
+                no.nav.bidrag.behandling.database.datamodell.Grunnlag(
+                    behandling = behandling,
+                    type = Grunnlagsdatatype.BARNETILLEGG,
+                    erBearbeidet = true,
+                    rolle = bm,
+                    innhentet = LocalDateTime.now(),
+                    data =
+                    commonObjectmapper.writeValueAsString(
+                        SummerteInntekter(
+                            versjon = "1",
+                            inntekter =
+                            listOf(
+                                SummertÅrsinntekt(
+                                    inntektRapportering = Inntektsrapportering.BARNETILLEGG,
+                                    sumInntekt = BigDecimal(12000),
+                                    periode = periode,
+                                    gjelderBarnPersonId = testdataBarn1.ident,
+                                    inntektPostListe = emptyList(),
+                                ),
+                                SummertÅrsinntekt(
+                                    inntektRapportering = Inntektsrapportering.BARNETILLEGG,
+                                    sumInntekt = BigDecimal(24000),
+                                    periode = periode,
+                                    gjelderBarnPersonId = testdataBarn2.ident,
+                                    inntektPostListe = emptyList(),
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+
+            val resultat =
+                listOf(nyttGrunnlag).hentEndringerInntekter(
+                    bm,
+                    inntekter,
+                    Grunnlagsdatatype.BARNETILLEGG,
+                )
+
+            resultat shouldHaveSize 0
         }
     }
 }

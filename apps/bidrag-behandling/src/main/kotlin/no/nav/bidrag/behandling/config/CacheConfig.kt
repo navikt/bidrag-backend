@@ -2,7 +2,9 @@ package no.nav.bidrag.behandling.config
 
 import com.github.benmanes.caffeine.cache.Caffeine
 import no.nav.bidrag.commons.cache.EnableUserCache
+import no.nav.bidrag.commons.cache.IDENT_CACHER
 import no.nav.bidrag.commons.cache.InvaliderCacheFørStartenAvArbeidsdag
+import no.nav.bidrag.commons.cache.identCache
 import org.springframework.cache.CacheManager
 import org.springframework.cache.annotation.EnableCaching
 import org.springframework.cache.caffeine.CaffeineCacheManager
@@ -25,6 +27,7 @@ class CacheConfig {
         const val STØNAD_HISTORIKK_CACHE = "STØNAD_HISTORIKK_CACHE"
         const val BBM_BEREGNING_CACHE = "BBM_BEREGNING_CACHE"
         const val BBM_ALLE_BEREGNINGER_CACHE = "BBM_ALLE_BEREGNINGER_CACHE"
+        const val BBM_BEREGNING_FOR_SØKNADER_CACHE = "BBM_BEREGNING_FOR_SØKNADER_CACHE"
         const val BBM_BP_AAPNE_SOKNADER = "BBM_BP_AAPNE_SOKNADER"
         const val BBM_SAMMENKNYTNINGER_HOVEDSØKNAD_CACHE = "BBM_SAMMENKNYTNINGER_HOVEDSØKNAD_CACHE"
         const val VEDTAK_FOR_STØNAD_CACHE = "VEDTAK_FOR_STØNAD_CACHE"
@@ -44,6 +47,7 @@ class CacheConfig {
     @Bean
     fun cacheManager(): CacheManager {
         val caffeineCacheManager = CaffeineCacheManager()
+        IDENT_CACHER.forEach { caffeineCacheManager.registerCustomCache(it, identCache()) }
         caffeineCacheManager.registerCustomCache(
             PERSON_FØDSELSDATO_CACHE,
             Caffeine.newBuilder().expireAfter(InvaliderCacheFørStartenAvArbeidsdag()).build(),
@@ -73,6 +77,10 @@ class CacheConfig {
         caffeineCacheManager.registerCustomCache(BBM_BEREGNING_CACHE, Caffeine.newBuilder().expireAfterWrite(30, TimeUnit.SECONDS).build())
         caffeineCacheManager.registerCustomCache(
             BBM_ALLE_BEREGNINGER_CACHE,
+            Caffeine.newBuilder().expireAfterAccess(30, TimeUnit.SECONDS).build(),
+        )
+        caffeineCacheManager.registerCustomCache(
+            BBM_BEREGNING_FOR_SØKNADER_CACHE,
             Caffeine.newBuilder().expireAfterAccess(30, TimeUnit.SECONDS).build(),
         )
         caffeineCacheManager.registerCustomCache(
