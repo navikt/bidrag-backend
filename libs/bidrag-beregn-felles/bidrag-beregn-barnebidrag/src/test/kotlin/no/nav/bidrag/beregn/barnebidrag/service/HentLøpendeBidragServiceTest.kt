@@ -3002,6 +3002,104 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
 
     @Test
     @Suppress("NonAsciiCharacters")
+    fun `skal beholde eldste periode når det finnes to perioder med samme periode`() {
+        val beregningsperiode = ÅrMånedsperiode(YearMonth.of(2024, 5), YearMonth.of(2025, 6))
+        val bidragspliktigIdent = Personident(personIdentBidragspliktig)
+        val historiskeLøpendeBidrag = listOf(
+            LøpendeBidrag(
+                sak = Saksnummer(saksnummer),
+                type = Stønadstype.BIDRAG,
+                kravhaver = Personident(personIdentSøknadsbarn1),
+                mottaker = Personident(personIdentBidragsmottaker),
+                periodeListe = listOf(
+                    BidragPeriode(
+                        periode = ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2024, 10)),
+                        vedtaksid = 20,
+                        løpendeBeløp = BigDecimal(3500),
+                        valutakode = "NOK",
+                    ),
+                    BidragPeriode(
+                        periode = ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2024, 10)),
+                        vedtaksid = 10,
+                        løpendeBeløp = BigDecimal(2500),
+                        valutakode = "NOK",
+                    ),
+                    BidragPeriode(
+                        periode = ÅrMånedsperiode(YearMonth.of(2024, 10), null),
+                        vedtaksid = 30,
+                        løpendeBeløp = BigDecimal(4000),
+                        valutakode = "NOK",
+                    ),
+                ),
+            ),
+        )
+        every { vedtakService.finnAlleManuelleVedtakForBp(any()) } returns emptyList()
+
+        val resultat = hentLøpendeBidragService.hentLøpendeBidragMedBeregning(
+            bpIdent = bidragspliktigIdent,
+            løpendeBidrag = historiskeLøpendeBidrag,
+            beregningsperiode = beregningsperiode,
+        )
+
+        val perioder = resultat.single().periodeListe
+        perioder shouldHaveSize 2
+        assertSoftly(perioder[0]) {
+            periode shouldBe ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2024, 10))
+            periodeVedtaksid shouldBe 10
+            løpendeBeløp shouldBe BigDecimal(2500)
+        }
+        assertSoftly(perioder[1]) {
+            periode shouldBe ÅrMånedsperiode(YearMonth.of(2024, 10), YearMonth.of(2025, 6))
+            periodeVedtaksid shouldBe 30
+            løpendeBeløp shouldBe BigDecimal(4000)
+        }
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
+    fun `skal beholde eldste periode når to perioder får samme periode etter avkorting mot beregningsperiode`() {
+        val beregningsperiode = ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2024, 10))
+        val bidragspliktigIdent = Personident(personIdentBidragspliktig)
+        val historiskeLøpendeBidrag = listOf(
+            LøpendeBidrag(
+                sak = Saksnummer(saksnummer),
+                type = Stønadstype.BIDRAG,
+                kravhaver = Personident(personIdentSøknadsbarn1),
+                mottaker = Personident(personIdentBidragsmottaker),
+                periodeListe = listOf(
+                    BidragPeriode(
+                        periode = ÅrMånedsperiode(YearMonth.of(2024, 1), null),
+                        vedtaksid = 25,
+                        løpendeBeløp = BigDecimal(3200),
+                        valutakode = "NOK",
+                    ),
+                    BidragPeriode(
+                        periode = ÅrMånedsperiode(YearMonth.of(2024, 5), YearMonth.of(2025, 1)),
+                        vedtaksid = 12,
+                        løpendeBeløp = BigDecimal(2800),
+                        valutakode = "NOK",
+                    ),
+                ),
+            ),
+        )
+        every { vedtakService.finnAlleManuelleVedtakForBp(any()) } returns emptyList()
+
+        val resultat = hentLøpendeBidragService.hentLøpendeBidragMedBeregning(
+            bpIdent = bidragspliktigIdent,
+            løpendeBidrag = historiskeLøpendeBidrag,
+            beregningsperiode = beregningsperiode,
+        )
+
+        val periode = resultat.single().periodeListe.single()
+        assertSoftly(periode) {
+            this.periode shouldBe beregningsperiode
+            periodeVedtaksid shouldBe 12
+            løpendeBeløp shouldBe BigDecimal(2800)
+        }
+    }
+
+    @Test
+    @Suppress("NonAsciiCharacters")
     fun `skal stoppe ved manuelt vedtak uten beregning og ikke falle tilbake til eldre beregnet vedtak ved indeksregulering`() {
         val beregningsperiode = ÅrMånedsperiode(YearMonth.of(2024, 5), YearMonth.of(2025, 6))
         val bidragspliktigIdent = Personident(personIdentBidragspliktig)
