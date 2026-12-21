@@ -91,8 +91,6 @@ class ValiderBeregningService(
                 enhetsnummer = vedtak.enhetsnummer?.verdi,
                 stønadstype = stønadstype,
                 engangsbeløpstype = engangsbeløpstype,
-                evnesprekkIMinstEnPeriodeOpprinnelig = validering.evnesprekkIMinstEnPeriodeOpprinnelig,
-                evnesprekkIMinstEnPeriodeNyBeregning = validering.evnesprekkIMinstEnPeriodeNyBeregning,
                 avvikListe = validering.avvik,
             )
             if (validering.avvik.isNotEmpty()) {
@@ -110,11 +108,12 @@ class ValiderBeregningService(
             }
             validering.avvik
         } catch (e: Exception) {
-            log.error(e) { "Feil ved validering av beregning for vedtak $vedtaksid (sak $saksnummer): ${e.message}" }
+            no.nav.bidrag.commons.util.secureLogger.error(e) { "Feil ved validering av beregning for vedtak $vedtaksid (sak $saksnummer)" }
+            log.error { "Feil ved validering av beregning for vedtak $vedtaksid (sak $saksnummer). Se sikker logg for detaljer." }
             persistenceService.lagreFeil(
                 vedtaksid = vedtaksid,
                 saksnummer = saksnummer,
-                feilmelding = e.message ?: e::class.simpleName ?: "Ukjent feil",
+                feilmelding = "Validering av beregning feilet. Se sikker logg for detaljer.",
                 enhetsnummer = vedtak.enhetsnummer?.verdi,
                 stønadstype = stønadstype,
                 engangsbeløpstype = engangsbeløpstype,
@@ -130,10 +129,7 @@ class ValiderBeregningService(
         val beregningsperiode = finnSærbidragBeregningsperiode(vedtak)
         val vedtakPerioder = hentLøpendeBidragFraSærbidrag(vedtak.grunnlagListe, beregningsperiode)
         if (vedtakPerioder.isEmpty()) {
-            return ValiderVedtakResultat(
-                evnesprekkIMinstEnPeriodeOpprinnelig = null,
-                evnesprekkIMinstEnPeriodeNyBeregning = null,
-            )
+            return ValiderVedtakResultat()
         }
 
         val gyldigTidspunkt = (vedtak.vedtakstidspunkt ?: vedtak.opprettetTidspunkt).minusSeconds(1)
@@ -179,8 +175,6 @@ class ValiderBeregningService(
 
         return ValiderVedtakResultat(
             avvik = avvik,
-            evnesprekkIMinstEnPeriodeOpprinnelig = null,
-            evnesprekkIMinstEnPeriodeNyBeregning = null,
         )
     }
 
@@ -254,8 +248,6 @@ class ValiderBeregningService(
 
         return ValiderVedtakResultat(
             avvik = avvik,
-            evnesprekkIMinstEnPeriodeOpprinnelig = beregningsresultater.any { it.evnesprekkVedtak },
-            evnesprekkIMinstEnPeriodeNyBeregning = beregningsresultater.any { it.evnesprekkNyBeregning },
         )
     }
 
@@ -422,6 +414,4 @@ data class LøpendeBidragPeriodeInfo(
 
 data class ValiderVedtakResultat(
     val avvik: List<ValiderBeregningAvvikData> = emptyList(),
-    val evnesprekkIMinstEnPeriodeOpprinnelig: Boolean? = false,
-    val evnesprekkIMinstEnPeriodeNyBeregning: Boolean? = false,
 )

@@ -6,6 +6,7 @@ import io.mockk.mockk
 import no.nav.bidrag.automatiskjobb.batch.validerberegning.ValiderBeregningBatch
 import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregning
 import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningAvvikData
+import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningResultatData
 import no.nav.bidrag.automatiskjobb.persistence.entity.enums.ValiderBeregningStatus
 import no.nav.bidrag.automatiskjobb.persistence.repository.ValiderBeregningRepository
 import no.nav.bidrag.automatiskjobb.service.ValiderBeregningService
@@ -106,13 +107,13 @@ class ValiderBeregningBatchControllerTest {
         enhetsnummer = "4806",
         stønadstype = Stønadstype.BIDRAG,
         status = ValiderBeregningStatus.AVVIK,
-        evnesprekkIMinstEnPeriodeOpprinnelig = true,
-        evnesprekkIMinstEnPeriodeNyBeregning = false,
         avvik = listOf(
             ValiderBeregningAvvikData(
                 periode = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 6)),
                 saksnummer = "2400001",
                 stønadstype = Stønadstype.BIDRAG,
+                gjeldendeVedtak = ValiderBeregningResultatData(evnesprekk = true),
+                nyBeregning = ValiderBeregningResultatData(evnesprekk = false),
             ),
             ValiderBeregningAvvikData(
                 periode = ÅrMånedsperiode(YearMonth.of(2025, 6), YearMonth.of(2026, 1)),

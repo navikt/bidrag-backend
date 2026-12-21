@@ -40,10 +40,6 @@ data class ValiderBeregning(
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
     var status: ValiderBeregningStatus,
-    @Column(name = "evnesprekk_opprinnelig")
-    var evnesprekkIMinstEnPeriodeOpprinnelig: Boolean? = null,
-    @Column(name = "evnesprekk_ny_beregning")
-    var evnesprekkIMinstEnPeriodeNyBeregning: Boolean? = null,
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "avvik", columnDefinition = "jsonb", nullable = false)
     var avvik: List<ValiderBeregningAvvikData> = emptyList(),

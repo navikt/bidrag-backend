@@ -98,8 +98,8 @@ class ValiderBeregningBatchController(
                 stønadstype = resultat?.stønadstype,
                 engangsbeløpstype = resultat?.engangsbeløpstype,
                 status = resultat?.status,
-                evnesprekkIMinstEnPeriodeOpprinnelig = resultat?.evnesprekkIMinstEnPeriodeOpprinnelig,
-                evnesprekkIMinstEnPeriodeNyBeregning = resultat?.evnesprekkIMinstEnPeriodeNyBeregning,
+                evnesprekkIMinstEnPeriodeOpprinnelig = resultat?.avvik?.evnesprekkOpprinnelig(),
+                evnesprekkIMinstEnPeriodeNyBeregning = resultat?.avvik?.evnesprekkNyBeregning(),
                 feilmelding = resultat?.feilmelding,
                 avvik = avvik,
             ),
@@ -146,8 +146,8 @@ class ValiderBeregningBatchController(
                         it.saksnummer ?: "",
                         it.enhetsnummer ?: "",
                         it.stønadstype ?: it.engangsbeløpstype ?: "",
-                        it.evnesprekkIMinstEnPeriodeOpprinnelig ?: "",
-                        it.evnesprekkIMinstEnPeriodeNyBeregning ?: "",
+                        it.avvik.evnesprekkOpprinnelig() ?: "",
+                        it.avvik.evnesprekkNyBeregning() ?: "",
                     ).joinToString(";"),
                 )
             }
@@ -188,6 +188,10 @@ class ValiderBeregningBatchController(
                 "evnesprekkIMinstEnPeriodeOpprinnelig;evnesprekkIMinstEnPeriodeNyBeregning"
     }
 }
+
+private fun List<ValiderBeregningAvvikData>.evnesprekkOpprinnelig(): Boolean? = mapNotNull { it.gjeldendeVedtak.evnesprekk }.ifEmpty { null }?.any { it }
+
+private fun List<ValiderBeregningAvvikData>.evnesprekkNyBeregning(): Boolean? = mapNotNull { it.nyBeregning.evnesprekk }.ifEmpty { null }?.any { it }
 
 data class ValiderBeregningVedtakResponsDto(
     val vedtaksid: Int,
