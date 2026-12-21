@@ -882,14 +882,14 @@ class ValiderBidragBeregningServiceTest {
         vedtakBarn.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
         nyBeregningBarn.samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_1
         vedtakBarn.samværsfradrag shouldBe BigDecimal("1200.00")
-        nyBeregningBarn.samværsfradrag shouldBe BigDecimal("500.00")
+        nyBeregningBarn.samværsfradrag shouldBe null
         avvik.løpendeBidragNyBeregning.single { it.saksnummer == "2300010" }.reduksjonUnderholdskostnad shouldBe
             BigDecimal("800.00")
         vedtakBarn2.løpendeBeløp shouldBe BigDecimal("3000.00")
         vedtakBarn2.samværsfradrag shouldBe BigDecimal("400.00")
         avvik.sumBeregnetTotalbidragVedtak shouldBe BigDecimal("7600.00")
-        avvik.sumBeregnetTotalbidragNyBeregning shouldBe BigDecimal("7300.00")
-        avvik.sumBeregnetTotalbidragDiff shouldBe BigDecimal("-300.00")
+        avvik.sumBeregnetTotalbidragNyBeregning shouldBe BigDecimal("6800.00")
+        avvik.sumBeregnetTotalbidragDiff shouldBe BigDecimal("-800.00")
     }
 
     @Test
@@ -1091,13 +1091,13 @@ class ValiderBidragBeregningServiceTest {
         val beregningsAvvik = service.finnBeregningsavvik(beregningResultat).filter { it.harAvvik }
 
         // Then
-        beregningsAvvik.shouldHaveSize(1)
-        val avvik = beregningsAvvik.single()
+        beregningsAvvik.shouldHaveSize(2)
+        val avvik = beregningsAvvik[1]
         avvik.periode shouldBe andreDel
         avvik.beløpDiff shouldBe BigDecimal("0.00")
         avvik.løpendeBidragVedtak.single().samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_2
         avvik.løpendeBidragNyBeregning.single().samværsklasse shouldBe Samværsklasse.SAMVÆRSKLASSE_1
-        avvik.sumBeregnetTotalbidragDiff shouldBe BigDecimal("-700.00")
+        avvik.sumBeregnetTotalbidragDiff shouldBe BigDecimal("-1200.00")
     }
 
     @Test
@@ -1247,10 +1247,10 @@ class ValiderBidragBeregningServiceTest {
         resultat.harAvvik shouldBe true
         resultat.periode shouldBe periode
         resultat.sumBeregnetTotalbidragVedtak shouldBe BigDecimal("7600.00")
-        resultat.sumBeregnetTotalbidragNyBeregning shouldBe BigDecimal("6900.00")
-        resultat.sumBeregnetTotalbidragDiff shouldBe BigDecimal("-700.00")
+        resultat.sumBeregnetTotalbidragNyBeregning shouldBe BigDecimal("6000.00")
+        resultat.sumBeregnetTotalbidragDiff shouldBe BigDecimal("-1600.00")
         resultat.løpendeBidragVedtak.single { it.saksnummer == "2300010" }.løpendeBeløp shouldBe BigDecimal("3000.00")
-        resultat.løpendeBidragNyBeregning.single { it.saksnummer == "2300010" }.samværsfradrag shouldBe BigDecimal("400.00")
+        resultat.løpendeBidragNyBeregning.single { it.saksnummer == "2300010" }.samværsfradrag shouldBe null
     }
 
     @Test
@@ -1345,8 +1345,8 @@ class ValiderBidragBeregningServiceTest {
         val resultat = service.finnLøpendeBidragAvvikForSærbidrag(vedtak, nyBeregning, periode)
 
         // Then
-        resultat.harAvvik shouldBe false
-        resultat.sumBeregnetTotalbidragDiff shouldBe BigDecimal("0.00")
+        resultat.harAvvik shouldBe true
+        resultat.sumBeregnetTotalbidragDiff shouldBe BigDecimal("-500.00")
     }
 
     @Test

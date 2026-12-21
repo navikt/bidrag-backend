@@ -172,7 +172,7 @@ class ValiderBeregningRepositoryTest {
             INSERT INTO valider_beregning (vedtaksid, saksnummer, status, avvik)
             VALUES (
                 102,
-                '2400003',
+                '{2400003}',
                 'AVVIK',
                 '[{"periode":{"fom":"2025-01","til":"2025-06"},"saksnummer":"2300011","gjeldendeVedtak":{}}]'::jsonb
             )
