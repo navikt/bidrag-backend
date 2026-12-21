@@ -880,13 +880,12 @@ class ValiderBidragBeregningService(
     private fun erBeløpUlik(
         a: BigDecimal?,
         b: BigDecimal?,
+        nullOg0ErSame: Boolean = false,
     ): Boolean = when {
         a == null && b == null -> false
-
-        //        a == null && b != null && b.compareTo(BigDecimal.ZERO) == 0 -> false
-//        a != null && b == null && a.compareTo(BigDecimal.ZERO) == 0 -> false
+        nullOg0ErSame && a == null && b != null && b.compareTo(BigDecimal.ZERO) == 0 -> false
+        nullOg0ErSame && a != null && b == null && a.compareTo(BigDecimal.ZERO) == 0 -> false
         a == null || b == null -> true
-
         else -> a.compareTo(b) != 0
     }
 
@@ -907,7 +906,7 @@ class ValiderBidragBeregningService(
 
     private fun LøpendeBidragPeriodeResultat.harSammeResultatSom(annen: LøpendeBidragPeriodeResultat): Boolean = saksnummer == annen.saksnummer &&
         !erBeløpUlik(løpendeBeløp, annen.løpendeBeløp) &&
-        !erBeløpUlik(samværsfradrag, annen.samværsfradrag) &&
+        !erBeløpUlik(samværsfradrag, annen.samværsfradrag, true) &&
         !erBeløpUlik(beregnetTotalbidrag, annen.beregnetTotalbidrag)
 
     private fun GrunnlagDto.erGrunnlagFraBeregning(): Boolean = type.name.startsWith("DELBEREGNING_") ||
