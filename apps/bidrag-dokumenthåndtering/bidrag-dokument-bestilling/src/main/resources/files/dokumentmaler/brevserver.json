@@ -938,7 +938,7 @@
     ]
   },
   {
-    "type": "VEDTAK",
+    "kode": "BI01S59",
     "tittel": "Informasjon om din søknad om sletting av bidragsgjeld",
     "type": "VARSEL_STANDARD",
     "enabled": true,
@@ -965,7 +965,7 @@
     ]
   },
   {
-    "type": "VEDTAK",
+    "kode": "BI01S15",
     "tittel": "Du har søkt om barnebidrag etter fylte 18 år",
     "type": "VARSEL_STANDARD",
     "enabled": true,
