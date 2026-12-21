@@ -938,7 +938,7 @@
     ]
   },
   {
-    "kode": "BI01S59",
+    "type": "VEDTAK",
     "tittel": "Informasjon om din søknad om sletting av bidragsgjeld",
     "type": "VARSEL_STANDARD",
     "enabled": true,
