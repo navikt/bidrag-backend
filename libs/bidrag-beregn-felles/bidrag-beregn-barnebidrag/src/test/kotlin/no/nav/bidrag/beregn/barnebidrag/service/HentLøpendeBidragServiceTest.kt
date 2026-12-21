@@ -3045,8 +3045,8 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
         perioder shouldHaveSize 2
         assertSoftly(perioder[0]) {
             periode shouldBe ÅrMånedsperiode(YearMonth.of(2024, 7), YearMonth.of(2024, 10))
-            periodeVedtaksid shouldBe 10
-            løpendeBeløp shouldBe BigDecimal(2500)
+            periodeVedtaksid shouldBe 20
+            løpendeBeløp shouldBe BigDecimal(3500)
         }
         assertSoftly(perioder[1]) {
             periode shouldBe ÅrMånedsperiode(YearMonth.of(2024, 10), YearMonth.of(2025, 6))
@@ -3093,8 +3093,8 @@ internal class HentLøpendeBidragServiceTest : FellesTest() {
         val periode = resultat.single().periodeListe.single()
         assertSoftly(periode) {
             this.periode shouldBe beregningsperiode
-            periodeVedtaksid shouldBe 12
-            løpendeBeløp shouldBe BigDecimal(2800)
+            periodeVedtaksid shouldBe 25
+            løpendeBeløp shouldBe BigDecimal(3200)
         }
     }
 
