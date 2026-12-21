@@ -83,6 +83,12 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
     @Autowired
     private lateinit var th: TransactionHelper
 
+    @BeforeEach
+    @AfterEach
+    fun nullstillGradering() {
+        every { bidragPersonClient.hentGraderingsinfo(any()) } answers { BidragPersonTestConfig.ingenSkjermet(firstArg()) }
+    }
+
     @Nested
     inner class Saksendepunkter {
         private val forelder = genererPersonident(LocalDate.of(1980, 1, 1))
@@ -182,6 +188,7 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
                 val sak = bidragssakRepository.findByIdOrThrow(opprettet.saksnummer.verdi)
                 sak.roller.single { it.rolleType == Rolletype.BARN }.mottagerErVerge shouldBe true
                 sak.roller.single { it.rolleType == Rolletype.REELMOTTAKER }.mottagerErVerge shouldBe true
+                sak.roller.single { it.rolleType == Rolletype.REELMOTTAKER }.fødselsdato shouldBe LocalDate.of(1985, 1, 1)
             }
         }
 
@@ -225,6 +232,29 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
         }
 
         @Test
+        fun `ny reell mottaker får sin egen fødselsdato ved rolleendring`() {
+            val opprettet = bidragssakService.opprettSak(
+                forespørsel(
+                    Arbeidsfordeling.EIERENHET,
+                    setOf(RolleDto(fødselsnummer = forelder, type = Rolletype.BIDRAGSMOTTAKER), barnMedMottaker(verge = false)),
+                ),
+            )
+            val nyMottaker = genererPersonident(LocalDate.of(1990, 1, 1))
+            stubPerson(nyMottaker, LocalDate.of(1990, 1, 1))
+            val endretBarn = barnMedMottaker(verge = false).copy(
+                reellMottaker = ReellMottakerDto(ReellMottaker(nyMottaker.verdi), verge = false, type = ReellMottakerType.PERSON),
+            )
+
+            bidragssakService.oppdaterRollerISak(OppdaterRollerISakRequest(opprettet.saksnummer, setOf(endretBarn)))
+
+            th.transactional {
+                val roller = bidragssakRepository.findByIdOrThrow(opprettet.saksnummer.verdi).roller
+                val rmRolleId = roller.single { it.fødselsnummer == barn.verdi && it.rolleType == Rolletype.BARN }.rmRolleId
+                roller.single { it.rolleId == rmRolleId }.fødselsdato shouldBe LocalDate.of(1990, 1, 1)
+            }
+        }
+
+        @Test
         fun `vergeendring for ett barn endrer ikke søsken med samme mottaker`() {
             val søsken = genererPersonident(LocalDate.of(2017, 1, 1))
             stubPerson(søsken, LocalDate.of(2017, 1, 1))
@@ -250,6 +280,8 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
                 val rollerPerId = roller.associateBy { it.rolleId }
                 rollerPerId[roller.single { it.fødselsnummer == barn.verdi }.rmRolleId]?.mottagerErVerge shouldBe true
                 rollerPerId[roller.single { it.fødselsnummer == søsken.verdi }.rmRolleId]?.mottagerErVerge shouldBe false
+                rollerPerId[roller.single { it.fødselsnummer == barn.verdi }.rmRolleId]?.fødselsdato shouldBe LocalDate.of(1985, 1, 1)
+                rollerPerId[roller.single { it.fødselsnummer == søsken.verdi }.rmRolleId]?.fødselsdato shouldBe LocalDate.of(1985, 1, 1)
             }
         }
 

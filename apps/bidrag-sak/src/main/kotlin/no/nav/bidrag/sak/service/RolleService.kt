@@ -20,7 +20,6 @@ import no.nav.bidrag.sak.mapper.model.fødselsnummer
 import no.nav.bidrag.sak.mapper.model.harRM
 import no.nav.bidrag.sak.mapper.model.rmFødselsnummer
 import no.nav.bidrag.sak.mapper.model.rmSamhandlerId
-import no.nav.bidrag.sak.mapper.model.tilFødselsdatoMap
 import no.nav.bidrag.sak.mapper.model.type
 import no.nav.bidrag.transport.sak.ReellMottakerType
 import no.nav.bidrag.transport.sak.RolleDto
@@ -141,17 +140,16 @@ class RolleService(
                 }
             }
 
-        val oppdaterteRoller = oppdaterEksiterendeRoller(dtoRollerTilOppdatering, eksisterendeBidragssak)
+        val oppdaterteRoller = oppdaterEksiterendeRoller(dtoRollerTilOppdatering, eksisterendeBidragssak, fødselsdatoer)
         val nyeRolleDtoer = nyeDtoRoller.map { it.rolle }
-        val fødselsdatoerForRoller = berikRequestRolleDtoer.tilFødselsdatoMap()
         val nyeBarn =
             nyeRolleDtoer.mapBarnTilRoller(
-                fødselsdatoerForRoller,
+                fødselsdatoer,
                 finnFørsteLedigeObjektnummer(lagredeRoller),
                 eksisterendeBidragssak,
             )
         val nyeBidragspliktigeOgMottakere =
-            nyeRolleDtoer.mapBpBmTilRoller(fødselsdatoerForRoller, eksisterendeBidragssak)
+            nyeRolleDtoer.mapBpBmTilRoller(fødselsdatoer, eksisterendeBidragssak)
 
         return (oppdaterteRoller + nyeBarn + nyeBidragspliktigeOgMottakere).toSet()
     }
@@ -183,6 +181,7 @@ class RolleService(
     private fun oppdaterEksiterendeRoller(
         dtoRollerTilOppdatering: List<RolleMedFødselsdato>,
         eksisterendeBidragssak: Bidragssak,
+        fødselsdatoer: Map<Personident, LocalDate?>,
     ): List<Rolle> {
         val barnDtoMap =
             dtoRollerTilOppdatering
@@ -192,7 +191,7 @@ class RolleService(
 
         return eksisterendeBidragssak.roller.flatMap { eksisterendeRolle ->
             when (eksisterendeRolle.rolleType) {
-                Rolletype.BARN -> oppdaterBarnRolle(eksisterendeRolle, barnDtoMap[eksisterendeRolle.fødselsnummer], eksisterendeBidragssak)
+                Rolletype.BARN -> oppdaterBarnRolle(eksisterendeRolle, barnDtoMap[eksisterendeRolle.fødselsnummer], eksisterendeBidragssak, fødselsdatoer)
                 Rolletype.BIDRAGSPLIKTIG, Rolletype.BIDRAGSMOTTAKER -> oppdaterBmBpRolle(originalDtoer, eksisterendeRolle)
                 else -> listOf(eksisterendeRolle)
             }
@@ -220,6 +219,7 @@ class RolleService(
         eksisterendeRolle: Rolle,
         dtoTilOppdatering: RolleMedFødselsdato?,
         eksisterendeBidragssak: Bidragssak,
+        fødselsdatoer: Map<Personident, LocalDate?>,
     ): List<Rolle> {
         if (dtoTilOppdatering == null) {
             return listOf(eksisterendeRolle)
@@ -260,12 +260,18 @@ class RolleService(
             return listOf(eksisterendeRolle)
         }
 
+        val mottakerFødselsdato = dtoTilOppdatering.rmFødselsnummer?.let { mottakerIdent ->
+            val lagretFødselsdato = nåværendeRm
+                ?.takeIf { it.fødselsnummer == mottakerIdent.verdi }
+                ?.fødselsdato
+            lagretFødselsdato ?: fødselsdatoer[mottakerIdent]
+        }
         val nyReellMottaker =
             Rolle(
                 fødselsnummer = ønsketRmFnr,
                 samhandlerIdent = ønsketRmSam,
                 rolleType = Rolletype.REELMOTTAKER,
-                fødselsdato = dtoTilOppdatering.rmFødselsnummer?.let { dtoTilOppdatering.fødselsdato },
+                fødselsdato = mottakerFødselsdato,
                 mottagerErVerge = verge,
                 bidragssak = eksisterendeBidragssak,
             )

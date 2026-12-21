@@ -490,7 +490,7 @@ internal class BidragSakControllerIT : SpringTestRunner() {
             opprettSak.body shouldNotBe null
 
             val nySakFraBase = bidragssakRepository.findByIdOrThrow(opprettSak.body!!.saksnummer.verdi)
-            nySakFraBase.eierfogd shouldBe "1701"
+            nySakFraBase.eierfogd shouldBe BidragOrganisasjonTestConfig.EIERFOGD_UTLAND
             nySakFraBase.kategori shouldBe Sakskategori.NASJONAL
             nySakFraBase.ansatt shouldBe false
             nySakFraBase.inhabilitet shouldBe false
