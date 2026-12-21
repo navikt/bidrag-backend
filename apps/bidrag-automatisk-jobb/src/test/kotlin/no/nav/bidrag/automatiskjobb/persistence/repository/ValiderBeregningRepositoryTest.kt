@@ -125,8 +125,6 @@ class ValiderBeregningRepositoryTest {
             saksnummer = "2400001",
             enhetsnummer = "4806",
             stønadstype = Stønadstype.BIDRAG,
-            evnesprekkIMinstEnPeriodeOpprinnelig = false,
-            evnesprekkIMinstEnPeriodeNyBeregning = true,
             avvikListe = avvik,
         )
         entityManager.flush()
@@ -137,8 +135,6 @@ class ValiderBeregningRepositoryTest {
         lagret.shouldNotBeNull()
         lagret.status shouldBe ValiderBeregningStatus.AVVIK
         lagret.enhetsnummer shouldBe "4806"
-        lagret.evnesprekkIMinstEnPeriodeOpprinnelig shouldBe false
-        lagret.evnesprekkIMinstEnPeriodeNyBeregning shouldBe true
         lagret.stønadstype shouldBe Stønadstype.BIDRAG
         lagret.avvik.shouldHaveSize(1)
         lagret.avvik.first() shouldBe avvik.first()
@@ -207,8 +203,6 @@ class ValiderBeregningRepositoryTest {
             saksnummer = "2400004",
             enhetsnummer = "4806",
             stønadstype = Stønadstype.BIDRAG,
-            evnesprekkIMinstEnPeriodeOpprinnelig = true,
-            evnesprekkIMinstEnPeriodeNyBeregning = true,
             avvikListe = listOf(
                 ValiderBeregningAvvikData(
                     periode = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 6)),
@@ -230,8 +224,6 @@ class ValiderBeregningRepositoryTest {
         val lagret = validerBeregningRepository.findByVedtaksid(103)
         lagret.shouldNotBeNull()
         lagret.status shouldBe ValiderBeregningStatus.FEILET
-        lagret.evnesprekkIMinstEnPeriodeOpprinnelig shouldBe null
-        lagret.evnesprekkIMinstEnPeriodeNyBeregning shouldBe null
         lagret.avvik shouldBe emptyList()
     }
 

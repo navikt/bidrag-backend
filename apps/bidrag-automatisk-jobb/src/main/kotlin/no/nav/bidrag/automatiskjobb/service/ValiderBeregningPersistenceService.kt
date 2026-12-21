@@ -24,8 +24,6 @@ class ValiderBeregningPersistenceService(
         enhetsnummer: String? = null,
         stønadstype: Stønadstype? = null,
         engangsbeløpstype: Engangsbeløptype? = null,
-        evnesprekkIMinstEnPeriodeOpprinnelig: Boolean? = null,
-        evnesprekkIMinstEnPeriodeNyBeregning: Boolean? = null,
         avvikListe: List<ValiderBeregningAvvikData>,
     ): ValiderBeregning {
         val nå = Timestamp(System.currentTimeMillis())
@@ -38,8 +36,6 @@ class ValiderBeregningPersistenceService(
             eksisterende.stønadstype = stønadstype ?: eksisterende.stønadstype
             eksisterende.engangsbeløpstype = engangsbeløpstype ?: eksisterende.engangsbeløpstype
             eksisterende.status = status
-            eksisterende.evnesprekkIMinstEnPeriodeOpprinnelig = evnesprekkIMinstEnPeriodeOpprinnelig
-            eksisterende.evnesprekkIMinstEnPeriodeNyBeregning = evnesprekkIMinstEnPeriodeNyBeregning
             eksisterende.avvik = avvikListe
             eksisterende.feilmelding = null
             eksisterende.oppdatertTidspunkt = nå
@@ -53,8 +49,6 @@ class ValiderBeregningPersistenceService(
                     stønadstype = stønadstype,
                     engangsbeløpstype = engangsbeløpstype,
                     status = status,
-                    evnesprekkIMinstEnPeriodeOpprinnelig = evnesprekkIMinstEnPeriodeOpprinnelig,
-                    evnesprekkIMinstEnPeriodeNyBeregning = evnesprekkIMinstEnPeriodeNyBeregning,
                     avvik = avvikListe,
                     opprettetTidspunkt = nå,
                     oppdatertTidspunkt = nå,
@@ -80,8 +74,6 @@ class ValiderBeregningPersistenceService(
             eksisterende.stønadstype = stønadstype ?: eksisterende.stønadstype
             eksisterende.engangsbeløpstype = engangsbeløpstype ?: eksisterende.engangsbeløpstype
             eksisterende.status = ValiderBeregningStatus.FEILET
-            eksisterende.evnesprekkIMinstEnPeriodeOpprinnelig = null
-            eksisterende.evnesprekkIMinstEnPeriodeNyBeregning = null
             eksisterende.avvik = emptyList()
             eksisterende.feilmelding = feilmelding.take(1000)
             eksisterende.oppdatertTidspunkt = nå

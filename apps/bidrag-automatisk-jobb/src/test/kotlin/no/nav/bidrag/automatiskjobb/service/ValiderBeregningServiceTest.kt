@@ -529,8 +529,6 @@ class ValiderBeregningServiceTest {
 
         // Then
         resultat.avvik.shouldHaveSize(2)
-        resultat.evnesprekkIMinstEnPeriodeOpprinnelig shouldBe false
-        resultat.evnesprekkIMinstEnPeriodeNyBeregning shouldBe true
         val rad = resultat.avvik.first()
         rad.saksnummer shouldBe "2400004"
         rad.barnIdent shouldBe søknadsbarnIdent.verdi
@@ -553,8 +551,6 @@ class ValiderBeregningServiceTest {
                 saksnummer = "2400004",
                 enhetsnummer = "4806",
                 stønadstype = Stønadstype.BIDRAG,
-                evnesprekkIMinstEnPeriodeOpprinnelig = false,
-                evnesprekkIMinstEnPeriodeNyBeregning = true,
                 avvikListe = match { it.size == 2 },
             )
         }
@@ -859,8 +855,6 @@ class ValiderBeregningServiceTest {
                 enhetsnummer = "4806",
                 stønadstype = null,
                 engangsbeløpstype = Engangsbeløptype.SÆRBIDRAG,
-                evnesprekkIMinstEnPeriodeOpprinnelig = null,
-                evnesprekkIMinstEnPeriodeNyBeregning = null,
                 avvikListe = avvik,
             )
         }
@@ -911,8 +905,6 @@ class ValiderBeregningServiceTest {
                 enhetsnummer = "4806",
                 stønadstype = null,
                 engangsbeløpstype = Engangsbeløptype.SÆRBIDRAG,
-                evnesprekkIMinstEnPeriodeOpprinnelig = null,
-                evnesprekkIMinstEnPeriodeNyBeregning = null,
                 avvikListe = emptyList(),
             )
         }

@@ -91,8 +91,6 @@ class ValiderBeregningService(
                 enhetsnummer = vedtak.enhetsnummer?.verdi,
                 stønadstype = stønadstype,
                 engangsbeløpstype = engangsbeløpstype,
-                evnesprekkIMinstEnPeriodeOpprinnelig = validering.evnesprekkIMinstEnPeriodeOpprinnelig,
-                evnesprekkIMinstEnPeriodeNyBeregning = validering.evnesprekkIMinstEnPeriodeNyBeregning,
                 avvikListe = validering.avvik,
             )
             if (validering.avvik.isNotEmpty()) {
@@ -131,10 +129,7 @@ class ValiderBeregningService(
         val beregningsperiode = finnSærbidragBeregningsperiode(vedtak)
         val vedtakPerioder = hentLøpendeBidragFraSærbidrag(vedtak.grunnlagListe, beregningsperiode)
         if (vedtakPerioder.isEmpty()) {
-            return ValiderVedtakResultat(
-                evnesprekkIMinstEnPeriodeOpprinnelig = null,
-                evnesprekkIMinstEnPeriodeNyBeregning = null,
-            )
+            return ValiderVedtakResultat()
         }
 
         val gyldigTidspunkt = (vedtak.vedtakstidspunkt ?: vedtak.opprettetTidspunkt).minusSeconds(1)
@@ -180,8 +175,6 @@ class ValiderBeregningService(
 
         return ValiderVedtakResultat(
             avvik = avvik,
-            evnesprekkIMinstEnPeriodeOpprinnelig = null,
-            evnesprekkIMinstEnPeriodeNyBeregning = null,
         )
     }
 
@@ -255,8 +248,6 @@ class ValiderBeregningService(
 
         return ValiderVedtakResultat(
             avvik = avvik,
-            evnesprekkIMinstEnPeriodeOpprinnelig = beregningsresultater.any { it.evnesprekkVedtak },
-            evnesprekkIMinstEnPeriodeNyBeregning = beregningsresultater.any { it.evnesprekkNyBeregning },
         )
     }
 
@@ -423,6 +414,4 @@ data class LøpendeBidragPeriodeInfo(
 
 data class ValiderVedtakResultat(
     val avvik: List<ValiderBeregningAvvikData> = emptyList(),
-    val evnesprekkIMinstEnPeriodeOpprinnelig: Boolean? = false,
-    val evnesprekkIMinstEnPeriodeNyBeregning: Boolean? = false,
 )
