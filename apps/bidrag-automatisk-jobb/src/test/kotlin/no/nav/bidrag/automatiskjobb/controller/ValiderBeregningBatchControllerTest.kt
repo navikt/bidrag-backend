@@ -41,7 +41,7 @@ class ValiderBeregningBatchControllerTest {
         respons.body shouldBe
             """
             vedtaksid;saksnummer;enhetsnummer;stonadstype;evnesprekkIMinstEnPeriodeOpprinnelig;evnesprekkIMinstEnPeriodeNyBeregning
-            100;2400001;4806;BIDRAG;true;false
+            100;[2400001];4806;BIDRAG;true;false
 
             """.trimIndent()
     }
@@ -94,7 +94,7 @@ class ValiderBeregningBatchControllerTest {
         csvRespons.body shouldBe
             """
             vedtaksid;saksnummer;enhetsnummer;stonadstype;evnesprekkIMinstEnPeriodeOpprinnelig;evnesprekkIMinstEnPeriodeNyBeregning
-            300;2400050;4806;SÆRBIDRAG;;
+            300;[2400050];4806;SÆRBIDRAG;;
 
             """.trimIndent()
         vedtakRespons.body?.engangsbeløpstype shouldBe Engangsbeløptype.SÆRBIDRAG
