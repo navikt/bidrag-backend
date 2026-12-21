@@ -70,6 +70,7 @@ import no.nav.bidrag.transport.behandling.beregning.felles.PartISøknad
 import no.nav.bidrag.transport.behandling.hendelse.BehandlingStatusType
 import no.nav.bidrag.transport.behandling.vedtak.response.VedtakDto
 import no.nav.bidrag.transport.dokumentmaler.DokumentBestilling
+import no.nav.bidrag.transport.dokumentmaler.VedtakDetaljer
 import no.nav.bidrag.transport.sak.RolleDto
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -266,6 +267,44 @@ internal class DokumentMetadataCollectorTest {
             bestilling.enhet shouldBe "4806"
             bestilling.rmISak shouldBe false
         }
+    }
+
+    @Test
+    fun `should use søknadsid to retrieve vedtak details when behandling id is missing`() {
+        mockDefaultValues()
+        val søknadsid = 123L
+        val søknad =
+            HentSøknadResponse(
+                HentSøknad(
+                    søknadsid = søknadsid,
+                    søknadMottattDato = LocalDate.of(2026, 1, 1),
+                    behandlingstema = Behandlingstema.BIDRAG,
+                    saksnummer = DEFAULT_SAKSNUMMER,
+                    innkreving = true,
+                    søktAvType = SøktAvType.BIDRAGSMOTTAKER,
+                    behandlingStatusType = BehandlingStatusType.UNDER_BEHANDLING,
+                ),
+            )
+        val vedtakDetaljer = mockk<VedtakDetaljer>()
+        every { bidragBBMConsumer.hentSøknad(søknadsid) } returns søknad
+        every { behandlingService.hentVedtakDetaljer(søknadsid) } returns vedtakDetaljer
+
+        val bestilling =
+            mapToBestillingsdata(
+                DokumentBestillingForespørsel(
+                    mottakerId = BM1.ident.verdi,
+                    saksnummer = DEFAULT_SAKSNUMMER,
+                    tittel = DEFAULT_TITLE_DOKUMENT,
+                    enhet = "4806",
+                    spraak = "NB",
+                    søknadId = søknadsid,
+                ),
+                hentDokumentMal("BI01S04")!!,
+            )
+
+        bestilling.vedtakDetaljer shouldBe vedtakDetaljer
+        verify(exactly = 1) { behandlingService.hentVedtakDetaljer(søknadsid) }
+        verify(exactly = 0) { behandlingService.hentVedtakDetaljer(any<Int>()) }
     }
 
     @Test

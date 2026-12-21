@@ -115,7 +115,7 @@ class DokumentMetadataCollector(
                 ?.let { hentVedtakData(forespørsel.vedtakId, dokumentMal, forespørsel.hentRiktigSpråkkode(), forespørsel.søknadId) }
                 ?: dokumentMal
                     .takeIf { it.inneholderDatagrunnlag(DataGrunnlag.BEHANDLING) }
-                    ?.let { hentVedtakDataFraBehandling(forespørsel.behandlingId) },
+                    ?.let { hentVedtakDataFraBehandling(forespørsel.behandlingId, forespørsel.søknadId) },
         )
     }
 
@@ -129,9 +129,10 @@ class DokumentMetadataCollector(
         return vedtakService.hentVedtakDetaljer(vedtakId, dokumentMal, hentRiktigSpråkkode, søknadId)
     }
 
-    private fun hentVedtakDataFraBehandling(behandlingId: Int?): VedtakDetaljer {
-        if (behandlingId == null) manglerBehandlingId()
-        return behandlingService.hentVedtakDetaljer(behandlingId)
+    private fun hentVedtakDataFraBehandling(behandlingId: Int?, søknadsid: Long?): VedtakDetaljer = when {
+        behandlingId != null -> behandlingService.hentVedtakDetaljer(behandlingId)
+        søknadsid != null -> behandlingService.hentVedtakDetaljer(søknadsid)
+        else -> manglerBehandlingId()
     }
 
     private fun hentRolleDataV2(
