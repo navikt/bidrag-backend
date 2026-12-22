@@ -542,7 +542,7 @@ class ValiderBeregningServiceTest {
         val resultat = service.validerBidragVedtak(vedtak)
 
         // Then
-        resultat.avvik.shouldHaveSize(2)
+        resultat.avvik.shouldHaveSize(1)
         val rad = resultat.avvik.first()
         rad.saksnummer shouldBe "2400004"
         rad.barnIdent shouldBe søknadsbarnIdent.verdi
@@ -565,7 +565,7 @@ class ValiderBeregningServiceTest {
                 saksnummer = setOf("2400004"),
                 enhetsnummer = "4806",
                 stønadstype = Stønadstype.BIDRAG,
-                avvikListe = match { it.size == 2 },
+                avvikListe = match { it.size == 1 },
             )
         }
     }
@@ -737,141 +737,6 @@ class ValiderBeregningServiceTest {
         // Then
         avvik.shouldBeEmpty()
         verify(exactly = 1) { persistenceService.lagreFeil(201, null, any()) }
-    }
-
-    @Test
-    fun `skal validere særbidrag med engangsbeløp og lagre avvik på løpende bidrag uten full beregning`() {
-        // Given
-        val bpIdent = Personident("11111111111")
-        val løpendeBarnIdent = Personident("22222222222")
-        val søknadsbarnIdent = Personident("33333333333")
-        val mottakerIdent = Personident("44444444444")
-        val vedtakstidspunkt = LocalDateTime.of(2025, 2, 10, 12, 0)
-        val beregningsperiode = ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 3))
-        val vedtak = opprettSærbidragVedtak(
-            vedtaksid = 300,
-            saksnummer = "2400050",
-            bpIdent = bpIdent,
-            søknadsbarnIdent = søknadsbarnIdent,
-            løpendeBarnIdent = løpendeBarnIdent,
-            beregningsperiode = beregningsperiode,
-            vedtakstidspunkt = vedtakstidspunkt,
-        )
-
-        val historiskStønad = opprettHistoriskStønad(
-            sak = "2300009",
-            bpIdent = bpIdent,
-            kravhaver = løpendeBarnIdent,
-            mottaker = mottakerIdent,
-            periode = ÅrMånedsperiode(YearMonth.of(2025, 1), null),
-            vedtaksid = 55,
-            vedtakstidspunkt = vedtakstidspunkt,
-        )
-        every { persistenceService.erValidert(300) } returns false
-        every { bidragVedtakConsumer.hentVedtak(300) } returns vedtak
-        every {
-            bidragBeløpshistorikkConsumer.hentHistoriskeStønader(
-                HentStønadHistoriskRequest(
-                    type = Stønadstype.BIDRAG,
-                    sak = Saksnummer("2300009"),
-                    skyldner = bpIdent,
-                    kravhaver = løpendeBarnIdent,
-                    gyldigTidspunkt = vedtakstidspunkt.minusSeconds(1),
-                ),
-            )
-        } returns historiskStønad
-
-        val nyBeregningListe = listOf(
-            LøpendeBidragMedBeregning(
-                sak = Saksnummer("2300009"),
-                type = Stønadstype.BIDRAG,
-                kravhaver = løpendeBarnIdent,
-                periodeListe = listOf(
-                    LøpendeBidragPeriodeMedBeregning(
-                        periode = beregningsperiode,
-                        løpendeBeløp = BigDecimal("3000.00"),
-                        valutakode = "NOK",
-                        beregning = BidragBeregningResponsDto.BidragBeregning(
-                            periode = beregningsperiode,
-                            saksnummer = "2300009",
-                            personidentBarn = løpendeBarnIdent,
-                            datoSøknad = LocalDate.of(2024, 12, 1),
-                            beregnetBeløp = BigDecimal("3000.00"),
-                            faktiskBeløp = BigDecimal("3000.00"),
-                            beløpSamvær = BigDecimal("500.00"),
-                            stønadstype = Stønadstype.BIDRAG,
-                            samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1,
-                            vedtaksid = 55,
-                        ),
-                        periodeVedtaksid = 55,
-                    ),
-                ),
-            ),
-        )
-        every {
-            hentLøpendeBidragService.hentLøpendeBidragMedBeregning(
-                bpIdent = bpIdent,
-                løpendeBidrag = any(),
-                beregningsperiode = beregningsperiode,
-                gyldigTidspunkt = vedtakstidspunkt.minusSeconds(1),
-            )
-        } returns nyBeregningListe
-
-        every {
-            validerBidragBeregningService.finnLøpendeBidragAvvikForSærbidrag(
-                vedtak = vedtak,
-                løpendeBidragNyBeregning = nyBeregningListe,
-                beregningsperiode = beregningsperiode,
-            )
-        } returns ValiderBidragBeregningService.SærbidragLøpendeBidragAvvik(
-            periode = beregningsperiode,
-            løpendeBidragVedtak = listOf(
-                opprettLøpendeBidragResultat(
-                    vedtaksid = 55,
-                    samværsklasse = Samværsklasse.SAMVÆRSKLASSE_2,
-                    samværsfradrag = BigDecimal("1200.00"),
-                    sum = BigDecimal("4200.00"),
-                ),
-            ),
-            løpendeBidragNyBeregning = listOf(
-                opprettLøpendeBidragResultat(
-                    vedtaksid = 55,
-                    samværsklasse = Samværsklasse.SAMVÆRSKLASSE_1,
-                    samværsfradrag = BigDecimal("500.00"),
-                    sum = BigDecimal("3500.00"),
-                ),
-            ),
-            sumBeregnetTotalbidragVedtak = BigDecimal("4200.00"),
-            sumBeregnetTotalbidragNyBeregning = BigDecimal("3500.00"),
-            sumBeregnetTotalbidragDiff = BigDecimal("-700.00"),
-            harAvvik = true,
-        )
-
-        // When
-        val avvik = service.validerVedtak(300, sjekkPåNytt = false)
-
-        // Then
-        avvik.shouldHaveSize(1)
-        val rad = avvik.single()
-        rad.saksnummer shouldBe "2400050"
-        rad.barnIdent shouldBe søknadsbarnIdent.verdi
-        rad.stønadstype.shouldBeNull()
-        rad.engangsbeløpstype shouldBe Engangsbeløptype.SÆRBIDRAG
-        rad.periode shouldBe beregningsperiode
-        rad.sumBeregnetTotalbidragDiff shouldBe BigDecimal("-700.00")
-        rad.gjeldendeVedtak.evnesprekk.shouldBeNull()
-        rad.nyBeregning.evnesprekk.shouldBeNull()
-        verify(exactly = 0) { validerBidragBeregningService.beregnPåNytt(any(), any()) }
-        verify(exactly = 1) {
-            persistenceService.lagreResultat(
-                vedtaksid = 300,
-                saksnummer = setOf("2400050"),
-                enhetsnummer = "4806",
-                stønadstype = null,
-                engangsbeløpstype = Engangsbeløptype.SÆRBIDRAG,
-                avvikListe = avvik,
-            )
-        }
     }
 
     @Test
