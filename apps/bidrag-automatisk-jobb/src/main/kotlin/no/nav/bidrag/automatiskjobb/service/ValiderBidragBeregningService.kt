@@ -909,12 +909,6 @@ class ValiderBidragBeregningService(
         !erBeløpUlik(samværsfradrag, annen.samværsfradrag, true) &&
         !erBeløpUlik(beregnetTotalbidrag, annen.beregnetTotalbidrag)
 
-    private fun GrunnlagDto.erGrunnlagFraBeregning(): Boolean = type.name.startsWith("DELBEREGNING_") ||
-        type.name.startsWith("SLUTTBEREGNING_") ||
-        type.name.startsWith("SJABLON_") ||
-        type == Grunnlagstype.LØPENDE_BIDRAG_PERIODE ||
-        type == Grunnlagstype.RESULTAT_FRA_VEDTAK
-
     private fun snittHalvåpent(
         a: ÅrMånedsperiode,
         b: ÅrMånedsperiode,
@@ -1065,3 +1059,9 @@ class ValiderBidragBeregningService(
         val beregnetTotalbidrag: BigDecimal?,
     )
 }
+
+internal fun GrunnlagDto.erGrunnlagFraBeregning(): Boolean = type.name.startsWith("DELBEREGNING_") ||
+    type.name.startsWith("SLUTTBEREGNING_") ||
+    type.name.startsWith("SJABLON_") ||
+    type == Grunnlagstype.LØPENDE_BIDRAG_PERIODE ||
+    type == Grunnlagstype.RESULTAT_FRA_VEDTAK

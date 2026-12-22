@@ -10,6 +10,7 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import no.nav.bidrag.automatiskjobb.persistence.entity.enums.ValiderBeregningStatus
+import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
@@ -71,6 +72,14 @@ data class ValiderBeregningResultatData(
     val bpEvne: BigDecimal? = null,
     val evnesprekk: Boolean? = null,
     val beregnetBeløp: BigDecimal? = null,
+    val særbidragBeregning: List<ValiderSærbidragBeregningPeriodeData> = emptyList(),
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class ValiderSærbidragBeregningPeriodeData(
+    val periode: ÅrMånedsperiode,
+    val beløp: BigDecimal?,
+    val resultatkode: Resultatkode,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
