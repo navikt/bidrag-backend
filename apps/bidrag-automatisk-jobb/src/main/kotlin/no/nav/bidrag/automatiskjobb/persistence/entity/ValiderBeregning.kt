@@ -72,11 +72,11 @@ data class ValiderBeregningResultatData(
     val bpEvne: BigDecimal? = null,
     val evnesprekk: Boolean? = null,
     val beregnetBeløp: BigDecimal? = null,
-    val særbidragBeregning: List<ValiderSærbidragBeregningPeriodeData> = emptyList(),
+    val særbidragBeregning: List<ValiderSærbidragBeregningData> = emptyList(),
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class ValiderSærbidragBeregningPeriodeData(
+data class ValiderSærbidragBeregningData(
     val periode: ÅrMånedsperiode,
     val beløp: BigDecimal?,
     val resultatkode: Resultatkode,

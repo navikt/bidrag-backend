@@ -1018,35 +1018,6 @@ class ValiderBeregningServiceTest {
         avvik.avvik.shouldBeEmpty()
     }
 
-    @Test
-    fun `skal validere alle særbidrag i samme vedtak`() {
-        // Given
-        val vedtak = opprettSærbidragVedtak(
-            vedtaksid = 305,
-            saksnummer = "2400055",
-            bpIdent = Personident("11111111111"),
-            søknadsbarnIdent = Personident("33333333333"),
-            løpendeBarnIdent = Personident("22222222222"),
-            beregningsperiode = ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 3)),
-            vedtakstidspunkt = LocalDateTime.of(2025, 2, 10, 12, 0),
-        ).let { vedtak ->
-            vedtak.copy(
-                grunnlagListe = vedtak.grunnlagListe.filterNot { it.type == Grunnlagstype.LØPENDE_BIDRAG },
-                engangsbeløpListe = vedtak.engangsbeløpListe + vedtak.engangsbeløpListe.single().copy(
-                    sak = Saksnummer("2400056"),
-                    beløp = BigDecimal("2000.00"),
-                ),
-            )
-        }
-
-        // When
-        val avvik = service.validerSærbidragVedtak(vedtak, vedtak.engangsbeløpListe)
-
-        // Then
-        avvik.avvik.shouldHaveSize(1)
-        avvik.avvik.single().saksnummer.shouldBe("2400056")
-    }
-
     private fun opprettSærbidragVedtak(
         vedtaksid: Int,
         saksnummer: String,
