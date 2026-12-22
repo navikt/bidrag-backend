@@ -132,7 +132,7 @@ class ValiderBehandlingServiceTest {
             listOf(
                 opprettSakForBehandling(behandling).copy(
                     kategori = Sakskategori.UTLAND,
-                    saksnummer = Saksnummer("123123"),
+                    saksnummer = Saksnummer("5555555"),
                 ),
             )
         // When
@@ -437,7 +437,7 @@ private fun opprettKanBehandlesINyLøsningRequest() = KanBehandlesINyLøsningReq
     stønadstype = null,
     roller =
     listOf(
-        SjekkRolleDto(Rolletype.BIDRAGSPLIKTIG, ident = Personident("12345678901"), false),
+        SjekkRolleDto(Rolletype.BIDRAGSPLIKTIG, ident = Personident(testdataBP.ident), false),
     ),
     saksnummer = SAKSNUMMER,
 )
