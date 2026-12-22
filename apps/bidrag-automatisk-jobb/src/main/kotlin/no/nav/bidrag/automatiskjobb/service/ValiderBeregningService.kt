@@ -167,7 +167,7 @@ class ValiderBeregningService(
             resultat
         }
 
-        if (!særbidragBeregning.harAvvik && løpendeBidragAvvik?.harAvvik != true) return ValiderVedtakResultat()
+        if (!særbidragBeregning.harAvvik) return ValiderVedtakResultat()
 
         return ValiderVedtakResultat(
             avvik = listOf(
