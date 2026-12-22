@@ -64,6 +64,7 @@ data class DokumentMalDetaljer(
 enum class DokumentmalInnholdType {
     NOTAT,
     VARSEL_STANDARD,
+    VEDTAK_UTEN_BEREGNING,
     VARSEL,
     VEDTAK,
     VEDLEGG_VEDTAK,
