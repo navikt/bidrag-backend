@@ -234,7 +234,7 @@ class DokumentBestillingLytter(
                 return BestillingResultat.Sendt(respons?.arkivSystem, DokumentBestillingsløsning.NY_LOSNING_BREVSERVER)
             }
 
-            !UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.isEnabled -> {
+            UnleashFeatures.SKRU_AV_BESTILLING_AV_BREV_VIA_BBM.isEnabled -> {
                 secureLogger.info {
                     "Bestilling av dokument via BBM er skrudd av. Bestiller ikke dokument med mal ${dokument.dokumentmalId} og tittel ${dokument.tittel} " +
                         "for dokumentreferanse ${dokument.dokumentreferanse}"
@@ -304,15 +304,16 @@ class DokumentBestillingLytter(
         val dokumentDetaljer =
             dokumentBestillingKonsumer.dokumentmalDetaljer()[dokumentMal]
                 ?: DokumentMalDetaljer(dokumentMal, tittel = "", type = DokumentMalType.UTGÅENDE)
+        val kanDokumentBestillesViaNyLøsning = dokumentDetaljer.kanBestilles || UnleashFeatures.BESTILL_ALLE_BREV_GJENNOM_NY_LØSNING.isEnabled
 
         val erFattetGjennomNyLøsning =
             behandlingInfo?.behandlingId != null && behandlingInfo?.vedtakId != null
         val erOpprettetGjennomNyLøsning = behandlingInfo?.behandlingId != null
         val erAldersjusteringFattetGjennomNyLøsning = behandlingInfo.erAldersjusteringFattetGjennomNyLøsning()
-        if (behandlingInfo != null && !erFattetGjennomNyLøsning && dokumentDetaljer.kanBestilles && dokumentDetaljer.kreverVedtak) {
+        if (behandlingInfo != null && !erFattetGjennomNyLøsning && kanDokumentBestillesViaNyLøsning && dokumentDetaljer.kreverVedtak) {
             return vedtakFattetIBBMHarNokGrunnlag()
         }
-        return dokumentDetaljer.kanBestilles ||
+        return kanDokumentBestillesViaNyLøsning ||
             erFattetGjennomNyLøsning ||
             erOpprettetGjennomNyLøsning ||
             erAldersjusteringFattetGjennomNyLøsning
