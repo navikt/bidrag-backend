@@ -13,6 +13,7 @@ import no.nav.bidrag.behandling.transformers.behandling.kanFatteVedtakBegrunnels
 import no.nav.bidrag.behandling.transformers.behandling.tilKanBehandlesINyLøsningRequest
 import no.nav.bidrag.behandling.transformers.behandling.toSimple
 import no.nav.bidrag.behandling.transformers.erBidrag
+import no.nav.bidrag.commons.service.forsendelse.bidragspliktig
 import no.nav.bidrag.commons.util.secureLogger
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
 import no.nav.bidrag.domene.enums.behandling.TypeBehandling
@@ -59,7 +60,9 @@ class ValiderBehandlingService(
 
     private fun kanSærbidragBehandlesINyLøsning(request: KanBehandlesINyLøsningRequest): String? {
         val bpIdent = request.roller.find { it.rolletype == Rolletype.BIDRAGSPLIKTIG }?.ident ?: return "Saken mangler bidragspliktig"
-        val saker = hentAlleSaker(bpIdent.verdi).filter { !it.avsluttet }
+        val saker = hentAlleSaker(bpIdent.verdi).filter { !it.avsluttet }.filter {
+            it.bidragspliktig?.fødselsnummer?.verdi == bpIdent.verdi
+        }
         val løpendeBidrag = bidragBeløpshistorikkConsumer.hentLøpendeBidrag(LøpendeBidragssakerRequest(skyldner = bpIdent))
         val harLøpendeBidragMedUtenlandskValuta =
             løpendeBidrag.bidragssakerListe.any {
