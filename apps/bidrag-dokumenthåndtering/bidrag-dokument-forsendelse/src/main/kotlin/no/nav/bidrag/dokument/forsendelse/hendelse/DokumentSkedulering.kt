@@ -59,7 +59,7 @@ class DokumentSkedulering(
         val dokumenter =
             dokumentTjeneste.hentDokumenterSomHarStatusBestillingFeilet().filter {
                 if (it.metadata.hentBestillingHindretAv() != null) {
-                    UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.isEnabled
+                    !UnleashFeatures.SKRU_AV_BESTILLING_AV_BREV_VIA_BBM.isEnabled
                 } else {
                     it.metadata.hentDokumentBestiltAntallGanger() < MAKS_FEILEDE_BESTILLINGSFORSØK
                 }
@@ -79,7 +79,7 @@ class DokumentSkedulering(
                     ?: it.metadata.hentBestillingHindretTidspunkt()
                 val bestiltFørTerskel = bestiltTidspunkt != null && bestiltTidspunkt <= threshold
                 if (it.metadata.hentBestillingHindretAv() != null) {
-                    UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.isEnabled && bestiltFørTerskel
+                    !UnleashFeatures.SKRU_AV_BESTILLING_AV_BREV_VIA_BBM.isEnabled && bestiltFørTerskel
                 } else {
                     it.metadata.hentDokumentBestiltAntallGanger() < MAKS_BESTILLINGSFORSØK_UNDER_PRODUKSJON && bestiltFørTerskel
                 }
