@@ -20,6 +20,7 @@ import no.nav.bidrag.dokument.forsendelse.utils.DOKUMENTMAL_UTGÅENDE_2
 import no.nav.bidrag.dokument.forsendelse.utils.DOKUMENTMAL_UTGÅENDE_3
 import no.nav.bidrag.dokument.forsendelse.utils.DOKUMENTMAL_UTGÅENDE_KAN_IKKE_BESTILLES
 import no.nav.bidrag.dokument.forsendelse.utils.DOKUMENTMAL_UTGÅENDE_KAN_IKKE_BESTILLES_2
+import no.nav.bidrag.dokument.forsendelse.utils.disableUnleashFeature
 import no.nav.bidrag.dokument.forsendelse.utils.enableUnleashFeature
 import no.nav.bidrag.dokument.forsendelse.utils.nyttDokument
 import no.nav.bidrag.dokument.forsendelse.utils.opprettForsendelse2
@@ -42,7 +43,7 @@ class BestillFeiledeDokumentereSkeduleringTest : TestContainerRunner() {
     fun setupMocks() {
         clearMocks(kafkaHendelseProdusent)
         mockkObject(UnleashFeaturesProvider)
-        enableUnleashFeature(UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM)
+        disableUnleashFeature(UnleashFeatures.SKRU_AV_BESTILLING_AV_BREV_VIA_BBM)
         stubUtils.stubHentSaksbehandler()
         stubUtils.stubBestillDokument()
         stubUtils.stubBestillDokumenDetaljer()

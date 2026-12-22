@@ -68,8 +68,8 @@ class DokumentBestillingHindringTest {
     fun setup() {
         mockkObject(UnleashFeaturesProvider)
         every {
-            UnleashFeaturesProvider.isEnabled(feature = UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.featureName, defaultValue = any())
-        } returns false
+            UnleashFeaturesProvider.isEnabled(feature = UnleashFeatures.SKRU_AV_BESTILLING_AV_BREV_VIA_BBM.featureName, defaultValue = any())
+        } returns true
         every { dokumentBestillingConsumer.dokumentmalDetaljer() } returns emptyMap()
         every { dokumentTjeneste.lagreDokument(any()) } answers { firstArg() }
     }
@@ -174,8 +174,8 @@ class DokumentBestillingHindringTest {
     @Test
     fun `mal som ikke krever vedtak bruker ny løsning uten å avhenge av vedtakgrunnlag`() {
         every {
-            UnleashFeaturesProvider.isEnabled(feature = UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.featureName, defaultValue = any())
-        } returns true
+            UnleashFeaturesProvider.isEnabled(feature = UnleashFeatures.SKRU_AV_BESTILLING_AV_BREV_VIA_BBM.featureName, defaultValue = any())
+        } returns false
         val mal = "UTEN_VEDTAKSGRUNNLAG"
         every { dokumentBestillingConsumer.dokumentmalDetaljer() } returns
             mapOf(
@@ -220,8 +220,8 @@ class DokumentBestillingHindringTest {
     @Test
     fun `mal som krever vedtak bruker bbm når vedtakgrunnlag mangler`() {
         every {
-            UnleashFeaturesProvider.isEnabled(feature = UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.featureName, defaultValue = any())
-        } returns true
+            UnleashFeaturesProvider.isEnabled(feature = UnleashFeatures.SKRU_AV_BESTILLING_AV_BREV_VIA_BBM.featureName, defaultValue = any())
+        } returns false
         val mal = "MED_VEDTAKSGRUNNLAG"
         every { dokumentBestillingConsumer.dokumentmalDetaljer() } returns
             mapOf(
@@ -256,8 +256,8 @@ class DokumentBestillingHindringTest {
     @Test
     fun `sender blokkert bestilling når bbm åpnes og registrerer gjenbestillingen`() {
         every {
-            UnleashFeaturesProvider.isEnabled(feature = UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.featureName, defaultValue = any())
-        } returns true
+            UnleashFeaturesProvider.isEnabled(feature = UnleashFeatures.SKRU_AV_BESTILLING_AV_BREV_VIA_BBM.featureName, defaultValue = any())
+        } returns false
         val metadata = DokumentMetadataDo()
         metadata.inkrementerBestiltAntallGanger()
         metadata.lagreBestillingHindretAv(DokumentBestillingHindring.BBM_BESTILLING_DEAKTIVERT)
@@ -278,8 +278,8 @@ class DokumentBestillingHindringTest {
     @Test
     fun `annen bestillingsfeil lagres uten bbm-hindring`() {
         every {
-            UnleashFeaturesProvider.isEnabled(feature = UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.featureName, defaultValue = any())
-        } returns true
+            UnleashFeaturesProvider.isEnabled(feature = UnleashFeatures.SKRU_AV_BESTILLING_AV_BREV_VIA_BBM.featureName, defaultValue = any())
+        } returns false
         every { kafka.publiser(any()) } throws IllegalStateException("Feil ved publisering")
         val dokument = nyttDokument(dokumentStatus = DokumentStatus.IKKE_BESTILT).copy(dokumentId = 1)
         every { repository.medForsendelseId(1) } returns opprettForsendelse2(medId = true, dokumenter = listOf(dokument))
@@ -316,8 +316,8 @@ class DokumentBestillingHindringTest {
         verify(exactly = 0) { bestillingLytter.bestill(any()) }
 
         every {
-            UnleashFeaturesProvider.isEnabled(feature = UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.featureName, defaultValue = any())
-        } returns true
+            UnleashFeaturesProvider.isEnabled(feature = UnleashFeatures.SKRU_AV_BESTILLING_AV_BREV_VIA_BBM.featureName, defaultValue = any())
+        } returns false
         skedulering.bestillFeiledeDokumenterPåNytt()
         skedulering.bestillDokumenterUnderProduksjonPåNytt()
         verify(exactly = 1) { bestillingLytter.bestill(match { it.dokumentreferanse == feilet.dokumentreferanse }) }
@@ -336,8 +336,8 @@ class DokumentBestillingHindringTest {
         val skedulering = DokumentSkedulering(dokumentTjeneste, bestillingLytter, mockk<BidragDokumentJournalpostConsumer>())
         every { dokumentTjeneste.hentDokumenterSomHarStatusUnderProduksjon() } returns listOf(dokument)
         every {
-            UnleashFeaturesProvider.isEnabled(feature = UnleashFeatures.KAN_BESTILLE_BREV_GJENNOM_BBM.featureName, defaultValue = any())
-        } returns true
+            UnleashFeaturesProvider.isEnabled(feature = UnleashFeatures.SKRU_AV_BESTILLING_AV_BREV_VIA_BBM.featureName, defaultValue = any())
+        } returns false
         mockkStatic(LocalDateTime::class)
         try {
             every { LocalDateTime.now() } returns nå
