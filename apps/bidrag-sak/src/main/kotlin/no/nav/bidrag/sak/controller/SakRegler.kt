@@ -23,11 +23,11 @@ object SakRegler {
 
     const val LAGRINGSREGLER =
         "**Ved hver lagring**\n" +
-            "- bidrag-sak bestemmer eierfogd fra arbeidsfordelingen i Norg og returnerer den i svaret. " +
+            "- Når flagget `sak.arbeidsfordeling` er på, bestemmer bidrag-sak eierfogd fra arbeidsfordelingen i Norg og returnerer den i svaret. " +
             "Adressebeskyttelse (kode 6/7) hentes fra PDL og skjerming fra skjermingsregisteret, for alle nåværende og tidligere parter. " +
             "Norg får den strengeste av dem sammen med geografisk tilknytning og velger enheten. " +
             "Har saken arbeidsfordeling INH, brukes settekontoret til enheten, unntatt når en part har adressebeskyttelse eller skjerming. " +
-            "Ved rolleendring skjer dette bare når toggelen `arbeidsflyt.sakshendelser` er på, slik at oppgavene flyttes med.\n" +
+            "Når flagget er av, brukes innsendt eierfogd ved opprettelse, og eksisterende eierfogd beholdes ved rolleendring.\n" +
             "- bidrag-sak setter `ansatt` på saken: true når en nåværende eller tidligere part er skjermet i skjermingsregisteret, ellers false. " +
             "Bisys krever utvidede rettigheter for saker med flagget.\n" +
             "- `inhabilitet` settes bare i det gamle rollebildet i Bisys. Ny løsning endrer ikke flagget."
@@ -36,7 +36,8 @@ object SakRegler {
         "**Ved opprettelse**\n" +
             "- Har samme BP og BM en sak med arbeidsfordeling EEN fra før, returneres den saken, og det opprettes ingen ny. " +
             "Mangler saksbehandleren tilgang til den saken, svarer endepunktet 403 uten data.\n" +
-            "- Forespørselen har ikke `eierfogd`, `ansatt` eller `inhabilitet`. Sendes feltene, ignoreres de."
+            "- `eierfogd` må oppgis når `sak.arbeidsfordeling` er av. Når flagget er på, ignoreres innsendt eierfogd.\n" +
+            "- Forespørselen har ikke `ansatt` eller `inhabilitet`. Sendes feltene, ignoreres de."
 
     const val ENDRE_REGLER =
         "**Ved endring**\n" +

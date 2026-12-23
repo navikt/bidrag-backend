@@ -124,12 +124,12 @@ internal class BidragSakServiceTest {
                 bbmConsumer = bbmConsumerMock,
             )
         mockkObject(UnleashFeaturesProvider)
-        settArbeidsfordelingVedRolleendring(true)
+        settArbeidsfordeling(true)
     }
 
-    private fun settArbeidsfordelingVedRolleendring(på: Boolean) {
+    private fun settArbeidsfordeling(på: Boolean) {
         every {
-            UnleashFeaturesProvider.isEnabled(feature = eq(UnleashFeatures.SAKSHENDELSER.featureName), defaultValue = any())
+            UnleashFeaturesProvider.isEnabled(feature = eq(UnleashFeatures.ARBEIDSFORDELING.featureName), defaultValue = false)
         } returns på
     }
 
@@ -141,6 +141,72 @@ internal class BidragSakServiceTest {
 
     @Nested
     inner class OpprettSak {
+        @Test
+        fun `bruker innsendt eierfogd uten Norg når arbeidsfordeling er av`() {
+            settArbeidsfordeling(false)
+            val request = OpprettSakRequest(
+                eierfogd = Enhetsnummer("4806"),
+                roller = setOf(RolleDto(genererPersonident(), Rolletype.BIDRAGSMOTTAKER)),
+            )
+
+            val svar = bidragSakService.opprettSak(request)
+
+            svar.eierfogd shouldBe request.eierfogd
+            saveSakSlot.captured.eierfogd shouldBe "4806"
+            saveSakSlot.captured.tilganger.single().enhetsnummer shouldBe "4806"
+            verify(exactly = 0) { arbeidsfordelingService.hentEnhetForNySak(any(), any(), any(), any()) }
+            verify(exactly = 1) { arbeidsfordelingService.oppdaterAnsatt(any()) }
+            verify(exactly = 1) { bidragssakValidator.valider(request, any()) }
+            verify(exactly = 1) { hendelseService.opprettKafkaHendelse(null, any()) }
+        }
+
+        @Test
+        fun `bruker Norg selv om eierfogd er sendt inn når arbeidsfordeling er på`() {
+            settArbeidsfordeling(true)
+            val request = OpprettSakRequest(
+                eierfogd = Enhetsnummer("4806"),
+                roller = setOf(RolleDto(genererPersonident(), Rolletype.BIDRAGSMOTTAKER)),
+            )
+
+            val svar = bidragSakService.opprettSak(request)
+
+            svar.eierfogd shouldBe Enhetsnummer("1701")
+            saveSakSlot.captured.eierfogd shouldBe "1701"
+            saveSakSlot.captured.tilganger.single().enhetsnummer shouldBe "1701"
+            verify(exactly = 1) { arbeidsfordelingService.hentEnhetForNySak(any(), any(), any(), any()) }
+            verify(exactly = 1) { hendelseService.opprettKafkaHendelse(null, any()) }
+        }
+
+        @Test
+        fun `avviser manglende eierfogd når arbeidsfordeling er av`() {
+            settArbeidsfordeling(false)
+            val request = OpprettSakRequest(
+                roller = setOf(RolleDto(genererPersonident(), Rolletype.BIDRAGSMOTTAKER)),
+            )
+
+            val feil = shouldThrow<IllegalArgumentException> { bidragSakService.opprettSak(request) }
+
+            feil.message shouldBe "Eierfogd må oppgis når automatisk arbeidsfordeling er av."
+            verify(exactly = 0) { arbeidsfordelingService.hentEnhetForNySak(any(), any(), any(), any()) }
+            verify(exactly = 0) { bidragssakRepositoryMock.save(any()) }
+            verify(exactly = 0) { hendelseService.opprettKafkaHendelse(any(), any()) }
+        }
+
+        @Test
+        fun `faller ikke tilbake til innsendt eierfogd hvis Norg feiler`() {
+            settArbeidsfordeling(true)
+            val request = OpprettSakRequest(
+                eierfogd = Enhetsnummer("4806"),
+                roller = setOf(RolleDto(genererPersonident(), Rolletype.BIDRAGSMOTTAKER)),
+            )
+            every { arbeidsfordelingService.hentEnhetForNySak(any(), any(), any(), any()) } throws IllegalStateException("Norg er utilgjengelig")
+
+            shouldThrow<IllegalStateException> { bidragSakService.opprettSak(request) }
+
+            verify(exactly = 0) { bidragssakRepositoryMock.save(any()) }
+            verify(exactly = 0) { hendelseService.opprettKafkaHendelse(any(), any()) }
+        }
+
         @Test
         fun `returnerer eksisterende sak uten å kreve ny arbeidsfordeling`() {
             val request = OpprettSakRequest(
@@ -358,7 +424,7 @@ internal class BidragSakServiceTest {
 
         @Test
         fun `kjører ikke arbeidsfordeling ved rolleendring når toggelen er av, men oppdaterer ansatt`() {
-            settArbeidsfordelingVedRolleendring(false)
+            settArbeidsfordeling(false)
             val req = OppdaterRollerISakRequest(saksnummer = Saksnummer(saksnr), roller = setOf(baMedFnr(barnUnder18)))
             every { rolleService.oppdaterRoller(any(), req.roller, any()) } answers { firstArg<Bidragssak>().roller }
             every { rolleService.oppdaterRollerMedReelleMottager(any(), any()) } answers { firstArg() }
@@ -371,7 +437,7 @@ internal class BidragSakServiceTest {
 
         @Test
         fun `kjører ikke arbeidsfordeling ved oppdatering av sak når toggelen er av`() {
-            settArbeidsfordelingVedRolleendring(false)
+            settArbeidsfordeling(false)
             every { rolleService.oppdaterRoller(any(), any(), any()) } answers { firstArg<Bidragssak>().roller }
             every { rolleService.oppdaterRollerMedReelleMottager(any(), any()) } answers { firstArg() }
 
@@ -383,7 +449,7 @@ internal class BidragSakServiceTest {
 
         @Test
         fun `kjører arbeidsfordeling ved oppdatering av sak når toggelen er på`() {
-            settArbeidsfordelingVedRolleendring(true)
+            settArbeidsfordeling(true)
             every { rolleService.oppdaterRoller(any(), any(), any()) } answers { firstArg<Bidragssak>().roller }
             every { rolleService.oppdaterRollerMedReelleMottager(any(), any()) } answers { firstArg() }
 
@@ -1312,8 +1378,8 @@ internal class BidragSakServiceTest {
         inner class BarnObjektNumre {
             @Test
             fun `skal returnere objektnummer for alle barn tilknyttet saken`() {
-                val barn1 = mockk<no.nav.bidrag.sak.domain.Rolle> { every { objektnummer } returns "01" }
-                val barn2 = mockk<no.nav.bidrag.sak.domain.Rolle> { every { objektnummer } returns "02" }
+                val barn1 = mockk<Rolle> { every { objektnummer } returns "01" }
+                val barn2 = mockk<Rolle> { every { objektnummer } returns "02" }
                 every { rolleRepositoryMock.findByBySaksnummerAndRolleType(saksnummer.verdi, Rolletype.BARN) } returns listOf(barn1, barn2)
                 every { hendelseRepositoryMock.findBySaksnummer(saksnummer.verdi) } returns
                     listOf(Hendelse(saksnummer = saksnummer.verdi, type = HendelseType.BRUKERSTØTTE, enhet = "1701", søknad = null))

@@ -5,6 +5,7 @@ import no.nav.bidrag.domene.enums.sak.Arbeidsfordeling
 import no.nav.bidrag.domene.enums.sak.Konvensjon
 import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.land.Landkode
+import no.nav.bidrag.domene.organisasjon.Enhetsnummer
 import java.time.LocalDate
 
 class OpprettSakRequest(
@@ -18,4 +19,6 @@ class OpprettSakRequest(
     val arbeidsfordeling: Arbeidsfordeling = Arbeidsfordeling.EIERENHET,
     @field:Schema(description = "Rollene som skal opprettes i saken.")
     val roller: Set<RolleDto> = emptySet(),
+    @field:Schema(description = "Sakens eierfogd. Påkrevd når `sak.arbeidsfordeling` er av. Når flagget er på, velges enheten av Norg.")
+    val eierfogd: Enhetsnummer? = null,
 )
