@@ -2,6 +2,9 @@ package no.nav.bidrag.oppgave.service
 
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.micrometer.core.instrument.MeterRegistry
+import java.time.Clock
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.MappeDto
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.OppgaveClient
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.model.FellesKodeverkTema
@@ -9,14 +12,12 @@ import no.nav.bidrag.oppgave.consumer.oppgaveapi.model.OppgaveDto
 import no.nav.bidrag.oppgave.consumer.organisasjon.OrganisasjonClient
 import no.nav.bidrag.oppgave.consumer.sak.BidragSakConsumer
 import no.nav.bidrag.oppgave.controller.FlyttOppgaverRequest
+import no.nav.bidrag.oppgave.secureLogger
 import no.nav.bidrag.transport.felles.Sporingsdata
 import org.springframework.http.HttpStatus
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClientException
 import org.springframework.web.server.ResponseStatusException
-import java.time.Clock
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 
 private val LOGGER = KotlinLogging.logger {}
 private const val METRIKK = "bidrag.oppgaver.enhetsbytte"
@@ -37,13 +38,16 @@ class FlyttOppgaverService(
         try {
             flyttÅpneOppgaver(request)
             meterRegistry.counter(METRIKK, "resultat", "fullfort").increment()
-        } catch (_: HttpClientErrorException.Conflict) {
+        } catch (e: HttpClientErrorException.Conflict) {
+            secureLogger.warn(e) { "Flytting av oppgaver i sak ${request.saksnummer} feilet: oppgaven ble endret under flytting" }
             meterRegistry.counter(METRIKK, "resultat", "konflikt").increment()
             throw ResponseStatusException(HttpStatus.CONFLICT, "Oppgaven ble endret under flytting")
-        } catch (_: RestClientException) {
+        } catch (e: RestClientException) {
+            secureLogger.warn(e) { "Flytting av oppgaver i sak ${request.saksnummer} feilet mot Oppgave-API-et" }
             meterRegistry.counter(METRIKK, "resultat", "feilet").increment()
             throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "Kunne ikke fullføre oppgaveflytting")
         } catch (e: ResponseStatusException) {
+            secureLogger.warn(e) { "Flytting av oppgaver i sak ${request.saksnummer} feilet" }
             meterRegistry.counter(METRIKK, "resultat", "feilet").increment()
             throw e
         }
