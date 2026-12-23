@@ -1,15 +1,17 @@
 package no.nav.bidrag.sak.aop
 
 import io.github.oshai.kotlinlogging.KotlinLogging
+import no.nav.bidrag.commons.util.secureLogger
 import no.nav.security.token.support.core.exceptions.JwtTokenInvalidClaimException
 import no.nav.security.token.support.spring.validation.interceptor.JwtTokenUnauthorizedException
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.http.converter.HttpMessageNotReadableException
+import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.ResponseBody
 import org.springframework.web.bind.annotation.RestControllerAdvice
-import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.RestClientResponseException
 import org.springframework.web.servlet.resource.NoResourceFoundException
 
@@ -29,6 +31,13 @@ class RestResponseExceptionResolver {
     }
 
     @ResponseBody
+    @ExceptionHandler(HttpMessageNotReadableException::class, MethodArgumentNotValidException::class)
+    protected fun handleUgyldigForespørsel(): ResponseEntity<String> {
+        logger.warn { "Avviser forespørsel med ugyldig eller manglende innhold." }
+        return ResponseEntity.badRequest().body("Forespørselen har ugyldige eller manglende felt.")
+    }
+
+    @ResponseBody
     @ExceptionHandler(NoResourceFoundException::class)
     protected fun handleNoResourceFoundException(e: NoResourceFoundException): ResponseEntity<*> {
         logger.info { "Ukjent ressurs forespurt: ${e.resourcePath}" }
@@ -45,7 +54,12 @@ class RestResponseExceptionResolver {
 
     @ResponseBody
     @ExceptionHandler(RestClientResponseException::class)
-    protected fun handleHttpClientErrorException(e: HttpStatusCodeException): ResponseEntity<*> = loggOgFeilmeld(e, HttpStatus.valueOf(e.statusCode.value()))
+    protected fun handleHttpClientErrorException(e: RestClientResponseException): ResponseEntity<String> {
+        logger.error { "Kall til ekstern tjeneste feilet med status ${e.statusCode.value()}." }
+        secureLogger.error(e) { "Kall til ekstern tjeneste feilet." }
+        val feilmelding = "Kall til ekstern tjeneste feilet."
+        return ResponseEntity.status(e.statusCode).header(HttpHeaders.WARNING, feilmelding).body(feilmelding)
+    }
 
     @ResponseBody
     @ExceptionHandler(Exception::class)

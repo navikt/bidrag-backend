@@ -8,6 +8,9 @@ enum class UnleashFeatures(
     defaultValue: Boolean,
 ) {
     TILGANG_TIL_AVSLUTTET_SAK("tilgang_til_avsluttet_sak", false),
+
+    /** Aktiveres først når arbeidsflyt kan flytte oppgaver ved enhetsbytte. */
+    ARBEIDSFORDELING("sak.arbeidsfordeling", false),
     ;
 
     private var defaultValue = false

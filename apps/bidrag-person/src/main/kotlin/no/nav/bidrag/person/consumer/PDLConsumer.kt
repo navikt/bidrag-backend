@@ -1,11 +1,8 @@
 package no.nav.bidrag.person.consumer
 
-import com.netflix.graphql.dgs.client.CustomGraphQLClient
 import com.netflix.graphql.dgs.client.DgsCustomGraphQLClient
 import com.netflix.graphql.dgs.client.DgsGraphQLClient
 import com.netflix.graphql.dgs.client.DgsGraphQLResponse
-import com.netflix.graphql.dgs.client.GraphQLClient
-import com.netflix.graphql.dgs.client.GraphQLResponse
 import com.netflix.graphql.dgs.client.HttpResponse
 import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.bidrag.commons.cache.BrukerCacheable
@@ -68,7 +65,7 @@ import org.springframework.stereotype.Component
 import org.springframework.web.client.exchange
 
 @Component
-class PDLConsumer(@param:Qualifier("pdl") restTemplate: HttpHeaderRestTemplate) {
+class PDLConsumer(@Qualifier("pdl") restTemplate: HttpHeaderRestTemplate) {
     private val logger = KotlinLogging.logger {}
 
     private val graphQLClient: DgsGraphQLClient =
@@ -210,7 +207,7 @@ class PDLConsumer(@param:Qualifier("pdl") restTemplate: HttpHeaderRestTemplate) 
             secureLogger.error { "Feil ved henting av ${T::class} fra PDL: ${feil.toString().sanitizeForLog()}" }
             val reasonToHttpStatus = ReasonToHttpStatus(feil.values.first())
             throw PdlException(
-                "Feil ved henting av ${T::class} fra PDL: $feil. Se secure logg for detaljer.",
+                "Feil ved henting av ${T::class} fra PDL. Se secure logg for detaljer.",
                 reasonToHttpStatus.status,
             )
         }
@@ -243,8 +240,6 @@ class PDLConsumer(@param:Qualifier("pdl") restTemplate: HttpHeaderRestTemplate) 
         logger.error(exception) { melding }
         throw PdlException(melding, HttpStatus.INTERNAL_SERVER_ERROR)
     }
-
-    fun maskerFeil(feil: Map<String, String>): Map<String, String> = feil.mapKeys { entry -> entry.key.substring(0, 6) }
 }
 
 /**
