@@ -9,7 +9,7 @@ env:
   DB_NAME: QDB2
   BBM_DB_SCHEMA: BI460Q1
   BISYS_DB_SCHEMA: BI464Q1
-  BIDRAG_SAK_URL: https://bidrag-sak-q1.dev-fss-pub.nais.io
+  BIDRAG_SAK_URL: https://bidrag-sak-q1.intern.dev.nav.no
   BIDRAG_SAK_SCOPE: dev-fss.bidrag.bidrag-sak-q1
   JAVA_TOOL_OPTIONS: -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=5005 -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/tmp -XX:MaxRAMPercentage=80.0
   BIDRAG_PERSON_URL: https://bidrag-person-q1.intern.dev.nav.no/bidrag-person
