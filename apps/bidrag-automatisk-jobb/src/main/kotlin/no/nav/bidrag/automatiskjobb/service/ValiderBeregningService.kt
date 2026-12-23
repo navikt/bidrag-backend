@@ -1,13 +1,19 @@
 package no.nav.bidrag.automatiskjobb.service
 
+import com.fasterxml.jackson.databind.node.POJONode
 import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.bidrag.automatiskjobb.consumer.BidragBeløpshistorikkConsumer
 import no.nav.bidrag.automatiskjobb.consumer.BidragVedtakConsumer
 import no.nav.bidrag.automatiskjobb.persistence.entity.LøpendeBidragAndreBarnData
 import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningAvvikData
 import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningResultatData
+import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderSærbidragBeregningData
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.HentLøpendeBidragService
 import no.nav.bidrag.beregn.core.util.justerVedtakstidspunktVedtak
+import no.nav.bidrag.beregn.særbidrag.BeregnSærbidragApi
+import no.nav.bidrag.beregn.særbidrag.ManglerVurderingAvRimeligÅInnvilgeException
+import no.nav.bidrag.domene.enums.beregning.Resultatkode
+import no.nav.bidrag.domene.enums.beregning.Resultatkode.Companion.erAvslag
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
@@ -21,30 +27,39 @@ import no.nav.bidrag.transport.behandling.belopshistorikk.request.HentStønadHis
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.BidragPeriode
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.LøpendeBidrag
 import no.nav.bidrag.transport.behandling.belopshistorikk.response.StønadDto
+import no.nav.bidrag.transport.behandling.beregning.felles.BeregnGrunnlag
+import no.nav.bidrag.transport.behandling.beregning.særbidrag.ResultatPeriode
 import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBidragspliktigesBeregnedeTotalbidrag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragPeriode
+import no.nav.bidrag.transport.behandling.felles.grunnlag.SærbidragRimeligÅInnvilgeGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.VirkningstidspunktGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.hentPersonMedReferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
 import no.nav.bidrag.transport.behandling.felles.grunnlag.personObjekt
+import no.nav.bidrag.transport.behandling.felles.grunnlag.stønadstype
+import no.nav.bidrag.transport.behandling.felles.grunnlag.utgiftDirekteBetalt
 import no.nav.bidrag.transport.behandling.vedtak.response.EngangsbeløpDto
 import no.nav.bidrag.transport.behandling.vedtak.response.VedtakDto
+import org.springframework.context.annotation.Import
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDateTime
 import java.time.YearMonth
 
 private val log = KotlinLogging.logger {}
 
 @Service
+@Import(BeregnSærbidragApi::class)
 class ValiderBeregningService(
     private val bidragVedtakConsumer: BidragVedtakConsumer,
     private val bidragBeløpshistorikkConsumer: BidragBeløpshistorikkConsumer,
     private val hentLøpendeBidragService: HentLøpendeBidragService,
     private val persistenceService: ValiderBeregningPersistenceService,
     private val validerBidragBeregningService: ValiderBidragBeregningService,
+    private val beregnSærbidragApi: BeregnSærbidragApi,
 ) {
     fun validerVedtak(
         vedtaksid: Int,
@@ -69,14 +84,14 @@ class ValiderBeregningService(
 
         val førsteStønadsendring = vedtak.stønadsendringListe.firstOrNull { it.type in listOf(Stønadstype.BIDRAG, Stønadstype.BIDRAG18AAR) }
         val stønadsendringSaker = vedtak.stønadsendringListe.map { it.sak.verdi }.takeIf { it.isNotEmpty() }
-        val særbidragEngansbeløp = vedtak.engangsbeløpListe.firstOrNull {
+        val særbidragEngangsbeløp = vedtak.engangsbeløpListe.firstOrNull {
             it.type.konverterFraDeprekerteVerdier() == Engangsbeløptype.SÆRBIDRAG
         }
         // Ved FF med flere saker så tar den en tilfeldig saksummer
-        val saksnummer = stønadsendringSaker ?: særbidragEngansbeløp?.let { listOf(it.sak.verdi) } ?: listOf(UKJENT_SAKSNUMMER)
+        val saksnummer = stønadsendringSaker ?: særbidragEngangsbeløp?.let { listOf(it.sak.verdi) }?.takeIf { it.isNotEmpty() } ?: listOf(UKJENT_SAKSNUMMER)
         val stønadstype = førsteStønadsendring?.type
         val engangsbeløpstype = if (førsteStønadsendring == null) {
-            særbidragEngansbeløp?.type?.konverterFraDeprekerteVerdier()
+            særbidragEngangsbeløp?.type?.konverterFraDeprekerteVerdier()
         } else {
             null
         }
@@ -84,7 +99,7 @@ class ValiderBeregningService(
         return try {
             val validering = when {
                 førsteStønadsendring != null -> validerBidragVedtak(vedtak)
-                særbidragEngansbeløp != null -> validerSærbidragVedtak(vedtak, særbidragEngansbeløp)
+                særbidragEngangsbeløp != null -> validerSærbidragVedtak(vedtak, særbidragEngangsbeløp)
                 else -> ValiderVedtakResultat()
             }
             persistenceService.lagreResultat(
@@ -129,56 +144,149 @@ class ValiderBeregningService(
         særbidrag: EngangsbeløpDto,
     ): ValiderVedtakResultat {
         val beregningsperiode = finnSærbidragBeregningsperiode(vedtak)
+        val særbidragBeregning = beregnSærbidragPåNytt(vedtak, særbidrag, beregningsperiode)
         val vedtakPerioder = hentLøpendeBidragFraSærbidrag(vedtak.grunnlagListe, beregningsperiode)
-        if (vedtakPerioder.isEmpty()) {
-            return ValiderVedtakResultat()
+        val løpendeBidragAvvik = if (vedtakPerioder.isEmpty()) {
+            null
+        } else {
+            val gyldigTidspunkt = (vedtak.vedtakstidspunkt ?: vedtak.opprettetTidspunkt).minusSeconds(1)
+            val historiskeLøpendeBidrag = hentHistoriskeLøpendeBidrag(
+                bpIdent = særbidrag.skyldner,
+                vedtakPerioder = vedtakPerioder,
+                gyldigTidspunkt = gyldigTidspunkt,
+            )
+            val løpendeBidragNyBeregning = hentLøpendeBidragService.hentLøpendeBidragMedBeregning(
+                bpIdent = særbidrag.skyldner,
+                løpendeBidrag = historiskeLøpendeBidrag,
+                beregningsperiode = beregningsperiode,
+                gyldigTidspunkt = gyldigTidspunkt,
+            )
+
+            val resultat = validerBidragBeregningService.finnLøpendeBidragAvvikForSærbidrag(
+                vedtak = vedtak,
+                løpendeBidragNyBeregning = løpendeBidragNyBeregning,
+                beregningsperiode = beregningsperiode,
+            )
+            resultat
         }
 
-        val gyldigTidspunkt = (vedtak.vedtakstidspunkt ?: vedtak.opprettetTidspunkt).minusSeconds(1)
-        val historiskeLøpendeBidrag = hentHistoriskeLøpendeBidrag(
-            bpIdent = særbidrag.skyldner,
-            vedtakPerioder = vedtakPerioder,
-            gyldigTidspunkt = gyldigTidspunkt,
-        )
-        val løpendeBidragNyBeregning = hentLøpendeBidragService.hentLøpendeBidragMedBeregning(
-            bpIdent = særbidrag.skyldner,
-            løpendeBidrag = historiskeLøpendeBidrag,
-            beregningsperiode = beregningsperiode,
-            gyldigTidspunkt = gyldigTidspunkt,
-        )
+        if (!særbidragBeregning.harAvvik) return ValiderVedtakResultat()
 
-        val resultat = validerBidragBeregningService.finnLøpendeBidragAvvikForSærbidrag(
-            vedtak = vedtak,
-            løpendeBidragNyBeregning = løpendeBidragNyBeregning,
-            beregningsperiode = beregningsperiode,
-        )
-
-        val avvik = if (resultat.harAvvik) {
-            listOf(
+        return ValiderVedtakResultat(
+            avvik = listOf(
                 ValiderBeregningAvvikData(
-                    periode = resultat.periode,
+                    periode = særbidragBeregning.periode,
                     saksnummer = særbidrag.sak.verdi,
                     barnIdent = særbidrag.kravhaver.verdi,
                     engangsbeløpstype = særbidrag.type.konverterFraDeprekerteVerdier(),
                     gjeldendeVedtak = ValiderBeregningResultatData(
-                        løpendeBidragAndreBarn = resultat.løpendeBidragVedtak.map { it.tilLøpendeBidragAndreBarnData() },
-                        sumBeregnetTotalbidrag = resultat.sumBeregnetTotalbidragVedtak,
+                        løpendeBidragAndreBarn = løpendeBidragAvvik?.løpendeBidragVedtak.orEmpty()
+                            .map { it.tilLøpendeBidragAndreBarnData() },
+                        sumBeregnetTotalbidrag = løpendeBidragAvvik?.sumBeregnetTotalbidragVedtak,
+                        beregnetBeløp = særbidragBeregning.beløpVedtak,
+                        særbidragBeregning = særbidragBeregning.resultatVedtak,
                     ),
                     nyBeregning = ValiderBeregningResultatData(
-                        løpendeBidragAndreBarn = resultat.løpendeBidragNyBeregning.map { it.tilLøpendeBidragAndreBarnData() },
-                        sumBeregnetTotalbidrag = resultat.sumBeregnetTotalbidragNyBeregning,
-                    ),
-                    sumBeregnetTotalbidragDiff = resultat.sumBeregnetTotalbidragDiff,
-                ),
-            )
-        } else {
-            emptyList()
-        }
+                        løpendeBidragAndreBarn = løpendeBidragAvvik?.løpendeBidragNyBeregning.orEmpty()
+                            .map { it.tilLøpendeBidragAndreBarnData() },
+                        sumBeregnetTotalbidrag = løpendeBidragAvvik?.sumBeregnetTotalbidragNyBeregning,
+                        beregnetBeløp = særbidragBeregning.beløpNyBeregning,
+                        særbidragBeregning = særbidragBeregning.resultatNyBeregning,
 
-        return ValiderVedtakResultat(
-            avvik = avvik,
+                    ),
+                    sumBeregnetTotalbidragDiff = løpendeBidragAvvik?.sumBeregnetTotalbidragDiff,
+                    beregnetBeløpDiff = særbidragBeregning.beløpDiff,
+                    manglerVurderingAvRimeligÅInnvilge = særbidragBeregning.manglerVurderingAvRimeligÅInnvilge,
+                ),
+            ),
         )
     }
+
+    private fun beregnSærbidragPåNytt(
+        vedtak: VedtakDto,
+        særbidrag: EngangsbeløpDto,
+        beregningsperiode: ÅrMånedsperiode,
+    ): SærbidragBeregningAvvik {
+        val grunnlagsliste = vedtak.grunnlagListe.filterNot { it.erGrunnlagFraBeregning() && it.type !in listOf(Grunnlagstype.DELBEREGNING_UTGIFT, Grunnlagstype.SÆRBIDRAG_RIMELIG_Å_INNVILGE) }
+        val søknadsbarn = grunnlagsliste.firstOrNull {
+            it.type == Grunnlagstype.PERSON_SØKNADSBARN && it.personObjekt.ident == særbidrag.kravhaver
+        } ?: error("Finner ikke søknadsbarn i vedtakets grunnlagsliste for særbidragsberegning")
+        val beregnGrunnlag = BeregnGrunnlag(
+            periode = beregningsperiode,
+            stønadstype = søknadsbarn.stønadstype ?: Stønadstype.BIDRAG,
+            søknadsbarnReferanse = søknadsbarn.referanse,
+            grunnlagListe = grunnlagsliste,
+        )
+        var manglerVurderingAvRimeligÅInnvilge = false
+        val resultat = try {
+            beregnSærbidragApi.beregn(beregnGrunnlag, vedtak.type)
+        } catch (e: ManglerVurderingAvRimeligÅInnvilgeException) {
+            manglerVurderingAvRimeligÅInnvilge = true
+            beregnSærbidragApi.beregn(
+                beregnGrunnlag
+                    .copy(grunnlagListe = beregnGrunnlag.grunnlagListe + opprettRimeligÅInnvilgeGrunnlag()),
+                vedtak.type,
+            )
+        }
+        val resultatPeriode = resultat.beregnetSærbidragPeriodeListe.firstOrNull()
+            ?: error("Beregning av særbidrag ga ingen resultatperioder")
+        val resultatkodeVedtak = Resultatkode.fraKode(særbidrag.resultatkode)
+            ?: error("Ukjent resultatkode for særbidrag")
+        val direkteBetalt = grunnlagsliste.utgiftDirekteBetalt?.beløpDirekteBetalt ?: BigDecimal.ZERO
+        val beløpVedtak = særbidrag.beløp?.let {
+            if (direkteBetalt.compareTo(BigDecimal.ZERO) > 0 && særbidrag.betaltBeløp == null) it + direkteBetalt else it
+        }
+        val beløpNyBeregning = resultatPeriode.resultat.beløp
+        val beløpDiff = ((beløpNyBeregning ?: BigDecimal.ZERO) - (beløpVedtak ?: BigDecimal.ZERO))
+            .setScale(2, RoundingMode.HALF_UP)
+        val harAvvik = resultatkodeVedtak.erAvslag() != resultatPeriode.resultat.resultatkode.erAvslag() ||
+            beløpDiff.compareTo(BigDecimal.ZERO) != 0
+
+        return SærbidragBeregningAvvik(
+            særbidrag = særbidrag,
+            periode = beregningsperiode,
+            beløpVedtak = beløpVedtak,
+            beløpNyBeregning = beløpNyBeregning,
+            beløpDiff = beløpDiff,
+            manglerVurderingAvRimeligÅInnvilge = manglerVurderingAvRimeligÅInnvilge,
+            resultatVedtak = ValiderSærbidragBeregningData(
+                periode = beregningsperiode,
+                beløp = beløpVedtak,
+                resultatkode = resultatkodeVedtak,
+            ),
+            resultatNyBeregning = resultatPeriode.tilValiderSærbidragBeregningPeriodeData(),
+            harAvvik = harAvvik,
+        )
+    }
+
+    private fun opprettRimeligÅInnvilgeGrunnlag(): GrunnlagDto = GrunnlagDto(
+        referanse = "grunnlagsreferanse_særbidrag_rimelig_å_innvilge",
+        type = Grunnlagstype.SÆRBIDRAG_RIMELIG_Å_INNVILGE,
+        innhold =
+        POJONode(
+            SærbidragRimeligÅInnvilgeGrunnlag(
+                rimeligÅInnvilge = false,
+                begrunnelse = "Dummy begrunnelse",
+            ),
+        ),
+    )
+    private fun ResultatPeriode.tilValiderSærbidragBeregningPeriodeData() = ValiderSærbidragBeregningData(
+        periode = periode,
+        beløp = resultat.beløp,
+        resultatkode = resultat.resultatkode,
+    )
+
+    private data class SærbidragBeregningAvvik(
+        val særbidrag: EngangsbeløpDto,
+        val periode: ÅrMånedsperiode,
+        val beløpVedtak: BigDecimal?,
+        val beløpNyBeregning: BigDecimal?,
+        val beløpDiff: BigDecimal,
+        val manglerVurderingAvRimeligÅInnvilge: Boolean,
+        val resultatVedtak: ValiderSærbidragBeregningData,
+        val resultatNyBeregning: ValiderSærbidragBeregningData,
+        val harAvvik: Boolean,
+    )
 
     internal fun validerBidragVedtak(vedtak: VedtakDto): ValiderVedtakResultat {
         val førsteStønadsendring = vedtak.stønadsendringListe.firstOrNull()
@@ -213,7 +321,7 @@ class ValiderBeregningService(
         val beregningsresultater = validerBidragBeregningService.finnBeregningsavvik(nyBeregningResultat)
         val harAvvik = beregningsresultater.any { it.harAvvik }
         val avvik = if (harAvvik) {
-            beregningsresultater.map { resultat ->
+            beregningsresultater.filter { it.harAvvik }.map { resultat ->
                 val barnIdent = nyBeregningResultat.søknadsbarnIdentPerReferanse[resultat.søknadsbarnReferanse]
                 val stønadstypeForBarn = vedtak.grunnlagListe.hentPersonMedReferanse(resultat.søknadsbarnReferanse)?.personObjekt?.stønadstype
                 val stønadsendring = vedtak.stønadsendringListe.firstOrNull {
