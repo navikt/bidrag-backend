@@ -157,6 +157,11 @@
         </dependency>
         <dependency>
             <groupId>no.nav.bidrag</groupId>
+            <artifactId>bidrag-beregn-saerbidrag</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>no.nav.bidrag</groupId>
             <artifactId>bidrag-beregn-vedtak</artifactId>
             <version>${project.version}</version>
             <exclusions>
