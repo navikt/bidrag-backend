@@ -1,17 +1,18 @@
 package no.nav.bidrag.oppgave.service
 
 import io.github.oshai.kotlinlogging.KotlinLogging
+import java.time.Clock
+import java.time.LocalDate
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.OppgaveClient
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.model.FellesKodeverkTema
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.model.NavIdent
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.model.OppgaveDto
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.model.OpprettOppgaveRequest
 import no.nav.bidrag.oppgave.consumer.sak.BidragSakConsumer
+import no.nav.bidrag.oppgave.secureLogger
 import org.springframework.http.HttpStatus
 import org.springframework.web.client.RestClientException
 import org.springframework.web.server.ResponseStatusException
-import java.time.Clock
-import java.time.LocalDate
 
 private val LOGGER = KotlinLogging.logger {}
 private const val ENHET_VIKAFOSSEN = "2103"
@@ -51,7 +52,8 @@ class SøknadsoppgaveService(
                 ),
             )
             LOGGER.info { "Opprettet søknadsoppgave ${oppgave.id.verdi}" }
-        } catch (_: RestClientException) {
+        } catch (e: RestClientException) {
+            secureLogger.warn(e) { "Oppretting av søknadsoppgave i sak $saksnummer feilet mot Oppgave-API-et" }
             throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "Kunne ikke opprette søknadsoppgave")
         }
     }

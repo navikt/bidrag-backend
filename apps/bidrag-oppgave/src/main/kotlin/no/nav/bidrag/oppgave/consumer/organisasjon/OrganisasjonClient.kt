@@ -1,5 +1,6 @@
 package no.nav.bidrag.oppgave.consumer.organisasjon
 
+import no.nav.bidrag.oppgave.secureLogger
 import org.springframework.http.HttpStatus
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClient
@@ -26,7 +27,8 @@ class OrganisasjonClient(private val restClient: RestClient) {
         kall()
     } catch (_: HttpClientErrorException.NotFound) {
         null
-    } catch (_: RestClientException) {
+    } catch (e: RestClientException) {
+        secureLogger.warn(e) { "Kall til bidrag-organisasjon feilet" }
         // URI og respons kan inneholde personopplysninger. Ikke viderefør exception eller cause.
         throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "Kunne ikke hente saksbehandlerinformasjon")
     }
