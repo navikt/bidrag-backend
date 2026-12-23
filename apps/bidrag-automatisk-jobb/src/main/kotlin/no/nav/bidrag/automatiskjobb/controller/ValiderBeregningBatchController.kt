@@ -180,6 +180,7 @@ class ValiderBeregningBatchController(
         sumBeregnetTotalbidragDiff = sumBeregnetTotalbidragDiff,
         beregnetBeløpDiff = beregnetBeløpDiff,
         beregningFeilmelding = beregningFeilmelding,
+        manglerVurderingAvRimeligÅInnvilge = manglerVurderingAvRimeligÅInnvilge,
     )
 
     companion object {
@@ -229,4 +230,5 @@ data class ValiderBeregningAvvikRapportDto(
     val sumBeregnetTotalbidragDiff: BigDecimal? = null,
     val beregnetBeløpDiff: BigDecimal? = null,
     val beregningFeilmelding: String? = null,
+    val manglerVurderingAvRimeligÅInnvilge: Boolean? = null,
 )

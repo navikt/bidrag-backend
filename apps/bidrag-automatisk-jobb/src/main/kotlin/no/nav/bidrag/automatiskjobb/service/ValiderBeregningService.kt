@@ -1,5 +1,6 @@
 package no.nav.bidrag.automatiskjobb.service
 
+import com.fasterxml.jackson.databind.node.POJONode
 import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.bidrag.automatiskjobb.consumer.BidragBeløpshistorikkConsumer
 import no.nav.bidrag.automatiskjobb.consumer.BidragVedtakConsumer
@@ -10,6 +11,7 @@ import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderSærbidragBeregnin
 import no.nav.bidrag.beregn.barnebidrag.service.orkestrering.HentLøpendeBidragService
 import no.nav.bidrag.beregn.core.util.justerVedtakstidspunktVedtak
 import no.nav.bidrag.beregn.særbidrag.BeregnSærbidragApi
+import no.nav.bidrag.beregn.særbidrag.ManglerVurderingAvRimeligÅInnvilgeException
 import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.beregning.Resultatkode.Companion.erAvslag
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
@@ -31,6 +33,7 @@ import no.nav.bidrag.transport.behandling.felles.grunnlag.DelberegningBidragspli
 import no.nav.bidrag.transport.behandling.felles.grunnlag.GrunnlagDto
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.LøpendeBidragPeriode
+import no.nav.bidrag.transport.behandling.felles.grunnlag.SærbidragRimeligÅInnvilgeGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.VirkningstidspunktGrunnlag
 import no.nav.bidrag.transport.behandling.felles.grunnlag.hentPersonMedReferanse
 import no.nav.bidrag.transport.behandling.felles.grunnlag.innholdTilObjekt
@@ -189,9 +192,11 @@ class ValiderBeregningService(
                         sumBeregnetTotalbidrag = løpendeBidragAvvik?.sumBeregnetTotalbidragNyBeregning,
                         beregnetBeløp = særbidragBeregning.beløpNyBeregning,
                         særbidragBeregning = særbidragBeregning.resultatNyBeregning,
+
                     ),
                     sumBeregnetTotalbidragDiff = løpendeBidragAvvik?.sumBeregnetTotalbidragDiff,
                     beregnetBeløpDiff = særbidragBeregning.beløpDiff,
+                    manglerVurderingAvRimeligÅInnvilge = særbidragBeregning.manglerVurderingAvRimeligÅInnvilge,
                 ),
             ),
         )
@@ -212,7 +217,17 @@ class ValiderBeregningService(
             søknadsbarnReferanse = søknadsbarn.referanse,
             grunnlagListe = grunnlagsliste,
         )
-        val resultat = beregnSærbidragApi.beregn(beregnGrunnlag, vedtak.type)
+        var manglerVurderingAvRimeligÅInnvilge = false
+        val resultat = try {
+            beregnSærbidragApi.beregn(beregnGrunnlag, vedtak.type)
+        } catch (e: ManglerVurderingAvRimeligÅInnvilgeException) {
+            manglerVurderingAvRimeligÅInnvilge = true
+            beregnSærbidragApi.beregn(
+                beregnGrunnlag
+                    .copy(grunnlagListe = beregnGrunnlag.grunnlagListe + opprettRimeligÅInnvilgeGrunnlag()),
+                vedtak.type,
+            )
+        }
         val resultatPeriode = resultat.beregnetSærbidragPeriodeListe.firstOrNull()
             ?: error("Beregning av særbidrag ga ingen resultatperioder")
         val resultatkodeVedtak = Resultatkode.fraKode(særbidrag.resultatkode)
@@ -233,18 +248,28 @@ class ValiderBeregningService(
             beløpVedtak = beløpVedtak,
             beløpNyBeregning = beløpNyBeregning,
             beløpDiff = beløpDiff,
-            resultatVedtak = listOf(
-                ValiderSærbidragBeregningData(
-                    periode = beregningsperiode,
-                    beløp = beløpVedtak,
-                    resultatkode = resultatkodeVedtak,
-                ),
+            manglerVurderingAvRimeligÅInnvilge = manglerVurderingAvRimeligÅInnvilge,
+            resultatVedtak = ValiderSærbidragBeregningData(
+                periode = beregningsperiode,
+                beløp = beløpVedtak,
+                resultatkode = resultatkodeVedtak,
             ),
-            resultatNyBeregning = resultat.beregnetSærbidragPeriodeListe.map { it.tilValiderSærbidragBeregningPeriodeData() },
+            resultatNyBeregning = resultatPeriode.tilValiderSærbidragBeregningPeriodeData(),
             harAvvik = harAvvik,
         )
     }
 
+    private fun opprettRimeligÅInnvilgeGrunnlag(): GrunnlagDto = GrunnlagDto(
+        referanse = "grunnlagsreferanse_særbidrag_rimelig_å_innvilge",
+        type = Grunnlagstype.SÆRBIDRAG_RIMELIG_Å_INNVILGE,
+        innhold =
+        POJONode(
+            SærbidragRimeligÅInnvilgeGrunnlag(
+                rimeligÅInnvilge = false,
+                begrunnelse = "Dummy begrunnelse",
+            ),
+        ),
+    )
     private fun ResultatPeriode.tilValiderSærbidragBeregningPeriodeData() = ValiderSærbidragBeregningData(
         periode = periode,
         beløp = resultat.beløp,
@@ -257,8 +282,9 @@ class ValiderBeregningService(
         val beløpVedtak: BigDecimal?,
         val beløpNyBeregning: BigDecimal?,
         val beløpDiff: BigDecimal,
-        val resultatVedtak: List<ValiderSærbidragBeregningData>,
-        val resultatNyBeregning: List<ValiderSærbidragBeregningData>,
+        val manglerVurderingAvRimeligÅInnvilge: Boolean,
+        val resultatVedtak: ValiderSærbidragBeregningData,
+        val resultatNyBeregning: ValiderSærbidragBeregningData,
         val harAvvik: Boolean,
     )
 

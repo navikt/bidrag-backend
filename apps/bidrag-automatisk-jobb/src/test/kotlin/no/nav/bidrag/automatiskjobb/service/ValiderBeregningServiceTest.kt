@@ -808,6 +808,13 @@ class ValiderBeregningServiceTest {
         } returns opprettSærbidragResultat(
             beløp = BigDecimal("2400.00"),
             resultatkode = Resultatkode.SÆRBIDRAG_INNVILGET,
+            ekstraResultatPerioder = listOf(
+                ResultatPeriode(
+                    periode = ÅrMånedsperiode(YearMonth.of(2025, 3), YearMonth.of(2025, 4)),
+                    resultat = ResultatBeregning(beløp = BigDecimal("9000.00"), resultatkode = Resultatkode.SÆRBIDRAG_IKKE_FULL_BIDRAGSEVNE),
+                    grunnlagsreferanseListe = emptyList(),
+                ),
+            ),
         )
 
         // When
@@ -816,8 +823,10 @@ class ValiderBeregningServiceTest {
         // Then
         avvik.avvik.shouldHaveSize(1)
         avvik.avvik.single().beregnetBeløpDiff.shouldBe(BigDecimal("-100.00"))
-        avvik.avvik.single().gjeldendeVedtak.særbidragBeregning.single().resultatkode.shouldBe(Resultatkode.SÆRBIDRAG_INNVILGET)
-        avvik.avvik.single().nyBeregning.særbidragBeregning.single().beløp.shouldBe(BigDecimal("2400.00"))
+        avvik.avvik.single().gjeldendeVedtak.særbidragBeregning?.resultatkode.shouldBe(Resultatkode.SÆRBIDRAG_INNVILGET)
+        avvik.avvik.single().nyBeregning.særbidragBeregning?.periode
+            .shouldBe(ÅrMånedsperiode(YearMonth.of(2025, 2), YearMonth.of(2025, 3)))
+        avvik.avvik.single().nyBeregning.særbidragBeregning?.beløp.shouldBe(BigDecimal("2400.00"))
         beregnGrunnlag.captured.søknadsbarnReferanse.shouldBe("person_særbidrag_barn")
         verify(exactly = 1) { beregnSærbidragApi.beregn(any(), Vedtakstype.FASTSETTELSE) }
     }
@@ -850,7 +859,7 @@ class ValiderBeregningServiceTest {
         // Then
         avvik.avvik.shouldHaveSize(1)
         avvik.avvik.single().beregnetBeløpDiff.shouldBe(BigDecimal("0.00"))
-        avvik.avvik.single().nyBeregning.særbidragBeregning.single().resultatkode.shouldBe(Resultatkode.SÆRBIDRAG_IKKE_FULL_BIDRAGSEVNE)
+        avvik.avvik.single().nyBeregning.særbidragBeregning?.resultatkode.shouldBe(Resultatkode.SÆRBIDRAG_IKKE_FULL_BIDRAGSEVNE)
     }
 
     @Test
@@ -1006,6 +1015,7 @@ class ValiderBeregningServiceTest {
     private fun opprettSærbidragResultat(
         beløp: BigDecimal?,
         resultatkode: Resultatkode,
+        ekstraResultatPerioder: List<ResultatPeriode> = emptyList(),
     ) = BeregnetSærbidragResultat(
         beregnetSærbidragPeriodeListe = listOf(
             ResultatPeriode(
@@ -1013,7 +1023,7 @@ class ValiderBeregningServiceTest {
                 resultat = ResultatBeregning(beløp = beløp, resultatkode = resultatkode),
                 grunnlagsreferanseListe = emptyList(),
             ),
-        ),
+        ) + ekstraResultatPerioder,
     )
 
     private fun opprettHistoriskStønad(
