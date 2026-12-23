@@ -9,11 +9,8 @@ enum class UnleashFeatures(
 ) {
     TILGANG_TIL_AVSLUTTET_SAK("tilgang_til_avsluttet_sak", false),
 
-    /**
-     * Samme toggle som bidrag-arbeidsflyt og Bisys. Når den er på, flytter arbeidsflyt oppgavene ved enhetsbytte.
-     * Rolleendring kjører arbeidsfordeling bare da, så saken aldri flyttes uten at oppgavene følger med.
-     */
-    SAKSHENDELSER("arbeidsflyt.sakshendelser", false),
+    /** Aktiveres først når arbeidsflyt kan flytte oppgaver ved enhetsbytte. */
+    ARBEIDSFORDELING("sak.arbeidsfordeling", false),
     ;
 
     private var defaultValue = false

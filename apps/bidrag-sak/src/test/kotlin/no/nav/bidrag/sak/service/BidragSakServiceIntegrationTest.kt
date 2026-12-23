@@ -8,7 +8,10 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.mockk.clearMocks
 import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import no.nav.bidrag.commons.tilgang.TilgangClient
+import no.nav.bidrag.commons.unleash.UnleashFeaturesProvider
 import no.nav.bidrag.domene.enums.behandling.HendelseType
 import no.nav.bidrag.domene.enums.behandling.SøknadGruppeKombinasjon
 import no.nav.bidrag.domene.enums.rolle.Rolletype
@@ -28,6 +31,7 @@ import no.nav.bidrag.generer.testdata.person.genererPersonident
 import no.nav.bidrag.sak.SpringH2TestRunner
 import no.nav.bidrag.sak.config.BidragOrganisasjonTestConfig
 import no.nav.bidrag.sak.config.BidragPersonTestConfig
+import no.nav.bidrag.sak.config.UnleashFeatures
 import no.nav.bidrag.sak.domain.Hendelse
 import no.nav.bidrag.sak.dto.NySakCommandDto
 import no.nav.bidrag.sak.integration.person.BidragPersonClient
@@ -54,6 +58,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.slf4j.MDC
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpEntity
@@ -84,6 +90,29 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
 
     @Autowired
     private lateinit var th: TransactionHelper
+
+    @BeforeEach
+    fun aktiverArbeidsfordeling() {
+        mockkObject(UnleashFeaturesProvider)
+        settArbeidsfordeling(true)
+    }
+
+    @AfterEach
+    fun nullstillArbeidsfordeling() {
+        unmockkObject(UnleashFeaturesProvider)
+    }
+
+    private fun settArbeidsfordeling(på: Boolean) {
+        every {
+            UnleashFeaturesProvider.isEnabled(feature = UnleashFeatures.ARBEIDSFORDELING.featureName, defaultValue = false)
+        } returns på
+    }
+
+    @BeforeEach
+    @AfterEach
+    fun nullstillGradering() {
+        every { bidragPersonClient.hentGraderingsinfo(any()) } answers { BidragPersonTestConfig.ingenSkjermet(firstArg()) }
+    }
 
     @Nested
     inner class Saksendepunkter {
@@ -120,6 +149,66 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
         )
 
         private fun url(path: String) = "http://localhost:$port/$path"
+
+        @Test
+        fun `oppretter sak med innsendt eierfogd når arbeidsfordeling er av`() {
+            settArbeidsfordeling(false)
+            val body = mapOf(
+                "eierfogd" to "4806",
+                "arbeidsfordeling" to "EEN",
+                "roller" to listOf(mapOf("fodselsnummer" to forelder.verdi, "type" to "BM")),
+            )
+
+            val response = testRestTemplate.postForEntity(url("sak"), medToken(body), OpprettSakResponse::class.java)
+
+            response.statusCode shouldBe HttpStatus.OK
+            val svar = requireNotNull(response.body)
+            svar.eierfogd shouldBe Enhetsnummer("4806")
+            th.transactional {
+                val sak = bidragssakRepository.findByIdOrThrow(svar.saksnummer.verdi)
+                sak.eierfogd shouldBe "4806"
+                sak.tilganger.single().enhetsnummer shouldBe "4806"
+            }
+        }
+
+        @Test
+        fun `avviser opprettelse uten eierfogd når arbeidsfordeling er av`() {
+            settArbeidsfordeling(false)
+            val body = mapOf(
+                "arbeidsfordeling" to "EEN",
+                "roller" to listOf(mapOf("fodselsnummer" to forelder.verdi, "type" to "BM")),
+            )
+            val antallSakerFør = bidragssakRepository.count()
+
+            val response = testRestTemplate.postForEntity(url("sak"), medToken(body), String::class.java)
+
+            response.statusCode shouldBe HttpStatus.BAD_REQUEST
+            bidragssakRepository.count() shouldBe antallSakerFør
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = [false, true])
+        fun `rolleendring bruker arbeidsfordelingsflagget til å velge eierfogd`(arbeidsfordelingPå: Boolean) {
+            settArbeidsfordeling(false)
+            val opprettet = bidragssakService.opprettSak(
+                OpprettSakRequest(
+                    eierfogd = Enhetsnummer("4806"),
+                    roller = setOf(RolleDto(fødselsnummer = forelder, type = Rolletype.BIDRAGSMOTTAKER)),
+                ),
+            )
+            settArbeidsfordeling(arbeidsfordelingPå)
+            val request = OppdaterRollerISakRequest(opprettet.saksnummer, setOf(barnMedMottaker(verge = false)))
+
+            val response = testRestTemplate.postForEntity(url("sak/oppdater/roller"), medToken(request), OppdaterSakResponse::class.java)
+
+            response.statusCode shouldBe HttpStatus.OK
+            val forventetEierfogd = if (arbeidsfordelingPå) BidragOrganisasjonTestConfig.EIERFOGD_UTLAND else "4806"
+            th.transactional {
+                val sak = bidragssakRepository.findByIdOrThrow(opprettet.saksnummer.verdi)
+                sak.eierfogd shouldBe forventetEierfogd
+                sak.tilganger.single { it.type == Tilgangstype.EIER && it.tilgangTomDato == null }.enhetsnummer shouldBe forventetEierfogd
+            }
+        }
 
         @Test
         fun `oppretter EEN uten barn med enheten fra Norg`() {
@@ -184,6 +273,7 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
                 val sak = bidragssakRepository.findByIdOrThrow(opprettet.saksnummer.verdi)
                 sak.roller.single { it.rolleType == Rolletype.BARN }.mottagerErVerge shouldBe true
                 sak.roller.single { it.rolleType == Rolletype.REELMOTTAKER }.mottagerErVerge shouldBe true
+                sak.roller.single { it.rolleType == Rolletype.REELMOTTAKER }.fødselsdato shouldBe LocalDate.of(1985, 1, 1)
             }
         }
 
@@ -227,6 +317,29 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
         }
 
         @Test
+        fun `ny reell mottaker får sin egen fødselsdato ved rolleendring`() {
+            val opprettet = bidragssakService.opprettSak(
+                forespørsel(
+                    Arbeidsfordeling.EIERENHET,
+                    setOf(RolleDto(fødselsnummer = forelder, type = Rolletype.BIDRAGSMOTTAKER), barnMedMottaker(verge = false)),
+                ),
+            )
+            val nyMottaker = genererPersonident(LocalDate.of(1990, 1, 1))
+            stubPerson(nyMottaker, LocalDate.of(1990, 1, 1))
+            val endretBarn = barnMedMottaker(verge = false).copy(
+                reellMottaker = ReellMottakerDto(ReellMottaker(nyMottaker.verdi), verge = false, type = ReellMottakerType.PERSON),
+            )
+
+            bidragssakService.oppdaterRollerISak(OppdaterRollerISakRequest(opprettet.saksnummer, setOf(endretBarn)))
+
+            th.transactional {
+                val roller = bidragssakRepository.findByIdOrThrow(opprettet.saksnummer.verdi).roller
+                val rmRolleId = roller.single { it.fødselsnummer == barn.verdi && it.rolleType == Rolletype.BARN }.rmRolleId
+                roller.single { it.rolleId == rmRolleId }.fødselsdato shouldBe LocalDate.of(1990, 1, 1)
+            }
+        }
+
+        @Test
         fun `vergeendring for ett barn endrer ikke søsken med samme mottaker`() {
             val søsken = genererPersonident(LocalDate.of(2017, 1, 1))
             stubPerson(søsken, LocalDate.of(2017, 1, 1))
@@ -252,6 +365,8 @@ internal class BidragSakServiceIntegrationTest : SpringH2TestRunner() {
                 val rollerPerId = roller.associateBy { it.rolleId }
                 rollerPerId[roller.single { it.fødselsnummer == barn.verdi }.rmRolleId]?.mottagerErVerge shouldBe true
                 rollerPerId[roller.single { it.fødselsnummer == søsken.verdi }.rmRolleId]?.mottagerErVerge shouldBe false
+                rollerPerId[roller.single { it.fødselsnummer == barn.verdi }.rmRolleId]?.fødselsdato shouldBe LocalDate.of(1985, 1, 1)
+                rollerPerId[roller.single { it.fødselsnummer == søsken.verdi }.rmRolleId]?.fødselsdato shouldBe LocalDate.of(1985, 1, 1)
             }
         }
 

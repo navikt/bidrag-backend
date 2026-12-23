@@ -16,8 +16,8 @@ class RestResponseExceptionResolverTest {
         fun feil(): Nothing = throw HttpClientErrorException.create(
             HttpStatus.NOT_FOUND,
             "",
-            HttpHeaders().apply { add(HttpHeaders.WARNING, "Fant ikke settekontor for inhabil enhet 4815") },
-            ByteArray(0),
+            HttpHeaders().apply { add(HttpHeaders.WARNING, "PERSONIDENT-FRA-OPPSTRØMS") },
+            "PERSONIDENT-FRA-OPPSTRØMS".toByteArray(),
             null,
         )
     }
@@ -28,10 +28,11 @@ class RestResponseExceptionResolverTest {
         .build()
 
     @Test
-    fun `sender feilmeldingen fra tjenesten som ble kalt videre`() {
+    fun `sender ikke feilmeldingen fra tjenesten som ble kalt videre`() {
         mockMvc.get("/feil").andExpect {
             status { isNotFound() }
-            header { string(HttpHeaders.WARNING, "Fant ikke settekontor for inhabil enhet 4815") }
+            header { string(HttpHeaders.WARNING, "Kall til ekstern tjeneste feilet.") }
+            content { string("Kall til ekstern tjeneste feilet.") }
         }
     }
 }

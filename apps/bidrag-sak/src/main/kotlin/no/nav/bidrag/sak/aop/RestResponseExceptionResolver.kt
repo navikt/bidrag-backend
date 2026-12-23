@@ -1,6 +1,7 @@
 package no.nav.bidrag.sak.aop
 
 import io.github.oshai.kotlinlogging.KotlinLogging
+import no.nav.bidrag.commons.util.secureLogger
 import no.nav.security.token.support.core.exceptions.JwtTokenInvalidClaimException
 import no.nav.security.token.support.spring.validation.interceptor.JwtTokenUnauthorizedException
 import org.springframework.http.HttpHeaders
@@ -11,7 +12,6 @@ import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.ResponseBody
 import org.springframework.web.bind.annotation.RestControllerAdvice
-import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.RestClientResponseException
 import org.springframework.web.servlet.resource.NoResourceFoundException
 
@@ -54,7 +54,12 @@ class RestResponseExceptionResolver {
 
     @ResponseBody
     @ExceptionHandler(RestClientResponseException::class)
-    protected fun handleHttpClientErrorException(e: HttpStatusCodeException): ResponseEntity<*> = loggOgFeilmeld(e, HttpStatus.valueOf(e.statusCode.value()), e.responseHeaders?.getFirst(HttpHeaders.WARNING))
+    protected fun handleHttpClientErrorException(e: RestClientResponseException): ResponseEntity<String> {
+        logger.error { "Kall til ekstern tjeneste feilet med status ${e.statusCode.value()}." }
+        secureLogger.error(e) { "Kall til ekstern tjeneste feilet." }
+        val feilmelding = "Kall til ekstern tjeneste feilet."
+        return ResponseEntity.status(e.statusCode).header(HttpHeaders.WARNING, feilmelding).body(feilmelding)
+    }
 
     @ResponseBody
     @ExceptionHandler(Exception::class)
@@ -68,10 +73,9 @@ class RestResponseExceptionResolver {
     private fun loggOgFeilmeld(
         e: Exception,
         httpStatus: HttpStatus,
-        feilmeldingFraTjeneste: String? = null,
     ): ResponseEntity<String> {
         logger.error(e) { "Feil [${e.javaClass.name}] inntraff med detaljer" }
-        val feilmelding = feilmeldingFraTjeneste ?: e.message ?: "Restkall feilet!"
+        val feilmelding = e.message ?: "Restkall feilet!"
         val headers = HttpHeaders().apply { add(HttpHeaders.WARNING, feilmelding) }
         return ResponseEntity(feilmelding, headers, httpStatus)
     }

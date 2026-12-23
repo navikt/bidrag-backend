@@ -206,13 +206,17 @@ class BidragSakService(
         bidragssakValidator.valider(opprettSakRequest, grunnlag)
         rolleService.validerRoller(opprettSakRequest.roller, grunnlag.fødselsdatoer)
         finnEksisterendeSak(opprettSakRequest.roller, grunnlag)?.let { return it.toOpprettSakResponse() }
-        val enhet = arbeidsfordelingService.hentEnhetForNySak(
-            opprettSakRequest.roller,
-            grunnlag.fødselsdatoer,
-            opprettSakRequest.arbeidsfordeling,
-            opprettSakRequest.kategori,
-        )
-        return opprettValidertSak(opprettSakRequest, grunnlag, enhet.nummer)
+        val eierfogd = if (UnleashFeatures.ARBEIDSFORDELING.isEnabled) {
+            arbeidsfordelingService.hentEnhetForNySak(
+                opprettSakRequest.roller,
+                grunnlag.fødselsdatoer,
+                opprettSakRequest.arbeidsfordeling,
+                opprettSakRequest.kategori,
+            ).nummer
+        } else {
+            requireNotNull(opprettSakRequest.eierfogd) { "Eierfogd må oppgis når automatisk arbeidsfordeling er av." }
+        }
+        return opprettValidertSak(opprettSakRequest, grunnlag, eierfogd)
     }
 
     private fun finnEksisterendeSak(roller: Set<RolleDto>, grunnlag: Valideringsgrunnlag): Bidragssak? {
@@ -334,7 +338,7 @@ class BidragSakService(
             roller = rolleService.oppdaterRoller(sak, rollerTilOppdatering, grunnlag.fødselsdatoer).toMutableSet()
         }
         bidragssakValidator.validerRolleendring(saksrollerFør, sak.roller, grunnlag, rollerTilOppdatering)
-        if (UnleashFeatures.SAKSHENDELSER.isEnabled) {
+        if (UnleashFeatures.ARBEIDSFORDELING.isEnabled) {
             arbeidsfordelingService.utførArbeidsfordeling(sak)
         }
         arbeidsfordelingService.oppdaterAnsatt(sak)
@@ -357,7 +361,7 @@ class BidragSakService(
             roller = rolleService.oppdaterRoller(sak, rollerTilOppdatering, grunnlag.fødselsdatoer).toMutableSet()
         }
         bidragssakValidator.validerRolleendring(saksrollerFør, sak.roller, grunnlag, rollerTilOppdatering)
-        if (UnleashFeatures.SAKSHENDELSER.isEnabled) {
+        if (UnleashFeatures.ARBEIDSFORDELING.isEnabled) {
             arbeidsfordelingService.utførArbeidsfordeling(sak)
         }
         arbeidsfordelingService.oppdaterAnsatt(sak)
