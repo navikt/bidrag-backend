@@ -18,7 +18,7 @@
     "lint:fix": "eslint 'src/**/*.{ts,js}' --fix"
   },
   "dependencies": {
-    "minimatch": ">=11.0.13",
+    "minimatch": ">=11.0.20",
     "chalk": "^6.0.1",
     "clipboardy": "^5.3.2",
     "commander": "^15.1.0",
