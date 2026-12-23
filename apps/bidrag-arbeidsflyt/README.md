@@ -11,6 +11,22 @@ Bidrag arbeisflyt lytter på `oppgave-endret` og `oppgave-opprettet` kafka hende
 journalført.
 Hvis oppgave er lukket men journalposten ikke er journalført vil arbeidsflyt automatisk opprette ny journalføringsoppgave for journalposten.
 
+### Sakshendelser og utrulling
+
+Arbeidsflyt behandler alle mottatte sakshendelser, også ved retry fra DLQ. Den henter gjeldende eierfogd fra bidrag-sak og flytter søknader, behandlinger og oppgaver ved enhetsbytte. En `OPPRETTELSE`-hendelse bestiller også «Registrer ny søknad» gjennom bidrag-oppgave. En ventende flytting må fullføres før oppgaven opprettes.
+
+Flaggene styrer nye handlinger hos produsentene, ikke hvilke meldinger arbeidsflyt behandler:
+
+- `sak.arbeidsfordeling` styrer Norg-valget ved opprettelse og rolleendring i bidrag-sak. Av beholder innsendt eierfogd ved opprettelse og eksisterende eierfogd ved rolleendring.
+- `bisys.sakshendelser` styrer om Bisys sender sakshendelser og overlater den tilhørende oppgavehåndteringen til arbeidsflyt. Av beholder den gamle oppgavehåndteringen i Bisys.
+- `bisys.ny_rollebilde` styrer skjermbildet, uavhengig av de to andre flaggene.
+
+Deploy arbeidsflyt og mottakertjenestene først, og aktiver produsentflaggene for testbrukere etterpå. Ved rollback slås produsentflaggene av, mens arbeidsflyt fullfører allerede sendte hendelser. Dette tilbakefører ikke enhetsbytter som allerede er utført. Det gamle flagget `arbeidsflyt.sakshendelser` kan arkiveres først når ingen kjørende versjoner bruker det.
+
+Etter aktivering må teamet kontrollere at oppgavene følger sakens eierfogd, og følge Kafka-lag, DLQ og ventende flyttinger. Test også hele flyten fra journalføring til registrert søknad: journalføring alene lukker journalføringsoppgaven, mens behandlingshendelsen lukker åpne søknadsoppgaver uten søknadsreferanse.
+
+Denne endringen retter ikke Bisys-feil ved sending til Kafka eller manglende duplikatvern ved oppgaveopprettelse. Teamet håndterer sendefeil manuelt og har utsatt duplikatvernet.
+
 ### Database og Kafka
 
 Arbeidsflyt lagrer journalposter med status mottatt og åpne journalføringsoppgaver i databasen. Dette brukes for å sjekke status på journalposten og

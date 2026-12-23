@@ -15,12 +15,9 @@ import com.github.tomakehurst.wiremock.client.WireMock.urlMatching
 import com.github.tomakehurst.wiremock.client.WireMock.verify
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
-import no.nav.bidrag.arbeidsflyt.UnleashFeatures
 import no.nav.bidrag.arbeidsflyt.persistence.entity.DLQKafka
 import no.nav.bidrag.arbeidsflyt.persistence.entity.Sak
 import no.nav.bidrag.arbeidsflyt.service.BehandleSakHendelseService
-import no.nav.bidrag.arbeidsflyt.utils.disableUnleashFeature
-import no.nav.bidrag.arbeidsflyt.utils.enableUnleashFeature
 import no.nav.bidrag.domene.enums.sak.Bidragssakstatus
 import no.nav.bidrag.domene.enums.sak.Fogdårsak
 import no.nav.bidrag.domene.enums.sak.Sakskategori
@@ -77,12 +74,10 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
         stubFor(post(FLYTT_URL).willReturn(aResponse().withStatus(204)))
         stubFor(post(OPPRETT_SØKNADSOPPGAVE_URL).willReturn(aResponse().withStatus(204)))
         testDataGenerator.opprettSak("1234567", "4833")
-        enableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
     }
 
     @Test
-    fun `oppretter søknadsoppgave ved ny sak selv om flagget er av`() {
-        disableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
+    fun `oppretter søknadsoppgave ved ny sak med hendelsens sporingsdata`() {
         val sporing = Sporingsdata(brukerident = "Z123456", enhetsnummer = "4811")
 
         service.behandleHendelse(hendelse.copy(hendelsestype = SakKafkaHendelsestype.OPPRETTELSE, sporing = sporing))
@@ -113,7 +108,7 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
     }
 
     @Test
-    fun `oppretter søknadsoppgave etter vellykket flytting når flagget er på`() {
+    fun `oppretter søknadsoppgave etter vellykket flytting`() {
         service.behandleHendelse(hendelse.copy(hendelsestype = SakKafkaHendelsestype.OPPRETTELSE))
 
         verify(1, postRequestedFor(urlEqualTo(FLYTT_URL)))
@@ -132,21 +127,19 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
     }
 
     @Test
-    fun `oppgaveopprettelse prøves på nytt når flytting venter`() {
+    fun `fullfører ventende flytting før søknadsoppgave opprettes`() {
         testDataGenerator.sakRepository.deleteAll()
         testDataGenerator.sakRepository.save(Sak(saksnummer = "1234567", eierfogd = "4806", flytterFraEierfogder = setOf("4833")))
-        disableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
 
-        shouldThrow<IllegalStateException> {
-            service.behandleHendelse(hendelse.copy(hendelsestype = SakKafkaHendelsestype.OPPRETTELSE))
-        }
+        service.behandleHendelse(hendelse.copy(hendelsestype = SakKafkaHendelsestype.OPPRETTELSE))
 
-        verify(0, postRequestedFor(urlEqualTo(OPPRETT_SØKNADSOPPGAVE_URL)))
+        findAll(postRequestedFor(urlMatching("$FLYTT_BEHANDLINGER_URL|$FLYTT_BBM_URL|$FLYTT_URL|$OPPRETT_SØKNADSOPPGAVE_URL")))
+            .map { it.url } shouldBe listOf(FLYTT_BBM_URL, FLYTT_BEHANDLINGER_URL, FLYTT_URL, OPPRETT_SØKNADSOPPGAVE_URL)
+        lagretSak().flytterFraEierfogder shouldBe emptySet()
     }
 
     @Test
     fun `videresender sporingsdata for sak som eies av Vikafossen`() {
-        disableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
         stubHentSak(sak.copy(eierfogd = Enhetsnummer("2103")))
         val sporing = Sporingsdata(brukerident = "Z123456", enhetsnummer = "4811")
 
@@ -162,8 +155,6 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
 
     @Test
     fun `tildeler oppgaven til eierenheten når innlogget enhet mangler`() {
-        disableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
-
         service.behandleHendelse(hendelse.copy(hendelsestype = SakKafkaHendelsestype.OPPRETTELSE))
 
         verify(
@@ -181,7 +172,6 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
 
     @Test
     fun `sender feil ved oppgaveopprettelse videre til feilhåndteringen`() {
-        disableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
         stubFor(post(OPPRETT_SØKNADSOPPGAVE_URL).willReturn(aResponse().withStatus(HttpStatus.INTERNAL_SERVER_ERROR.value())))
 
         shouldThrow<HttpServerErrorException> {
@@ -264,7 +254,7 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
     }
 
     @Test
-    fun `skal bevare en avbrutt flytting og sporingsdata når flagget slås av`() {
+    fun `skal bevare en avbrutt flytting og sporingsdata når gjentatte forsøk feiler`() {
         val opprinneligSporing = Sporingsdata(
             correlationId = "første-hendelse",
             brukerident = "Z123456",
@@ -273,14 +263,12 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
         )
         stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(500)))
         shouldThrow<HttpServerErrorException> { service.behandleHendelse(hendelse.copy(sporing = opprinneligSporing)) }
-        disableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
 
-        service.behandleHendelse(hendelse)
+        shouldThrow<HttpServerErrorException> { service.behandleHendelse(hendelse) }
 
         lagretSak().sporing shouldBe opprinneligSporing
         lagretSak().flytterFraEierfogder shouldBe setOf("4833")
         stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(204)))
-        enableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
         service.behandleHendelse(hendelse)
 
         verify(
@@ -295,21 +283,19 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
     }
 
     @Test
-    fun `skal beholde avbrutt flytting når målenheten endres mens flagget er av`() {
+    fun `skal beholde avbrutt flytting når målenheten endres mens flyttingen fortsatt feiler`() {
         val førsteSporing = Sporingsdata(correlationId = "første-hendelse", brukerident = "Z123456", enhetsnummer = "4806")
         val nySporing = førsteSporing.copy(correlationId = "ny-hendelse", enhetsnummer = "4802")
         stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(500)))
         shouldThrow<HttpServerErrorException> { service.behandleHendelse(hendelse.copy(sporing = førsteSporing)) }
-        disableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
         stubHentSak(sak.copy(eierfogd = Enhetsnummer("4802")))
 
-        service.behandleHendelse(hendelse.copy(sporing = nySporing))
+        shouldThrow<HttpServerErrorException> { service.behandleHendelse(hendelse.copy(sporing = nySporing)) }
 
         lagretSak().eierfogd shouldBe "4802"
         lagretSak().flytterFraEierfogder shouldBe setOf("4833", "4806")
         lagretSak().sporing shouldBe nySporing
         stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(204)))
-        enableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
 
         service.behandleHendelse(hendelse)
 
@@ -402,20 +388,20 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
         }
 
         @Test
-        fun `skal bare lagre eierfogd når flagget er av`() {
-            disableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
+        fun `skal ikke flytte på nytt etter fullført flytting`() {
+            service.behandleHendelse(hendelse)
 
             service.behandleHendelse(hendelse)
 
-            verify(0, postRequestedFor(urlEqualTo(FLYTT_URL)))
+            verify(1, postRequestedFor(urlEqualTo(FLYTT_URL)))
             lagretSak().eierfogd shouldBe "4806"
             lagretSak().flytterFraEierfogder shouldBe emptySet()
         }
 
         @Test
-        fun `skal lagre ny sak uten ventende flytting når flagget er av`() {
+        fun `skal lagre ny sak uten ventende flytting når tidligere eierfogd mangler`() {
             testDataGenerator.sakRepository.deleteAll()
-            disableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
+            stubFogdhistorikk(emptyList())
 
             service.behandleHendelse(hendelse)
 
@@ -425,14 +411,13 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
         }
 
         @Test
-        fun `skal ikke etterflytte fra enheter som ble forlatt mens flagget var av`() {
+        fun `skal flytte ved hvert enhetsbytte uten å ta med ferdig flyttede enheter`() {
             val enhetA = "4801"
             val enhetB = "4802"
             val enhetC = "4803"
             val enhetD = "4804"
             testDataGenerator.sakRepository.deleteAll()
             testDataGenerator.sakRepository.save(Sak(saksnummer = "1234567", eierfogd = enhetA))
-            disableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
 
             stubHentSak(sak.copy(eierfogd = Enhetsnummer(enhetB)))
             service.behandleHendelse(hendelse)
@@ -440,12 +425,14 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
             stubHentSak(sak.copy(eierfogd = Enhetsnummer(enhetC)))
             service.behandleHendelse(hendelse)
 
-            enableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
             stubHentSak(sak.copy(eierfogd = Enhetsnummer(enhetD)))
             service.behandleHendelse(hendelse)
 
             val forventetForespørsel = """{"saksnummer":"1234567","fraEnheter":["$enhetC"],"tilEnhet":"$enhetD"}"""
             val forventetOppgaveforespørsel = """{"saksnummer":"1234567","fraEnheter":["$enhetC"],"tilEnhet":"$enhetD","sporing":null}"""
+            verify(3, postRequestedFor(urlEqualTo(FLYTT_BBM_URL)))
+            verify(3, postRequestedFor(urlEqualTo(FLYTT_BEHANDLINGER_URL)))
+            verify(3, postRequestedFor(urlEqualTo(FLYTT_URL)))
             verify(
                 1,
                 postRequestedFor(urlEqualTo(FLYTT_BEHANDLINGER_URL))
@@ -591,17 +578,15 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
         }
 
         @Test
-        fun `skal vente med avbrutt flytting i DLQ til flagget er på`() {
+        fun `skal beholde avbrutt flytting i DLQ til avhengigheten svarer`() {
             stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(500)))
             shouldThrow<HttpServerErrorException> { service.behandleHendelse(hendelse) }
-            disableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
 
             scheduler.processMessages()
 
             testDataGenerator.hentDlKafka().size shouldBe 1
             verify(0, postRequestedFor(urlEqualTo(FLYTT_URL)))
             stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(204)))
-            enableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
 
             scheduler.processMessages()
 
@@ -610,8 +595,9 @@ internal class SakHendelseTest : AbstractBehandleHendelseTest() {
         }
 
         @Test
-        fun `skal oppdatere eierfogd fra DLQ når flagget er av og ingen flytting venter`() {
-            disableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
+        fun `skal fjerne allerede fullført flytting fra DLQ uten nye flyttekall`() {
+            testDataGenerator.sakRepository.deleteAll()
+            testDataGenerator.sakRepository.save(Sak(saksnummer = "1234567", eierfogd = "4806"))
 
             scheduler.processMessages()
 

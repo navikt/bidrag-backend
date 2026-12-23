@@ -14,7 +14,6 @@ import no.nav.bidrag.arbeidsflyt.service.BehandleSakHendelseService
 import no.nav.bidrag.arbeidsflyt.service.BehandlingSchedulerService
 import no.nav.bidrag.arbeidsflyt.service.JsonMapperService
 import no.nav.bidrag.arbeidsflyt.service.OppgaveService
-import no.nav.bidrag.arbeidsflyt.service.SakHendelseResultat
 import no.nav.bidrag.transport.felles.commonObjectmapper
 import no.nav.bidrag.transport.sak.SakHendelse
 import org.springframework.beans.factory.annotation.Value
@@ -154,10 +153,9 @@ class KafkaDLQRetryScheduler(
             }
 
             topicSak -> {
-                val resultat = behandleSakHendelseService.behandleHendelse(
+                behandleSakHendelseService.behandleHendelse(
                     commonObjectmapper.readValue(message.payload, SakHendelse::class.java),
                 )
-                return resultat == SakHendelseResultat.FERDIG
             }
 
             else -> {

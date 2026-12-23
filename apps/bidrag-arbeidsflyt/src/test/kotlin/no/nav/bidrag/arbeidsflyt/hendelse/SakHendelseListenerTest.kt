@@ -7,8 +7,6 @@ import com.github.tomakehurst.wiremock.client.WireMock.stubFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import com.github.tomakehurst.wiremock.client.WireMock.verify
 import io.kotest.matchers.nulls.shouldNotBeNull
-import no.nav.bidrag.arbeidsflyt.UnleashFeatures
-import no.nav.bidrag.arbeidsflyt.utils.enableUnleashFeature
 import no.nav.bidrag.domene.enums.sak.Bidragssakstatus
 import no.nav.bidrag.domene.enums.sak.Sakskategori
 import no.nav.bidrag.domene.organisasjon.Enhetsnummer
@@ -51,7 +49,6 @@ internal class SakHendelseListenerTest : AbstractKafkaHendelseTest() {
         )
         stubHentSak(sak)
         testDataGenerator.opprettSak("1234567", "4833")
-        enableUnleashFeature(UnleashFeatures.SAKSHENDELSER)
         stubFor(post(FLYTT_BBM_URL).willReturn(aResponse().withStatus(204)))
         stubFor(post(FLYTT_BEHANDLINGER_URL).willReturn(aResponse().withStatus(204)))
         stubFor(post(FLYTT_URL).willReturn(aResponse().withStatus(204)))
