@@ -3,6 +3,7 @@ package no.nav.bidrag.dokument.forsendelse.hendelse
 import io.github.oshai.kotlinlogging.KotlinLogging
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock
 import no.nav.bidrag.commons.security.SikkerhetsKontekst
+import no.nav.bidrag.dokument.forsendelse.config.UnleashFeatures
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragDokumentConsumer
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragDokumentJournalpostConsumer
 import no.nav.bidrag.dokument.forsendelse.model.DokumentBestilling
@@ -14,6 +15,9 @@ import org.springframework.stereotype.Component
 import java.time.LocalDateTime
 
 private val LOGGER = KotlinLogging.logger {}
+
+const val MAKS_FEILEDE_BESTILLINGSFORSØK = 20
+const val MAKS_BESTILLINGSFORSØK_UNDER_PRODUKSJON = 10
 
 @Component
 class DokumentSkedulering(
@@ -54,7 +58,11 @@ class DokumentSkedulering(
     fun bestillFeiledeDokumenterPåNytt() {
         val dokumenter =
             dokumentTjeneste.hentDokumenterSomHarStatusBestillingFeilet().filter {
-                it.metadata.hentDokumentBestiltAntallGanger() < 20
+                if (it.metadata.hentBestillingHindretAv() != null) {
+                    !UnleashFeatures.SKRU_AV_BESTILLING_AV_BREV_VIA_BBM.isEnabled
+                } else {
+                    it.metadata.hentDokumentBestiltAntallGanger() < MAKS_FEILEDE_BESTILLINGSFORSØK
+                }
             }
         LOGGER.info {
             "Fant ${dokumenter.size} dokumenter som har status ${DokumentStatus.BESTILLING_FEILET.name}. " +
@@ -68,8 +76,13 @@ class DokumentSkedulering(
         val dokumenter =
             dokumentTjeneste.hentDokumenterSomHarStatusUnderProduksjon().filter {
                 val bestiltTidspunkt = it.metadata.hentBestiltTidspunkt()
+                    ?: it.metadata.hentBestillingHindretTidspunkt()
                 val bestiltFørTerskel = bestiltTidspunkt != null && bestiltTidspunkt <= threshold
-                it.metadata.hentDokumentBestiltAntallGanger() < 10 && bestiltFørTerskel
+                if (it.metadata.hentBestillingHindretAv() != null) {
+                    !UnleashFeatures.SKRU_AV_BESTILLING_AV_BREV_VIA_BBM.isEnabled && bestiltFørTerskel
+                } else {
+                    it.metadata.hentDokumentBestiltAntallGanger() < MAKS_BESTILLINGSFORSØK_UNDER_PRODUKSJON && bestiltFørTerskel
+                }
             }
         LOGGER.info {
             "Fant ${dokumenter.size} dokumenter som har status ${DokumentStatus.UNDER_PRODUKSJON.name} som er eldre enn $threshold. " +

@@ -23,6 +23,7 @@ import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.RestTemplate
 import org.springframework.web.util.UriComponentsBuilder
 import java.net.URI
+import java.time.LocalDate
 
 private val LOGGER = KotlinLogging.logger { }
 
@@ -139,8 +140,37 @@ class BidragVedtakConsumer(
             .toUri(),
     )
 
-    override fun hentManuelleVedtak(hentManuelleVedtak: HentManuelleVedtakRequest): HentVedtakForStønadResponse {
-        TODO("Not yet implemented")
+    @Retryable(
+        value = [Exception::class],
+        maxAttempts = 3,
+        backoff = Backoff(delay = 200, maxDelay = 1000, multiplier = 2.0),
+    )
+    override fun hentManuelleVedtak(hentManuelleVedtak: HentManuelleVedtakRequest): HentVedtakForStønadResponse = postForNonNullEntity(
+        bidragVedtakUri
+            .pathSegment("vedtak")
+            .pathSegment("hent-manuelle-vedtak")
+            .build()
+            .toUri(),
+        hentManuelleVedtak,
+    )
+
+    @Retryable(
+        value = [Exception::class],
+        maxAttempts = 3,
+        backoff = Backoff(delay = 200, maxDelay = 1000, multiplier = 2.0),
+    )
+    fun hentVedtaksiderForValideringAvLøpendeBidrag(
+        fraVedtaksid: Int = 0,
+        scanSize: Int = 50000,
+        fraVedtakstidspunkt: LocalDate? = null,
+    ): VedtaksiderForValideringAvLøpendeBidragResponse {
+        val uriBuilder = bidragVedtakUri
+            .pathSegment("vedtak")
+            .pathSegment("validering-lopende-bidrag")
+            .queryParam("fraVedtaksid", fraVedtaksid)
+            .queryParam("scanSize", scanSize)
+        fraVedtakstidspunkt?.let { uriBuilder.queryParam("fraVedtakstidspunkt", it) }
+        return getForNonNullEntity(uriBuilder.build().toUri())
     }
 
     @Retryable(
@@ -157,3 +187,9 @@ class BidragVedtakConsumer(
         hentVedtakForStønadRequest,
     )
 }
+
+data class VedtaksiderForValideringAvLøpendeBidragResponse(
+    val vedtaksider: List<Int> = emptyList(),
+    val sistSkannetVedtaksid: Int? = null,
+    val ferdig: Boolean = false,
+)

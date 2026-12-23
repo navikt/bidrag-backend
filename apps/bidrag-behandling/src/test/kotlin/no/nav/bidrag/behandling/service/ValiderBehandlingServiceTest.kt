@@ -18,6 +18,7 @@ import no.nav.bidrag.behandling.database.repository.BehandlingRepository
 import no.nav.bidrag.behandling.dto.v2.behandling.KanBehandlesINyLøsningRequest
 import no.nav.bidrag.behandling.dto.v2.behandling.KanBehandlesINyLøsningResponse
 import no.nav.bidrag.behandling.dto.v2.behandling.SjekkRolleDto
+import no.nav.bidrag.behandling.transformers.behandling.tilDto
 import no.nav.bidrag.behandling.utils.disableUnleashFeature
 import no.nav.bidrag.behandling.utils.enableUnleashFeature
 import no.nav.bidrag.behandling.utils.mockAppContext
@@ -119,11 +120,21 @@ class ValiderBehandlingServiceTest {
 
     @Test
     fun `skal ikke validere SÆRBIDRAG når BP har utenlandssak og løpende bidrag i NOK`() {
-        // Given
-        disableUnleashFeature(UnleashFeatures.FATTE_VEDTAK_SÆRBIDRAG_UTENLANDSK_VALUTA)
+        val behandling = oppretteBehandling()
+        behandling.roller.add(
+            opprettRolle(
+                behandling,
+                testdataBP,
+            ),
+        )
+        disableUnleashFeature(UnleashFeatures.FATTE_VEDTAK_BARNEBIDRAG_UTENLANDSK_VALUTA)
         every { bidragSakConsumer.hentSakerPerson(any()) } returns
-            listOf(opprettSakForBehandling(oppretteBehandling()).copy(kategori = Sakskategori.UTLAND))
-
+            listOf(
+                opprettSakForBehandling(behandling).copy(
+                    kategori = Sakskategori.UTLAND,
+                    saksnummer = Saksnummer("5555555"),
+                ),
+            )
         // When
         val begrunnelse =
             validerBehandlingService.kanBehandlesINyLøsning(
@@ -158,9 +169,21 @@ class ValiderBehandlingServiceTest {
         @Test
         fun `skal ikke validere BIDRAG når BP har utenlandssak og løpende bidrag i NOK`() {
             // Given
+            val behandling = oppretteBehandling()
+            behandling.roller.add(
+                opprettRolle(
+                    behandling,
+                    testdataBP,
+                ),
+            )
             disableUnleashFeature(UnleashFeatures.FATTE_VEDTAK_BARNEBIDRAG_UTENLANDSK_VALUTA)
             every { bidragSakConsumer.hentSakerPerson(any()) } returns
-                listOf(opprettSakForBehandling(oppretteBehandling()).copy(kategori = Sakskategori.UTLAND))
+                listOf(
+                    opprettSakForBehandling(behandling).copy(
+                        kategori = Sakskategori.UTLAND,
+                        saksnummer = Saksnummer("123213213"),
+                    ),
+                )
 
             // When
             val begrunnelse =
@@ -414,7 +437,7 @@ private fun opprettKanBehandlesINyLøsningRequest() = KanBehandlesINyLøsningReq
     stønadstype = null,
     roller =
     listOf(
-        SjekkRolleDto(Rolletype.BIDRAGSPLIKTIG, ident = Personident("12345678901"), false),
+        SjekkRolleDto(Rolletype.BIDRAGSPLIKTIG, ident = Personident(testdataBP.ident), false),
     ),
     saksnummer = SAKSNUMMER,
 )
