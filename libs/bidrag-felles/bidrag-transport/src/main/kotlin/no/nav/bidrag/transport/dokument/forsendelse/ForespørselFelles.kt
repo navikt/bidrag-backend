@@ -49,7 +49,24 @@ data class DokumentRespons(
     val erSkjema: Boolean = false,
     val status: DokumentStatusTo? = null,
     @Schema(enumAsRef = true) val arkivsystem: DokumentArkivSystemDto? = null,
+    val bestillingHindretAv: DokumentBestillingHindring? = null,
+    val antallNyeBestillingsforsøk: Int = 0,
+    val sisteNyeBestillingsforsøk: LocalDateTime? = null,
+    val automatiskeBestillingsforsøkAvsluttet: Boolean = false,
+    val bestillingsløsning: DokumentBestillingsløsning? = null,
 )
+
+@Schema(enumAsRef = true)
+enum class DokumentBestillingHindring {
+    BBM_BESTILLING_DEAKTIVERT,
+}
+
+@Schema(enumAsRef = true)
+enum class DokumentBestillingsløsning {
+    NY_LOSNING_BREVSERVER,
+    NY_LOSNING_PRODUKSJON,
+    BBM,
+}
 
 @Schema(
     description =

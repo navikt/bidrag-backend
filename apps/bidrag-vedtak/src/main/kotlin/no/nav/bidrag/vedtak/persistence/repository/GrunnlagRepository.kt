@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import java.time.LocalDateTime
 
 interface GrunnlagRepository : JpaRepository<Grunnlag, Int> {
 
@@ -18,9 +19,64 @@ interface GrunnlagRepository : JpaRepository<Grunnlag, Int> {
     )
     fun hentVedtaksiderMedMerEnnEttGrunnlag(@Param("vedtaksidListe") vedtaksidListe: List<Int>): List<Int>
 
+    @Query(
+        value = """
+        -- Begrens vedtaksvinduet før vedtak som er relevant markeres. 
+        -- Da kan siste skannede vedtaksid flytte markøren videre selv om et helt vindu inneholder vedtak som ikke er relevant.
+        with vedtaksvindu as (
+            select vedtaksid, vedtakstidspunkt
+            from vedtak
+            where vedtaksid > :fraVedtaksid and kildeapplikasjon like 'bidrag-behandling%'
+              and (cast(:fraVedtakstidspunkt as timestamp) is null or vedtakstidspunkt >= cast(:fraVedtakstidspunkt as timestamp))
+            order by vedtaksid
+            limit :scanSize
+        )
+        select v.vedtaksid as "vedtaksid",
+          (v.vedtakstidspunkt is not null and (
+            exists (
+              select 1
+              from grunnlag sum_2a
+            join grunnlag lopende_delberegning
+              on lopende_delberegning.vedtaksid = sum_2a.vedtaksid
+             and lopende_delberegning.referanse = any(sum_2a.grunnlagsreferanse_liste)
+            join grunnlag lopende_periode
+              on lopende_periode.vedtaksid = sum_2a.vedtaksid
+             and lopende_periode.referanse = any(lopende_delberegning.grunnlagsreferanse_liste)
+            where sum_2a.vedtaksid = v.vedtaksid
+              and sum_2a.type = 'DELBEREGNING_SUM_BIDRAG_TIL_FORDELING'
+              and right(sum_2a.referanse, 3) = '_2A'
+              and lopende_delberegning.type = 'DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG'
+              and right(lopende_delberegning.referanse, 3) = '_2A'
+              and lopende_periode.type = 'LØPENDE_BIDRAG_PERIODE'
+              and right(lopende_periode.referanse, 3) = '_2A'
+            )
+            or (
+              exists (select 1 from grunnlag g where g.vedtaksid = v.vedtaksid and g.type = 'LØPENDE_BIDRAG')
+              and exists (
+                select 1 from engangsbeløp e
+                where e.vedtaksid = v.vedtaksid and e.type in ('SÆRBIDRAG', 'SÆRTILSKUDD', 'SAERTILSKUDD')
+              )
+            )
+          )) as "harLøpendeBidrag"
+        from vedtaksvindu v
+        order by v.vedtaksid
+        """,
+        nativeQuery = true,
+    )
+    fun hentVedtaksiderForValideringAvLøpendeBidrag(
+        @Param("fraVedtaksid") fraVedtaksid: Int,
+        @Param("fraVedtakstidspunkt") fraVedtakstidspunkt: LocalDateTime?,
+        @Param("scanSize") limit: Int,
+    ): List<SkannetVedtak>
+
     @Modifying
     @Query(
         "delete from Grunnlag gr where gr.vedtak.id = :vedtaksid",
     )
     fun slettAlleGrunnlagForVedtak(@Param("vedtaksid") vedtaksid: Int): Int
+}
+
+interface SkannetVedtak {
+    val vedtaksid: Int
+    val harLøpendeBidrag: Boolean
 }

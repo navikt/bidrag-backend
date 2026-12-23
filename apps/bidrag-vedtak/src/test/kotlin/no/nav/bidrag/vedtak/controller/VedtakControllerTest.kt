@@ -96,6 +96,21 @@ class VedtakControllerTest {
     @LocalServerPort
     private val port = 0
 
+    @Test
+    fun `begge endepunkter returnerer samme resultat for validering av løpende bidrag`() {
+        val nyttEndepunkt = securedTestRestTemplate.getForEntity<VedtakService.VedtaksiderForValideringAvLøpendeBidrag>(
+            "${makeFullContextPath()}/vedtak/validering-lopende-bidrag",
+        )
+        val gammeltEndepunkt = securedTestRestTemplate.getForEntity<VedtakService.VedtaksiderForValideringAvLøpendeBidrag>(
+            "${makeFullContextPath()}/vedtak/med-lopende-bidrag-i-evnesprekk",
+        )
+
+        assertThat(nyttEndepunkt.statusCode).isEqualTo(HttpStatus.OK)
+        assertThat(gammeltEndepunkt.statusCode).isEqualTo(HttpStatus.OK)
+        assertThat(nyttEndepunkt.body).isEqualTo(gammeltEndepunkt.body)
+        assertThat(nyttEndepunkt.body?.ferdig).isTrue()
+    }
+
     @BeforeEach
     fun `init`() {
         // Sletter alle forekomster

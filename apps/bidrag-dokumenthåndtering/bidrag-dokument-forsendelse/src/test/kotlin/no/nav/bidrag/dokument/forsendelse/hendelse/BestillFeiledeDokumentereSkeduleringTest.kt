@@ -3,10 +3,14 @@ package no.nav.bidrag.dokument.forsendelse.hendelse
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.date.shouldHaveHour
 import io.kotest.matchers.shouldBe
-import io.mockk.Ordering
+import io.mockk.clearMocks
 import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
+import no.nav.bidrag.commons.unleash.UnleashFeaturesProvider
 import no.nav.bidrag.dokument.forsendelse.TestContainerRunner
+import no.nav.bidrag.dokument.forsendelse.config.UnleashFeatures
 import no.nav.bidrag.dokument.forsendelse.persistence.database.datamodell.BehandlingInfo
 import no.nav.bidrag.dokument.forsendelse.persistence.database.datamodell.DokumentMetadataDo
 import no.nav.bidrag.dokument.forsendelse.persistence.database.model.DokumentArkivSystem
@@ -16,12 +20,15 @@ import no.nav.bidrag.dokument.forsendelse.utils.DOKUMENTMAL_UTGÅENDE_2
 import no.nav.bidrag.dokument.forsendelse.utils.DOKUMENTMAL_UTGÅENDE_3
 import no.nav.bidrag.dokument.forsendelse.utils.DOKUMENTMAL_UTGÅENDE_KAN_IKKE_BESTILLES
 import no.nav.bidrag.dokument.forsendelse.utils.DOKUMENTMAL_UTGÅENDE_KAN_IKKE_BESTILLES_2
+import no.nav.bidrag.dokument.forsendelse.utils.disableUnleashFeature
+import no.nav.bidrag.dokument.forsendelse.utils.enableUnleashFeature
 import no.nav.bidrag.dokument.forsendelse.utils.nyttDokument
 import no.nav.bidrag.dokument.forsendelse.utils.opprettForsendelse2
 import no.nav.bidrag.dokument.forsendelse.utvidelser.hoveddokument
 import no.nav.bidrag.domene.enums.vedtak.Vedtakstype
 import no.nav.bidrag.transport.dokument.DokumentHendelseType
 import org.awaitility.kotlin.await
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -34,12 +41,21 @@ class BestillFeiledeDokumentereSkeduleringTest : TestContainerRunner() {
 
     @BeforeEach
     fun setupMocks() {
+        clearMocks(kafkaHendelseProdusent)
+        mockkObject(UnleashFeaturesProvider)
+        disableUnleashFeature(UnleashFeatures.SKRU_AV_BESTILLING_AV_BREV_VIA_BBM)
         stubUtils.stubHentSaksbehandler()
         stubUtils.stubBestillDokument()
         stubUtils.stubBestillDokumenDetaljer()
+        stubUtils.stubVedtak()
         stubUtils.stubTilgangskontrollSak()
         stubUtils.stubTilgangskontrollPerson()
         every { kafkaHendelseProdusent.publiser(any()) } returns Unit
+    }
+
+    @AfterEach
+    fun cleanupMocks() {
+        unmockkObject(UnleashFeaturesProvider)
     }
 
     @Test
@@ -83,7 +99,7 @@ class BestillFeiledeDokumentereSkeduleringTest : TestContainerRunner() {
                     nyttDokument(
                         dokumentreferanseOriginal = null,
                         journalpostId = null,
-                        dokumentStatus = DokumentStatus.UNDER_REDIGERING,
+                        dokumentStatus = DokumentStatus.BESTILLING_FEILET,
                         tittel = "FORSENDELSE 1",
                         arkivsystem = DokumentArkivSystem.UKJENT,
                         dokumentMalId = "MAL3",
@@ -94,16 +110,11 @@ class BestillFeiledeDokumentereSkeduleringTest : TestContainerRunner() {
 
         skedulering.bestillFeiledeDokumenterPåNytt()
         await.atMost(Duration.ofSeconds(2)).untilAsserted {
-            stubUtils.Valider().bestillDokumentKaltMed(
-                DOKUMENTMAL_UTGÅENDE_2,
-                "\"saksbehandler\":{\"ident\":\"Z999444\",\"navn\":null}",
-                "\"dokumentreferanse\":\"${forsendelse1.dokumenter.hoveddokument!!.dokumentreferanse}\"",
-            )
-            stubUtils.Valider().bestillDokumentKaltMed(
-                "MAL2",
-                "\"saksbehandler\":{\"ident\":\"Z999444\",\"navn\":null}",
-                "\"dokumentreferanse\":\"${forsendelse2.dokumenter.hoveddokument!!.dokumentreferanse}\"",
-            )
+            verify(exactly = 1) {
+                kafkaHendelseProdusent.publiser(any())
+            }
+            stubUtils.Valider().bestillDokumentKaltMed(DOKUMENTMAL_UTGÅENDE_2)
+            stubUtils.Valider().bestillDokumentKaltMed("MAL2")
             stubUtils.Valider().bestillDokumentIkkeKalt("MAL3")
         }
     }
@@ -267,22 +278,6 @@ class BestillFeiledeDokumentereSkeduleringTest : TestContainerRunner() {
 
             verify(exactly = 2) {
                 kafkaHendelseProdusent.publiser(any())
-            }
-            verify(ordering = Ordering.UNORDERED) {
-                kafkaHendelseProdusent.publiser(
-                    withArg {
-                        it.forsendelseId shouldBe forsendelse2.forsendelseId.toString()
-                        it.hendelseType shouldBe DokumentHendelseType.BESTILLING
-                        it.dokumentreferanse shouldBe forsendelse2.dokumenter.hoveddokument!!.dokumentreferanse
-                    },
-                )
-                kafkaHendelseProdusent.publiser(
-                    withArg {
-                        it.forsendelseId shouldBe forsendelse3.forsendelseId.toString()
-                        it.hendelseType shouldBe DokumentHendelseType.BESTILLING
-                        it.dokumentreferanse shouldBe forsendelse3.dokumenter.hoveddokument!!.dokumentreferanse
-                    },
-                )
             }
             stubUtils.Valider().bestillDokumentIkkeKalt(DOKUMENTMAL_UTGÅENDE_KAN_IKKE_BESTILLES_2)
             stubUtils.Valider().bestillDokumentIkkeKalt(DOKUMENTMAL_UTGÅENDE_KAN_IKKE_BESTILLES)

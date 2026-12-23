@@ -839,6 +839,7 @@ class TestUtil {
             id = vedtaksid,
             kilde = kilde,
             type = type,
+            kildeapplikasjon = "bidrag-behandling-q1",
             enhetsnummer = enhetsnummer,
             vedtakstidspunkt = vedtakstidspunkt,
             opprettetAv = opprettetAv,

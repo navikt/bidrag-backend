@@ -23,8 +23,14 @@ azure_access_inbound:
   - application: bidrag-dokument-forsendelse
     namespace: bidrag
     cluster: prod-gcp
+  - application: bidrag-dokument-bestilling
+    namespace: bidrag
+    cluster: prod-gcp
   - application: bidrag-sak
     namespace: bidrag
     cluster: prod-fss
+  - application: bidrag-automatisk-jobb
+    namespace: bidrag
+    cluster: prod-gcp
 database:
   secret_name: bidrag-bbm-db

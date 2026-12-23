@@ -435,13 +435,12 @@ fun BehandlingSimple.kanFatteVedtakBegrunnelse(kanBehandleSjekk: Boolean = true)
             return "Kan ikke fatte vedtak når det er lagt inn privat avtale for andre barn"
         }
     }
-
+    val sakerBp =
+        hentAlleSaker(bidragspliktig!!.ident).filter { !it.avsluttet }.filter {
+            it.saksnummer.verdi != saksnummer &&
+                it.bidragspliktig?.fødselsnummer?.verdi == bidragspliktig!!.ident
+        }
     if (!UnleashFeatures.BEHANDLE_BARNEBIDRAG_FLERE_SAKER.isEnabled) {
-        val sakerBp =
-            hentAlleSaker(bidragspliktig!!.ident).filter {
-                it.saksnummer.verdi != saksnummer &&
-                    it.bidragspliktig?.fødselsnummer?.verdi == bidragspliktig!!.ident
-            }
         val søknadsbarnIdenter = søknadsbarn.map { it.ident }
         val barnIAndreSaker =
             sakerBp
@@ -466,10 +465,8 @@ fun BehandlingSimple.kanFatteVedtakBegrunnelse(kanBehandleSjekk: Boolean = true)
             it.valutakode != Valutakode.NOK
         } == true
 
-    val saker = hentAlleSaker(bidragspliktig!!.ident).filter { !it.avsluttet }
-
     val harLøpendeBidrag = løpendeBidrag == null || løpendeBidrag.bidragssakerListe.isNotEmpty()
-    val harUtenlandsksakMedLøpendeBidrag = saker.any { it.kategori == Sakskategori.UTLAND } && harLøpendeBidrag
+    val harUtenlandsksakMedLøpendeBidrag = sakerBp.any { it.kategori == Sakskategori.UTLAND } && harLøpendeBidrag
     if ((harLøpendeBidragUtenlandskValuta || harUtenlandsksakMedLøpendeBidrag) && !UnleashFeatures.FATTE_VEDTAK_BARNEBIDRAG_UTENLANDSK_VALUTA.isEnabled) {
         return "Kan ikke fatte vedtak hvor BP har løpende bidrag med utenlandsk valuta"
     }
