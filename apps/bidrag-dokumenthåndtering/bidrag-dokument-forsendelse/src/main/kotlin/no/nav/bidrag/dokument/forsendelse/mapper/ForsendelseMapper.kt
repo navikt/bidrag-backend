@@ -6,6 +6,8 @@ import no.nav.bidrag.dokument.forsendelse.config.UnleashFeatures
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragBehandlingConsumer
 import no.nav.bidrag.dokument.forsendelse.consumer.BidragVedtakConsumer
 import no.nav.bidrag.dokument.forsendelse.consumer.dto.DokumentBestillingForespørsel
+import no.nav.bidrag.dokument.forsendelse.hendelse.MAKS_BESTILLINGSFORSØK_UNDER_PRODUKSJON
+import no.nav.bidrag.dokument.forsendelse.hendelse.MAKS_FEILEDE_BESTILLINGSFORSØK
 import no.nav.bidrag.dokument.forsendelse.model.Saksbehandler
 import no.nav.bidrag.dokument.forsendelse.model.alpha3LandkodeTilAlpha2
 import no.nav.bidrag.dokument.forsendelse.persistence.database.datamodell.Adresse
@@ -400,6 +402,21 @@ fun Forsendelse.tilForsendelseRespons(
             erSkjema = it.metadata.erSkjema(),
             dokumentDato = it.dokumentDato,
             status = it.tilDokumentStatusTo(),
+            bestillingHindretAv = it.metadata.hentBestillingHindretAv(),
+            antallNyeBestillingsforsøk = it.metadata.hentDokumentBestiltAntallGanger(),
+            sisteNyeBestillingsforsøk = it.metadata.hentBestiltTidspunkt(),
+            bestillingsløsning = it.metadata.hentBestillingsløsning(),
+            automatiskeBestillingsforsøkAvsluttet =
+            it.metadata.hentBestillingHindretAv() == null &&
+                when (it.dokumentStatus) {
+                    DokumentStatus.IKKE_BESTILT, DokumentStatus.BESTILLING_FEILET ->
+                        it.metadata.hentDokumentBestiltAntallGanger() >= MAKS_FEILEDE_BESTILLINGSFORSØK
+
+                    DokumentStatus.UNDER_PRODUKSJON ->
+                        it.metadata.hentDokumentBestiltAntallGanger() >= MAKS_BESTILLINGSFORSØK_UNDER_PRODUKSJON
+
+                    else -> false
+                },
         )
     },
 )

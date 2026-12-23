@@ -3,6 +3,7 @@ package no.nav.bidrag.vedtak.service
 import io.mockk.every
 import io.mockk.mockkObject
 import no.nav.bidrag.commons.service.organisasjon.SaksbehandlernavnProvider
+import no.nav.bidrag.domene.enums.grunnlag.Grunnlagstype
 import no.nav.bidrag.domene.enums.vedtak.Beslutningstype
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Innkrevingstype
@@ -15,10 +16,12 @@ import no.nav.bidrag.transport.behandling.vedtak.request.HentManuelleVedtakReque
 import no.nav.bidrag.transport.behandling.vedtak.request.HentVedtakForStønadRequest
 import no.nav.bidrag.transport.behandling.vedtak.request.OpprettEngangsbeløpRequestDto
 import no.nav.bidrag.vedtak.BidragVedtakTest
+import no.nav.bidrag.vedtak.TestUtil.Companion.byggEngangsbeløp
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggOppdaterVedtakMedMismatchEngangsbeløp
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggOppdaterVedtakMedMismatchPeriode
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggOppdaterVedtakMedMismatchStønadsendring
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggOppdaterVedtakMedMismatchVedtak
+import no.nav.bidrag.vedtak.TestUtil.Companion.byggVedtak
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggVedtakEngangsbeløpUtenReferanseRequest
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggVedtakMedDuplikateReferanserRequest
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggVedtakRequest
@@ -29,6 +32,8 @@ import no.nav.bidrag.vedtak.TestUtil.Companion.byggVedtaksforslagMedOppdatertInn
 import no.nav.bidrag.vedtak.TestUtil.Companion.byggVedtaksforslagRequest
 import no.nav.bidrag.vedtak.exception.custom.GrunnlagsdataManglerException
 import no.nav.bidrag.vedtak.exception.custom.VedtaksdataMatcherIkkeException
+import no.nav.bidrag.vedtak.persistence.entity.Grunnlag
+import no.nav.bidrag.vedtak.persistence.entity.Vedtak
 import no.nav.bidrag.vedtak.persistence.repository.BehandlingsreferanseRepository
 import no.nav.bidrag.vedtak.persistence.repository.EngangsbeløpGrunnlagRepository
 import no.nav.bidrag.vedtak.persistence.repository.EngangsbeløpRepository
@@ -95,6 +100,149 @@ class VedtakServiceTest {
 
     @Autowired
     private lateinit var vedtakRepository: VedtakRepository
+
+    @Test
+    fun `skal bare hente vedtak med komplett 2A-kjede for løpende bidrag`() {
+        // Given
+        val komplett2A = vedtakRepository.save(byggVedtak(vedtaksid = 0))
+        lagreGrunnlagKjede(
+            vedtak = komplett2A,
+            sumReferanse = "sum_2A",
+            komponentReferanse = "komponent_2A",
+            periodeReferanse = "periode_2A",
+        )
+
+        val nesteKomplett2A = vedtakRepository.save(
+            byggVedtak(vedtaksid = 0).apply {
+                vedtakstidspunkt = java.time.LocalDateTime.of(2026, 5, 1, 0, 0)
+            },
+        )
+        lagreGrunnlagKjede(
+            vedtak = nesteKomplett2A,
+            sumReferanse = "neste_sum_2A",
+            komponentReferanse = "neste_komponent_2A",
+            periodeReferanse = "neste_periode_2A",
+        )
+
+        val bare2B = vedtakRepository.save(byggVedtak(vedtaksid = 0))
+        lagreGrunnlagKjede(
+            vedtak = bare2B,
+            sumReferanse = "sum",
+            komponentReferanse = "komponent",
+            periodeReferanse = "periode",
+        )
+
+        val ufullstendig2A = vedtakRepository.save(byggVedtak(vedtaksid = 0))
+        grunnlagRepository.save(
+            Grunnlag(
+                referanse = "sum_uten_lopende_2A",
+                vedtak = ufullstendig2A,
+                type = Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING.name,
+                innhold = "{}",
+            ),
+        )
+
+        val vedtaksforslag = vedtakRepository.save(byggVedtak(vedtaksid = 0).apply { vedtakstidspunkt = null })
+        lagreGrunnlagKjede(
+            vedtak = vedtaksforslag,
+            sumReferanse = "forslag_sum_2A",
+            komponentReferanse = "forslag_komponent_2A",
+            periodeReferanse = "forslag_periode_2A",
+        )
+
+        val særbidragMedLøpende = vedtakRepository.save(byggVedtak(vedtaksid = 0))
+        engangsbeløpRepository.save(
+            byggEngangsbeløp(engangsbeløpId = 0, type = Engangsbeløptype.SÆRBIDRAG.name).copy(vedtak = særbidragMedLøpende),
+        )
+        grunnlagRepository.save(
+            Grunnlag(
+                referanse = "lopende_bidrag_saerbidrag",
+                vedtak = særbidragMedLøpende,
+                type = Grunnlagstype.LØPENDE_BIDRAG.name,
+                innhold = "{}",
+            ),
+        )
+
+        val gebyrMedLøpende = vedtakRepository.save(byggVedtak(vedtaksid = 0))
+        engangsbeløpRepository.save(
+            byggEngangsbeløp(engangsbeløpId = 0, type = Engangsbeløptype.GEBYR_SKYLDNER.name).copy(vedtak = gebyrMedLøpende),
+        )
+        grunnlagRepository.save(
+            Grunnlag(
+                referanse = "lopende_bidrag_gebyr",
+                vedtak = gebyrMedLøpende,
+                type = Grunnlagstype.LØPENDE_BIDRAG.name,
+                innhold = "{}",
+            ),
+        )
+
+        // When
+        val resultat = grunnlagRepository.hentVedtaksiderForValideringAvLøpendeBidrag(
+            fraVedtaksid = 0,
+            fraVedtakstidspunkt = null,
+            limit = 100,
+        )
+
+        // Then
+        assertThat(resultat.filter { it.harLøpendeBidrag }.map { it.vedtaksid })
+            .containsExactly(komplett2A.id, nesteKomplett2A.id, særbidragMedLøpende.id)
+        assertThat(resultat.map { it.vedtaksid })
+            .containsExactly(komplett2A.id, nesteKomplett2A.id, bare2B.id, ufullstendig2A.id, vedtaksforslag.id, særbidragMedLøpende.id, gebyrMedLøpende.id)
+        assertThat(
+            grunnlagRepository.hentVedtaksiderForValideringAvLøpendeBidrag(
+                fraVedtaksid = komplett2A.id,
+                fraVedtakstidspunkt = null,
+                limit = 100,
+            ).filter { it.harLøpendeBidrag }.map { it.vedtaksid },
+        ).containsExactly(nesteKomplett2A.id, særbidragMedLøpende.id)
+        assertThat(
+            grunnlagRepository.hentVedtaksiderForValideringAvLøpendeBidrag(
+                fraVedtaksid = 0,
+                fraVedtakstidspunkt = java.time.LocalDateTime.of(2026, 5, 1, 0, 0),
+                limit = 1,
+            ).map { it.vedtaksid },
+        ).containsExactly(nesteKomplett2A.id)
+        val tomtVindu = vedtakService.hentVedtaksiderForValideringAvLøpendeBidrag(nesteKomplett2A.id, null, 3)
+        assertThat(tomtVindu.vedtaksider).isEmpty()
+        assertThat(tomtVindu.sistSkannetVedtaksid).isEqualTo(vedtaksforslag.id)
+        assertThat(tomtVindu.ferdig).isFalse()
+        val nesteVindu = vedtakService.hentVedtaksiderForValideringAvLøpendeBidrag(vedtaksforslag.id, null, 10)
+        assertThat(nesteVindu.vedtaksider).containsExactly(særbidragMedLøpende.id)
+        assertThat(nesteVindu.sistSkannetVedtaksid).isEqualTo(gebyrMedLøpende.id)
+        assertThat(vedtakService.hentVedtaksiderForValideringAvLøpendeBidrag(gebyrMedLøpende.id, null, 10).ferdig).isTrue()
+    }
+
+    private fun lagreGrunnlagKjede(
+        vedtak: Vedtak,
+        sumReferanse: String,
+        komponentReferanse: String,
+        periodeReferanse: String,
+    ) {
+        grunnlagRepository.saveAll(
+            listOf(
+                Grunnlag(
+                    referanse = sumReferanse,
+                    vedtak = vedtak,
+                    type = Grunnlagstype.DELBEREGNING_SUM_BIDRAG_TIL_FORDELING.name,
+                    innhold = "{}",
+                    grunnlagsreferanseListe = listOf(komponentReferanse),
+                ),
+                Grunnlag(
+                    referanse = komponentReferanse,
+                    vedtak = vedtak,
+                    type = Grunnlagstype.DELBEREGNING_BIDRAG_TIL_FORDELING_LØPENDE_BIDRAG.name,
+                    innhold = "{}",
+                    grunnlagsreferanseListe = listOf(periodeReferanse),
+                ),
+                Grunnlag(
+                    referanse = periodeReferanse,
+                    vedtak = vedtak,
+                    type = Grunnlagstype.LØPENDE_BIDRAG_PERIODE.name,
+                    innhold = "{}",
+                ),
+            ),
+        )
+    }
 
     @BeforeEach
     fun `init`() {

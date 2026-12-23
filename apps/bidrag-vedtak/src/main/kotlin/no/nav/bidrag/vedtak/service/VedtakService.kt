@@ -90,6 +90,31 @@ class VedtakService(
 
     fun hentAlleVedtaksforslagIder(limit: Int): List<Int> = persistenceService.hentAlleVedtaksforslagIder(limit)
 
+    fun hentVedtaksiderForValideringAvLøpendeBidrag(
+        fraVedtaksid: Int,
+        fraVedtakstidspunkt: LocalDateTime?,
+        limit: Int,
+    ): VedtaksiderForValideringAvLøpendeBidrag {
+        val gyldigLimit = limit.coerceIn(1, 100000)
+        val vedtaksider = persistenceService.hentVedtaksiderForValideringAvLøpendeBidrag(
+            fraVedtaksid,
+            fraVedtakstidspunkt,
+            gyldigLimit,
+        )
+        if (vedtaksider.isEmpty()) return VedtaksiderForValideringAvLøpendeBidrag(ferdig = true)
+
+        return VedtaksiderForValideringAvLøpendeBidrag(
+            vedtaksider = vedtaksider.filter { it.harLøpendeBidrag }.map { it.vedtaksid },
+            sistSkannetVedtaksid = vedtaksider.last().vedtaksid,
+        )
+    }
+
+    data class VedtaksiderForValideringAvLøpendeBidrag(
+        val vedtaksider: List<Int> = emptyList(),
+        val sistSkannetVedtaksid: Int? = null,
+        val ferdig: Boolean = false,
+    )
+
     // Opprett vedtak (alle tabeller)
     fun opprettVedtak(vedtakRequest: OpprettVedtakRequestDto, vedtaksforslag: Boolean): OpprettVedtakResponseDto {
         // Hent saksbehandlerident (opprettetAv) og kildeapplikasjon fra token. + Navn på saksbehandler (opprettetAvNavn) fra bidrag-organisasjon.

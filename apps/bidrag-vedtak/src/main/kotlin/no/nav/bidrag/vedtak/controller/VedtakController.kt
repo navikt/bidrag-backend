@@ -9,6 +9,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import jakarta.validation.Valid
+import jakarta.validation.constraints.Max
+import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotNull
 import no.nav.bidrag.commons.util.sanitizeForLog
 import no.nav.bidrag.commons.util.secureLogger
@@ -23,6 +25,7 @@ import no.nav.bidrag.vedtak.exception.custom.ConflictException
 import no.nav.bidrag.vedtak.service.VedtakService
 import no.nav.bidrag.vedtak.util.VedtakUtil.Companion.tilJson
 import no.nav.security.token.support.core.api.Protected
+import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
@@ -33,6 +36,7 @@ import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.time.LocalDate
 
 @RestController
 @Protected
@@ -377,6 +381,35 @@ class VedtakController(private val vedtakService: VedtakService) {
         return ResponseEntity(respons, HttpStatus.OK)
     }
 
+    @GetMapping(HENT_VEDTAKSIDER_FOR_VALIDERING_AV_LØPENDE_BIDRAG, HENT_VEDTAKSIDER_MED_LØPENDE_BIDRAG_I_EVNESPREKK)
+    @Operation(
+        security = [SecurityRequirement(name = "bearer-key")],
+        summary = "Henter vedtaksider for validering av løpende bidrag",
+    )
+    fun hentVedtaksiderForValideringAvLøpendeBidrag(
+        @RequestParam(required = false, defaultValue = "0")
+        @Min(0)
+        fraVedtaksid: Int = 0,
+        @RequestParam(required = false)
+        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+        fraVedtakstidspunkt: LocalDate? = null,
+        @RequestParam(required = false, defaultValue = "50000")
+        @Min(1)
+        @Max(100000)
+        scanSize: Int = 50000,
+    ): ResponseEntity<VedtakService.VedtaksiderForValideringAvLøpendeBidrag> {
+        val resultat = vedtakService.hentVedtaksiderForValideringAvLøpendeBidrag(
+            fraVedtaksid = fraVedtaksid,
+            fraVedtakstidspunkt = fraVedtakstidspunkt?.atStartOfDay(),
+            limit = scanSize,
+        )
+        LOGGER.info {
+            "Fant ${resultat.vedtaksider.size} vedtaksider for validering av løpende bidrag " +
+                "etter fraVedtaksid=$fraVedtaksid til sistSkannetVedtaksid=${resultat.sistSkannetVedtaksid}"
+        }
+        return ResponseEntity(resultat, HttpStatus.OK)
+    }
+
     companion object {
         const val OPPRETT_VEDTAK = "/vedtak/"
         const val HENT_VEDTAK = "/vedtak/{vedtaksid}"
@@ -388,6 +421,8 @@ class VedtakController(private val vedtakService: VedtakService) {
         const val HENT_ALLE_VEDTAKSFORSLAG = "/vedtaksforslag/alle"
         const val VEDTAKSFORSLAG = "/vedtaksforslag/{vedtaksid}"
         const val HENT_MANUELLE_VEDTAK = "/vedtak/hent-manuelle-vedtak"
+        const val HENT_VEDTAKSIDER_FOR_VALIDERING_AV_LØPENDE_BIDRAG = "/vedtak/validering-lopende-bidrag"
+        const val HENT_VEDTAKSIDER_MED_LØPENDE_BIDRAG_I_EVNESPREKK = "/vedtak/med-lopende-bidrag-i-evnesprekk"
         private val LOGGER = KotlinLogging.logger {}
     }
 }

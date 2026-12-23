@@ -844,6 +844,7 @@ fun List<GrunnlagDto>.finnDelberegningBidragsevne(periode: VedtakPeriodeReferans
     if (periode.typeBehandling != TypeBehandling.BIDRAG || periode.resultatKode?.erDirekteAvslag() == true) return null
     val sluttberegningGrunnlag = finnSluttberegningIReferanser(periode.grunnlagReferanseListe) ?: return null
     val sluttberegning = byggSluttberegningBarnebidragDetaljer(periode.grunnlagReferanseListe)!!
+    if (sluttberegningGrunnlag.innhold.get("uendretBidrag")?.asBoolean() == true) return null
     val delberegningBidragsevne = finnOgKonverterGrunnlagSomErReferertAv<DelberegningBidragsevne>(Grunnlagstype.DELBEREGNING_BIDRAGSEVNE, sluttberegningGrunnlag).first()
     val delberegningBoforhold = finnOgKonverterGrunnlagSomErReferertAv<DelberegningBoforhold>(Grunnlagstype.DELBEREGNING_BOFORHOLD, delberegningBidragsevne.grunnlag).first()
     val delberegningVoksneIHusstand = finnOgKonverterGrunnlagSomErReferertAv<DelberegningVoksneIHusstand>(Grunnlagstype.DELBEREGNING_VOKSNE_I_HUSSTAND, delberegningBoforhold.grunnlag).first()

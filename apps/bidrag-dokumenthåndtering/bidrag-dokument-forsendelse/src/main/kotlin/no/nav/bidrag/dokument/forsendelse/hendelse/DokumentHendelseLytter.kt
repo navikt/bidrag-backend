@@ -165,6 +165,9 @@ class DokumentHendelseLytter(
                             if (erKvitteringForProdusertDokument(it, hendelse)) {
                                 metadata.lagreProdusertTidspunkt(LocalDateTime.now())
                             }
+                            if (hendelse.status in listOf(DokumentStatusDto.UNDER_REDIGERING, DokumentStatusDto.FERDIGSTILT, DokumentStatusDto.AVBRUTT)) {
+                                metadata.lagreBestillingHindretAv(null)
+                            }
                             metadata.copy()
                         },
                         ferdigstiltTidspunkt = if (hendelse.status == DokumentStatusDto.FERDIGSTILT) LocalDateTime.now() else null,

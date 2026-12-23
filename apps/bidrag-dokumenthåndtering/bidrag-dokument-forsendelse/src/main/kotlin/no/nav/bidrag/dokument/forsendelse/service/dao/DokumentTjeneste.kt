@@ -85,7 +85,7 @@ class DokumentTjeneste(
     )
 
     private fun bestillDokumentHvisNødvendig(dokument: Dokument) {
-        if (dokument.dokumentStatus == DokumentStatus.IKKE_BESTILT) {
+        if (dokument.dokumentStatus == DokumentStatus.IKKE_BESTILT && dokument.metadata.hentBestillingHindretAv() == null) {
             dokumentBestillingService.bestill(dokument.forsendelse.forsendelseId!!, dokument.dokumentreferanse)
         }
     }
