@@ -170,7 +170,7 @@
   {
     "kode": "BI01G01",
     "tittel": "Vedtak innkreving av bidragsgjeld",
-    "type": "VEDTAK_UTEN_GRUNNLAG",
+    "type": "VEDTAK_UTEN_BEREGNING",
     "enabled": false,
     "støttetSpråk": [
       "NB"
@@ -179,7 +179,7 @@
   {
     "kode": "BI01G02",
     "tittel": "Vedtak innkreving opphør",
-    "type": "VEDTAK_UTEN_GRUNNLAG",
+    "type": "VEDTAK_UTEN_BEREGNING",
     "enabled": false,
     "støttetSpråk": [
       "NB"
@@ -820,7 +820,7 @@
   {
     "kode": "BI01F50",
     "tittel": "Klage - vedtak ettergivelse gjeld",
-    "type": "VEDTAK_UTEN_GRUNNLAG",
+    "type": "VEDTAK_UTEN_BEREGNING",
     "enabled": false,
     "inneholderData": [
       "ROLLER",
@@ -833,7 +833,7 @@
   {
     "kode": "BI01F01",
     "tittel": "Vedtak ettergivelse innvilget",
-    "type": "VEDTAK_UTEN_GRUNNLAG",
+    "type": "VEDTAK_UTEN_BEREGNING",
     "enabled": false,
     "inneholderData": [
       "ROLLER",
@@ -846,7 +846,7 @@
   {
     "kode": "BI01F02",
     "tittel": "Vedtak ettergivelse avslag",
-    "type": "VEDTAK_UTEN_GRUNNLAG",
+    "type": "VEDTAK_UTEN_BEREGNING",
     "enabled": false,
     "inneholderData": [
       "ROLLER",
