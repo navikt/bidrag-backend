@@ -207,7 +207,7 @@ class ValiderBeregningService(
         særbidrag: EngangsbeløpDto,
         beregningsperiode: ÅrMånedsperiode,
     ): SærbidragBeregningAvvik {
-        val grunnlagsliste = vedtak.grunnlagListe.filterNot { it.erGrunnlagFraBeregning() && it.type != Grunnlagstype.DELBEREGNING_UTGIFT }
+        val grunnlagsliste = vedtak.grunnlagListe.filterNot { it.erGrunnlagFraBeregning() && it.type !in listOf(Grunnlagstype.DELBEREGNING_UTGIFT, Grunnlagstype.SÆRBIDRAG_RIMELIG_Å_INNVILGE) }
         val søknadsbarn = grunnlagsliste.firstOrNull {
             it.type == Grunnlagstype.PERSON_SØKNADSBARN && it.personObjekt.ident == særbidrag.kravhaver
         } ?: error("Finner ikke søknadsbarn i vedtakets grunnlagsliste for særbidragsberegning")
