@@ -1,7 +1,6 @@
 package no.nav.bidrag.arbeidsflyt.service
 
 import io.github.oshai.kotlinlogging.KotlinLogging
-import no.nav.bidrag.arbeidsflyt.UnleashFeatures
 import no.nav.bidrag.arbeidsflyt.consumer.BidragBBMConsumer
 import no.nav.bidrag.arbeidsflyt.consumer.BidragBehandlingConsumer
 import no.nav.bidrag.arbeidsflyt.consumer.BidragOppgaveConsumer
@@ -23,11 +22,6 @@ import java.time.LocalDateTime
 
 private val LOGGER = KotlinLogging.logger {}
 
-enum class SakHendelseResultat {
-    FERDIG,
-    VENTER_PÅ_FLYTTING,
-}
-
 @Service
 class BehandleSakHendelseService(
     private val sakConsumer: BidragSakConsumer,
@@ -37,24 +31,17 @@ class BehandleSakHendelseService(
     private val sakRepository: SakRepository,
 ) {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    fun behandleHendelse(hendelse: SakHendelse): SakHendelseResultat {
+    fun behandleHendelse(hendelse: SakHendelse) {
         val saksnummer = hendelse.saksnummer.verdi
         val eierfogd = sakConsumer.hentSakUtenCache(saksnummer).eierfogd.verdi
-        val resultat = if (UnleashFeatures.SAKSHENDELSER.isEnabled) {
-            flyttOppgaverTilEierfogd(saksnummer, eierfogd, hendelse.sporing)
-            SakHendelseResultat.FERDIG
-        } else {
-            lagreEierfogdUtenFlytting(saksnummer, eierfogd, hendelse.sporing)
-        }
+        flyttOppgaverTilEierfogd(saksnummer, eierfogd, hendelse.sporing)
         if (hendelse.hendelsestype == SakKafkaHendelsestype.OPPRETTELSE) {
-            check(resultat == SakHendelseResultat.FERDIG) { "Opprettelse av oppgave i sak $saksnummer venter på flytting" }
             bidragOppgaveConsumer.opprettSøknadsoppgave(
                 saksnummer = saksnummer,
                 brukerident = hendelse.sporing?.brukerident,
                 enhetsnummer = hendelse.sporing?.enhetsnummer,
             )
         }
-        return resultat
     }
 
     private fun flyttOppgaverTilEierfogd(saksnummer: String, eierfogd: String, sporing: Sporingsdata?) {
@@ -88,28 +75,6 @@ class BehandleSakHendelseService(
         .filter { it.tilgangTomDato?.isBefore(LocalDate.now().minusDays(1)) == false }
         .maxByOrNull { it.tilgangId }
         ?.enhetsnummer
-
-    private fun lagreEierfogdUtenFlytting(saksnummer: String, eierfogd: String, sporing: Sporingsdata?): SakHendelseResultat {
-        val lagretSak = sakRepository.findBySaksnummer(saksnummer)
-        if (lagretSak == null) {
-            sakRepository.save(Sak(saksnummer = saksnummer, eierfogd = eierfogd))
-            return SakHendelseResultat.FERDIG
-        }
-
-        val harVentendeFlytting = lagretSak.flytterFraEierfogder.isNotEmpty()
-        val resultat = if (harVentendeFlytting) SakHendelseResultat.VENTER_PÅ_FLYTTING else SakHendelseResultat.FERDIG
-        if (lagretSak.eierfogd == eierfogd) return resultat
-
-        val fraEnheter = if (harVentendeFlytting) lagretSak.flytterFraEierfogder + lagretSak.eierfogd else emptySet()
-        lagre(
-            lagretSak.copy(
-                eierfogd = eierfogd,
-                flytterFraEierfogder = fraEnheter,
-                sporing = if (harVentendeFlytting) sporing else null,
-            ),
-        )
-        return resultat
-    }
 
     private fun lagre(sak: Sak): Sak = sakRepository.save(sak.copy(endretTidspunkt = LocalDateTime.now()))
 }

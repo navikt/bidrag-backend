@@ -7,7 +7,6 @@ enum class UnleashFeatures(
     val featureName: String,
     defaultValue: Boolean,
 ) {
-    SAKSHENDELSER("arbeidsflyt.sakshendelser", false),
     ;
 
     private var defaultValue = false
