@@ -8,9 +8,11 @@ import no.nav.bidrag.automatiskjobb.BidragAutomatiskJobb
 import no.nav.bidrag.automatiskjobb.persistence.entity.LøpendeBidragAndreBarnData
 import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningAvvikData
 import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderBeregningResultatData
+import no.nav.bidrag.automatiskjobb.persistence.entity.ValiderSærbidragBeregningData
 import no.nav.bidrag.automatiskjobb.persistence.entity.enums.ValiderBeregningStatus
 import no.nav.bidrag.automatiskjobb.service.ValiderBeregningPersistenceService
 import no.nav.bidrag.commons.unleash.UnleashFeaturesProvider
+import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
@@ -94,6 +96,11 @@ class ValiderBeregningRepositoryTest {
                     bpEvne = BigDecimal("6000.00"),
                     evnesprekk = false,
                     beregnetBeløp = BigDecimal("4000.00"),
+                    særbidragBeregning = ValiderSærbidragBeregningData(
+                        periode = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 6)),
+                        beløp = BigDecimal("1200.0"),
+                        resultatkode = Resultatkode.SÆRBIDRAG_INNVILGET,
+                    ),
                 ),
                 nyBeregning = ValiderBeregningResultatData(
                     løpendeBidragAndreBarn = listOf(
@@ -113,6 +120,11 @@ class ValiderBeregningRepositoryTest {
                     bpEvne = BigDecimal("5000.00"),
                     evnesprekk = true,
                     beregnetBeløp = BigDecimal("3500.00"),
+                    særbidragBeregning = ValiderSærbidragBeregningData(
+                        periode = ÅrMånedsperiode(YearMonth.of(2025, 1), YearMonth.of(2025, 6)),
+                        beløp = BigDecimal("1300.0"),
+                        resultatkode = Resultatkode.SÆRBIDRAG_INNVILGET,
+                    ),
                 ),
                 sumBeregnetTotalbidragDiff = BigDecimal("-700.00"),
                 beregnetBeløpDiff = BigDecimal("-500.00"),
@@ -142,7 +154,7 @@ class ValiderBeregningRepositoryTest {
     }
 
     @Test
-    fun `skal deserialisere avvik med null-felter og minimal jsonb`() {
+    fun `skal deserialisere eldre særbidragformat med null-felter og minimal jsonb`() {
         // Given
         val avvikMedNull = listOf(
             ValiderBeregningAvvikData(
@@ -178,12 +190,35 @@ class ValiderBeregningRepositoryTest {
             )
             """.trimIndent(),
         ).executeUpdate()
+        entityManager.createNativeQuery(
+            """
+            INSERT INTO valider_beregning (vedtaksid, saksnummer, status, avvik)
+            VALUES (
+                104,
+                '{2400005}',
+                'AVVIK',
+                '[{
+                    "periode":{"fom":"2025-02","til":"2025-03"},
+                    "saksnummer":"2300012",
+                    "gjeldendeVedtak":{"særbidragBeregning":[
+                        {"periode":{"fom":"2025-02","til":"2025-03"},"beløp":1200.00,"resultatkode":"SÆRBIDRAG_INNVILGET"},
+                        {"periode":{"fom":"2025-02","til":"2025-03"},"beløp":9999.00,"resultatkode":"SÆRBIDRAG_INNVILGET"}
+                    ]},
+                    "nyBeregning":{"særbidragBeregning":[
+                        {"periode":{"fom":"2025-02","til":"2025-03"},"beløp":1300.00,"resultatkode":"SÆRBIDRAG_INNVILGET"},
+                        {"periode":{"fom":"2025-02","til":"2025-03"},"beløp":9999.00,"resultatkode":"SÆRBIDRAG_INNVILGET"}
+                    ]}
+                }]'::jsonb
+            )
+            """.trimIndent(),
+        ).executeUpdate()
         entityManager.flush()
         entityManager.clear()
 
         // When
         val medNull = validerBeregningRepository.findByVedtaksid(101)
         val minimalRad = validerBeregningRepository.findByVedtaksid(102)
+        val eldreSærbidragFormat = validerBeregningRepository.findByVedtaksid(104)
 
         // Then
         medNull.shouldNotBeNull()
@@ -193,6 +228,9 @@ class ValiderBeregningRepositoryTest {
         minimalRad.avvik.first().saksnummer shouldBe "2300011"
         minimalRad.avvik.first().stønadstype shouldBe null
         minimalRad.avvik.first().gjeldendeVedtak.løpendeBidragAndreBarn shouldBe emptyList()
+        eldreSærbidragFormat.shouldNotBeNull()
+        eldreSærbidragFormat.avvik.single().gjeldendeVedtak.særbidragBeregning?.beløp?.compareTo(BigDecimal("1200.00")) shouldBe 0
+        eldreSærbidragFormat.avvik.single().nyBeregning.særbidragBeregning?.beløp?.compareTo(BigDecimal("1300.00")) shouldBe 0
     }
 
     @Test

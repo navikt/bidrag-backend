@@ -2,6 +2,11 @@ package no.nav.bidrag.automatiskjobb.persistence.entity
 
 import com.fasterxml.jackson.annotation.JsonAlias
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+import com.fasterxml.jackson.core.JsonParser
+import com.fasterxml.jackson.databind.DeserializationContext
+import com.fasterxml.jackson.databind.JsonDeserializer
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -10,6 +15,7 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import no.nav.bidrag.automatiskjobb.persistence.entity.enums.ValiderBeregningStatus
+import no.nav.bidrag.domene.enums.beregning.Resultatkode
 import no.nav.bidrag.domene.enums.beregning.Samværsklasse
 import no.nav.bidrag.domene.enums.vedtak.Engangsbeløptype
 import no.nav.bidrag.domene.enums.vedtak.Stønadstype
@@ -71,6 +77,32 @@ data class ValiderBeregningResultatData(
     val bpEvne: BigDecimal? = null,
     val evnesprekk: Boolean? = null,
     val beregnetBeløp: BigDecimal? = null,
+    @JsonDeserialize(using = ValiderSærbidragBeregningDataDeserializer::class)
+    val særbidragBeregning: ValiderSærbidragBeregningData? = null,
+    val manglerVurderingAvRimeligÅInnvilge: Boolean? = null,
+)
+
+class ValiderSærbidragBeregningDataDeserializer : JsonDeserializer<ValiderSærbidragBeregningData>() {
+    override fun deserialize(
+        parser: JsonParser,
+        context: DeserializationContext,
+    ): ValiderSærbidragBeregningData? {
+        val node = parser.codec.readTree<JsonNode>(parser)
+        val resultat = if (node.isArray) node.firstOrNull() else node
+        return if (resultat == null || resultat.isNull) {
+            null
+        } else {
+            context.readTreeAsValue(resultat, ValiderSærbidragBeregningData::class.java)
+        }
+    }
+}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class ValiderSærbidragBeregningData(
+    val periode: ÅrMånedsperiode,
+    val beløp: BigDecimal?,
+    val resultatkode: Resultatkode,
+    val manglerVurderingAvRimeligÅInnvilge: Boolean? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -88,6 +120,7 @@ data class ValiderBeregningAvvikData(
     val sumBeregnetTotalbidragDiff: BigDecimal? = null,
     val beregnetBeløpDiff: BigDecimal? = null,
     val beregningFeilmelding: String? = null,
+    val manglerVurderingAvRimeligÅInnvilge: Boolean? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
