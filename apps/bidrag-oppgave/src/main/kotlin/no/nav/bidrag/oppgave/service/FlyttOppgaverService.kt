@@ -2,9 +2,6 @@ package no.nav.bidrag.oppgave.service
 
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.micrometer.core.instrument.MeterRegistry
-import java.time.Clock
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.MappeDto
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.OppgaveClient
 import no.nav.bidrag.oppgave.consumer.oppgaveapi.model.FellesKodeverkTema
@@ -18,6 +15,9 @@ import org.springframework.http.HttpStatus
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClientException
 import org.springframework.web.server.ResponseStatusException
+import java.time.Clock
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
 private val LOGGER = KotlinLogging.logger {}
 private const val METRIKK = "bidrag.oppgaver.enhetsbytte"
