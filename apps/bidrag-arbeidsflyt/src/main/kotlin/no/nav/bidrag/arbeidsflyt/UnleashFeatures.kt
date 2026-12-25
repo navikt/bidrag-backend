@@ -7,7 +7,6 @@ enum class UnleashFeatures(
     val featureName: String,
     defaultValue: Boolean,
 ) {
-    DEBUG_LOGGING("debug_logging", false),
     ;
 
     private var defaultValue = false

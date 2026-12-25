@@ -4,11 +4,13 @@ import com.github.tomakehurst.wiremock.client.WireMock
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
 import com.github.tomakehurst.wiremock.client.WireMock.get
 import com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor
+import com.github.tomakehurst.wiremock.client.WireMock.patch
 import com.github.tomakehurst.wiremock.client.WireMock.patchRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.stubFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo
 import com.github.tomakehurst.wiremock.client.WireMock.verify
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -17,11 +19,17 @@ import no.nav.bidrag.arbeidsflyt.dto.METADATA_NØKKEL_BEHANDLING_ID
 import no.nav.bidrag.arbeidsflyt.dto.METADATA_NØKKEL_SØKNAD_ID
 import no.nav.bidrag.arbeidsflyt.dto.OppgaveData
 import no.nav.bidrag.arbeidsflyt.dto.OppgaveStatus
+import no.nav.bidrag.arbeidsflyt.hendelse.dto.OppgaveKafkaHendelse
 import no.nav.bidrag.arbeidsflyt.persistence.entity.Behandling
+import no.nav.bidrag.arbeidsflyt.persistence.entity.BehandlingOppgave
+import no.nav.bidrag.arbeidsflyt.persistence.entity.BehandlingOppgaveDetaljer
 import no.nav.bidrag.arbeidsflyt.persistence.repository.BehandlingRepository
 import no.nav.bidrag.arbeidsflyt.service.BehandleBehandlingHendelseService
+import no.nav.bidrag.arbeidsflyt.service.BehandleOppgaveHendelseService
+import no.nav.bidrag.arbeidsflyt.utils.createOppgave
 import no.nav.bidrag.arbeidsflyt.utils.enableUnleashFeature
 import no.nav.bidrag.arbeidsflyt.utils.opprettSakForBehandling
+import no.nav.bidrag.arbeidsflyt.utils.toHendelse
 import no.nav.bidrag.domene.enums.behandling.Behandlingstatus
 import no.nav.bidrag.domene.enums.behandling.Behandlingstema
 import no.nav.bidrag.domene.enums.behandling.Behandlingstype
@@ -39,12 +47,15 @@ import no.nav.bidrag.transport.behandling.hendelse.BehandlingHendelse
 import no.nav.bidrag.transport.behandling.hendelse.BehandlingHendelseBarn
 import no.nav.bidrag.transport.behandling.hendelse.BehandlingHendelseType
 import no.nav.bidrag.transport.behandling.hendelse.BehandlingStatusType
-import no.nav.bidrag.transport.dokument.Sporingsdata
+import no.nav.bidrag.transport.felles.Sporingsdata
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
+import org.springframework.transaction.annotation.Propagation
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.client.HttpServerErrorException
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -55,6 +66,9 @@ import java.time.LocalDateTime
 internal class BehandlingHendelseFFOverforingTest : AbstractBehandleHendelseTest() {
     @Autowired
     lateinit var behandleHendelseService: BehandleBehandlingHendelseService
+
+    @Autowired
+    lateinit var behandleOppgaveHendelseService: BehandleOppgaveHendelseService
 
     @Autowired
     lateinit var behandlingRepository: BehandlingRepository
@@ -330,7 +344,7 @@ internal class BehandlingHendelseFFOverforingTest : AbstractBehandleHendelseTest
         behandleHendelseService.behandleHendelse(hendelse)
         hentBehandling(behandlingsid).oppgaverOverførtEtterFFOpprettet.shouldNotBeNull()
         WireMock.resetAllRequests()
-        return hendelse.copy(endretTidspunkt = LocalDateTime.now().plusMinutes(1))
+        return hendelse.copy(type = BehandlingHendelseType.ENDRET, endretTidspunkt = LocalDateTime.now().plusMinutes(1))
     }
 
     @Test
@@ -421,5 +435,153 @@ internal class BehandlingHendelseFFOverforingTest : AbstractBehandleHendelseTest
 
         verifyOppgaveNotEndret()
         hentBehandling(behandlingsid).oppgaverOverførtEtterFFOpprettet.shouldNotBeNull()
+    }
+
+    @Test
+    fun `skal oppdatere hovedbehandlingen og den flyttede oppgaven ved enhetsbytte på hovedsaken`() {
+        val behandlingsid = 555569L
+        val oppgave = klargjørOppgaveFlyttetVedEnhetsbytte(behandlingsid, SAKSNUMMER, "654321")
+
+        behandleOppgaveHendelseService.behandleOppgaveHendelse(oppgave.toHendelse(OppgaveKafkaHendelse.Hendelse.Hendelsestype.OPPGAVE_ENDRET))
+
+        verifyOppgaveNotEndret()
+        val behandling = hentBehandling(behandlingsid)
+        behandling.enhet shouldBe ANNEN_ENHET
+        behandling.oppgave!!.oppgaver.associate { it.oppgaveId to it.enhet } shouldBe
+            mapOf(OPPGAVE_ID to ANNEN_ENHET, OPPGAVE_ID + 1 to ENHET_SOM_OPPRETTET_FF)
+    }
+
+    @Test
+    fun `skal ikke endre enheten på hovedbehandlingen eller søskenoppgaven når en annen sak flyttes`() {
+        val behandlingsid = 555570L
+        val oppgave = klargjørOppgaveFlyttetVedEnhetsbytte(behandlingsid, "654321", SAKSNUMMER)
+
+        behandleOppgaveHendelseService.behandleOppgaveHendelse(oppgave.toHendelse(OppgaveKafkaHendelse.Hendelse.Hendelsestype.OPPGAVE_ENDRET))
+
+        verifyOppgaveNotEndret()
+        val behandling = hentBehandling(behandlingsid)
+        behandling.enhet shouldBe ENHET_SOM_OPPRETTET_FF
+        behandling.oppgave!!.oppgaver.associate { it.oppgaveId to it.enhet } shouldBe
+            mapOf(OPPGAVE_ID to ANNEN_ENHET, OPPGAVE_ID + 1 to ENHET_SOM_OPPRETTET_FF)
+    }
+
+    private fun klargjørOppgaveFlyttetVedEnhetsbytte(behandlingsid: Long, flyttetSak: String, urørtSak: String): OppgaveData {
+        behandlingRepository.save(
+            Behandling(
+                behandlingsid = behandlingsid,
+                søknadsid = 123,
+                oppgave = BehandlingOppgave(
+                    oppgaver = setOf(
+                        BehandlingOppgaveDetaljer(flyttetSak, OPPGAVE_ID, ENHET_SOM_OPPRETTET_FF, 123),
+                        BehandlingOppgaveDetaljer(urørtSak, OPPGAVE_ID + 1, ENHET_SOM_OPPRETTET_FF, 456),
+                    ),
+                ),
+                status = BehandlingStatusType.UNDER_BEHANDLING,
+                mottattDato = LocalDate.parse("2020-06-01"),
+                enhet = ENHET_SOM_OPPRETTET_FF,
+            ),
+        )
+        testDataGenerator.opprettOppgave(
+            createOppgave(OPPGAVE_ID, journalpostId = "", oppgaveType = "BEH_SAK")
+                .copy(søknadsoppgave = true, tildeltEnhetsnr = ENHET_SOM_OPPRETTET_FF),
+        )
+        stubHentBehandlingDetaljer(behandlingsid)
+        val oppgave = søknadsoppgave(OPPGAVE_ID, behandlingsid, tilordnetRessurs = null, tildeltEnhetsnr = ANNEN_ENHET)
+            .copy(saksreferanse = flyttetSak, oppgavetype = "BEH_SAK", endretAv = "bidrag-oppgave")
+        stubHentOppgave(oppgave.id, oppgave)
+        return oppgave
+    }
+
+    @Test
+    fun `skal beholde eksisterende ufordelt oppgave på flyttet enhet mens nye FF-oppgaver overføres`() {
+        val behandlingsid = 555565L
+        val andreHendelse = førsteFFOverføring(behandlingsid)
+        val eksisterendeFlyttetOppgave =
+            søknadsoppgave(
+                id = OPPGAVE_ID,
+                behandlingsid = behandlingsid,
+                tilordnetRessurs = null,
+                tildeltEnhetsnr = "4833",
+            ).copy(endretAv = "bidrag-arbeidsflyt")
+        val oppgaveSomStyrerFFOverføring =
+            søknadsoppgave(
+                id = 556L,
+                behandlingsid = behandlingsid,
+                tilordnetRessurs = SAKSBEHANDLER_SOM_OPPRETTET_FF,
+                tildeltEnhetsnr = ENHET_SOM_OPPRETTET_FF,
+            )
+        val nyOppgave = søknadsoppgave(
+            id = 557L,
+            behandlingsid = behandlingsid,
+            tilordnetRessurs = null,
+            tildeltEnhetsnr = ANNEN_ENHET,
+        ).copy(endretAv = "bidrag-oppgave")
+        val oppgaver = listOf(eksisterendeFlyttetOppgave, oppgaveSomStyrerFFOverføring, nyOppgave)
+        stubHentOppgaveContaining(oppgaver, "metadataverdi" to behandlingsid.toString())
+        stubHentOppgaveContaining(oppgaver, "saksreferanse" to SAKSNUMMER)
+
+        behandleHendelseService.behandleHendelse(andreHendelse)
+
+        verify(0, patchRequestedFor(urlEqualTo("/oppgave/api/v1/oppgaver/$OPPGAVE_ID")))
+        val overførtRequest = getOppgaveEndretRequest(oppgaveId = nyOppgave.id)
+        overførtRequest.shouldNotBeNull()
+        overførtRequest.tilordnetRessurs shouldBe SAKSBEHANDLER_SOM_OPPRETTET_FF
+        overførtRequest.tildeltEnhetsnr shouldBe ENHET_SOM_OPPRETTET_FF
+    }
+
+    @Test
+    fun `skal utføre første FF-tilordning selv om oppgaven sist er endret av bidrag-oppgave`() {
+        val behandlingsid = 555566L
+        val hendelse = opprettHendelse(behandlingsid)
+        stubHentSak(opprettSakForBehandling(hendelse.barn.first()))
+        stubHentBehandlingDetaljer(behandlingsid)
+        val oppgave = søknadsoppgave(OPPGAVE_ID, behandlingsid, tilordnetRessurs = null, tildeltEnhetsnr = ANNEN_ENHET)
+            .copy(endretAv = "bidrag-oppgave")
+        stubHentOppgaveContaining(listOf(oppgave), "saksreferanse" to SAKSNUMMER)
+
+        behandleHendelseService.behandleHendelse(hendelse)
+
+        verifyOppgaveOverfortTilSaksbehandler(SAKSBEHANDLER_SOM_OPPRETTET_FF, ENHET_SOM_OPPRETTET_FF)
+        hentBehandling(behandlingsid).oppgaverOverførtEtterFFOpprettet.shouldNotBeNull()
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun `skal prøve nye FF-oppgaver på nytt etter delvis feil uten å lagre dem som kjente`() {
+        val behandlingsid = 555567L
+        val andreHendelse = førsteFFOverføring(behandlingsid)
+        val eksisterendeOppgave = søknadsoppgave(
+            OPPGAVE_ID,
+            behandlingsid,
+            tilordnetRessurs = SAKSBEHANDLER_SOM_OPPRETTET_FF,
+            tildeltEnhetsnr = ENHET_SOM_OPPRETTET_FF,
+        )
+        val førsteNyeOppgave = søknadsoppgave(557L, behandlingsid, tilordnetRessurs = null, tildeltEnhetsnr = ANNEN_ENHET)
+        val andreNyeOppgave = søknadsoppgave(558L, behandlingsid, tilordnetRessurs = null, tildeltEnhetsnr = ANNEN_ENHET)
+        stubHentOppgaveContaining(listOf(eksisterendeOppgave, førsteNyeOppgave, andreNyeOppgave))
+        stubFor(patch(urlEqualTo("/oppgave/api/v1/oppgaver/${andreNyeOppgave.id}")).willReturn(aResponse().withStatus(500)))
+
+        shouldThrow<HttpServerErrorException> {
+            behandleHendelseService.behandleHendelse(andreHendelse)
+        }
+
+        hentBehandling(behandlingsid).oppgave!!.oppgaver.map { it.oppgaveId } shouldBe listOf(OPPGAVE_ID)
+        verify(1, patchRequestedFor(urlEqualTo("/oppgave/api/v1/oppgaver/${førsteNyeOppgave.id}")))
+
+        val alleredeTilordnetOppgave = førsteNyeOppgave.copy(
+            tilordnetRessurs = SAKSBEHANDLER_SOM_OPPRETTET_FF,
+            tildeltEnhetsnr = ENHET_SOM_OPPRETTET_FF,
+        )
+        stubHentOppgaveContaining(listOf(eksisterendeOppgave, alleredeTilordnetOppgave, andreNyeOppgave))
+        stubFor(patch(urlEqualTo("/oppgave/api/v1/oppgaver/${andreNyeOppgave.id}")).willReturn(aResponse().withStatus(200)))
+
+        behandleHendelseService.behandleHendelse(andreHendelse)
+
+        val overførtRequest = getOppgaveEndretRequest(oppgaveId = andreNyeOppgave.id)
+        overførtRequest.shouldNotBeNull()
+        overførtRequest.tilordnetRessurs shouldBe SAKSBEHANDLER_SOM_OPPRETTET_FF
+        overførtRequest.tildeltEnhetsnr shouldBe ENHET_SOM_OPPRETTET_FF
+        verify(1, patchRequestedFor(urlEqualTo("/oppgave/api/v1/oppgaver/${førsteNyeOppgave.id}")))
+        hentBehandling(behandlingsid).oppgave!!.oppgaver.map { it.oppgaveId }.toSet() shouldBe setOf(OPPGAVE_ID, 557L, 558L)
     }
 }

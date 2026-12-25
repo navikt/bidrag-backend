@@ -23,7 +23,7 @@ import no.nav.bidrag.transport.dokument.JournalpostDto
 import no.nav.bidrag.transport.dokument.JournalpostHendelse
 import no.nav.bidrag.transport.dokument.JournalpostResponse
 import no.nav.bidrag.transport.dokument.JournalpostStatus
-import no.nav.bidrag.transport.dokument.Sporingsdata
+import no.nav.bidrag.transport.felles.Sporingsdata
 import no.nav.bidrag.transport.organisasjon.EnhetDto
 import no.nav.bidrag.transport.sak.BidragssakDto
 import no.nav.bidrag.transport.sak.RolleDto

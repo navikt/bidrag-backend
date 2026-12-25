@@ -41,6 +41,61 @@ class OppgaveClientTest {
     private val restClient = RestClient.builder(restTemplate).build()
     private val oppgaveClient = OppgaveClient(restClient)
 
+    @Test
+    fun `henter alle sider for saken uten temaavgrensning`() {
+        val første = oppgaveDto.copy(id = EksternOppgaveId(1))
+        val andre = oppgaveDto.copy(id = EksternOppgaveId(2))
+        listOf(første, andre).forEachIndexed { offset, oppgave ->
+            mockServer.expect(requestTo(startsWith("/api/v1/oppgaver?")))
+                .andExpect(queryParam("saksreferanse", "1234567"))
+                .andExpect(queryParam("statuskategori", "AAPEN"))
+                .andExpect(queryParam("offset", offset.toString()))
+                .andExpect { request -> assertThat(request.uri.query).doesNotContain("tema=") }
+                .andRespond(
+                    withStatus(HttpStatus.OK).contentType(MediaType.APPLICATION_JSON)
+                        .body(objectMapper.writeValueAsString(no.nav.bidrag.oppgave.consumer.oppgaveapi.model.SokOppgaverResponse(2, listOf(oppgave)))),
+                )
+        }
+
+        assertThat(oppgaveClient.hentAlleÅpneOppgaverForSak("1234567")).containsExactly(første, andre)
+        mockServer.verify()
+    }
+
+    @Test
+    fun `tom side for alle oppgaver er hentet gir feil`() {
+        mockServer.expect(requestTo(startsWith("/api/v1/oppgaver?")))
+            .andRespond(withStatus(HttpStatus.OK).contentType(MediaType.APPLICATION_JSON).body("""{"antallTreffTotalt":2,"oppgaver":[]}"""))
+
+        assertThatThrownBy { oppgaveClient.hentAlleÅpneOppgaverForSak("1234567") }
+            .isInstanceOf(org.springframework.web.server.ResponseStatusException::class.java)
+        mockServer.verify()
+    }
+
+    @Test
+    fun `manglende body gir feil og ikke tomt sokeresultat`() {
+        mockServer.expect(requestTo(startsWith("/api/v1/oppgaver?")))
+            .andRespond(withStatus(HttpStatus.NO_CONTENT))
+
+        assertThatThrownBy { oppgaveClient.hentAlleÅpneOppgaverForSak("1234567") }
+            .isInstanceOf(org.springframework.web.server.ResponseStatusException::class.java)
+        mockServer.verify()
+    }
+
+    @Test
+    fun `mappesok henter alle sider`() {
+        (0..1).forEach { offset ->
+            mockServer.expect(requestTo(startsWith("/api/v1/mapper?")))
+                .andExpect(queryParam("offset", offset.toString()))
+                .andRespond(
+                    withStatus(HttpStatus.OK).contentType(MediaType.APPLICATION_JSON)
+                        .body("""{"antallTreffTotalt":2,"mapper":[{"id":${offset + 1},"navn":"Mappe"}]}"""),
+                )
+        }
+
+        assertThat(oppgaveClient.hentMapper("4812", "BID").map { it.id }).containsExactly(1L, 2L)
+        mockServer.verify()
+    }
+
     // ==================== opprettOppgave tests ====================
 
     @Test

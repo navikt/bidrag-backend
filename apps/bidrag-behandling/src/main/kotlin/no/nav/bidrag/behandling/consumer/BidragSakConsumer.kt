@@ -40,7 +40,11 @@ class BidragSakConsumer(
 
     @BrukerCacheable(SAK_CACHE)
     @Retryable(maxAttempts = 3, backoff = Backoff(delay = 500, maxDelay = 1500, multiplier = 2.0))
-    override fun hentSak(saksnr: String): BidragssakDto {
+    override fun hentSak(saksnr: String): BidragssakDto = lesSak(saksnr)
+
+    fun hentSakUtenCache(saksnr: String): BidragssakDto = lesSak(saksnr)
+
+    private fun lesSak(saksnr: String): BidragssakDto {
         try {
             return getForNonNullEntity(createUri("/bidrag-sak/sak/$saksnr"))
         } catch (e: HttpStatusCodeException) {

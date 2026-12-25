@@ -82,7 +82,7 @@ class HendelseConfiguration {
                 val offset = rec.offset()
                 val topic = rec.topic()
                 val partition = rec.partition()
-                val errorMessage = "Håndtering av Kafka melding feilet. Nøkkel $key, partition $partition, topic $topic og offset $offset. Melding som feilet: $value"
+                val errorMessage = "Håndtering av Kafka melding feilet. Nøkkel $key, partition $partition, topic $topic og offset $offset"
                 secureLogger.error(e) { errorMessage }
                 // IdentIkkeKjentIPdlException håndteres eksplisitt: PDL gir samme svar ved et nytt forsøk, så meldingen skal ikke prøves på nytt.
                 val ikkeRetryable =

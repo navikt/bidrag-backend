@@ -12,10 +12,17 @@ import org.springframework.http.HttpStatusCode
 import org.springframework.retry.annotation.Backoff
 import org.springframework.retry.annotation.Retryable
 import org.springframework.stereotype.Component
+import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.RestTemplate
 import org.springframework.web.util.UriComponentsBuilder
 import java.net.URI
+
+data class FlyttSøknaderVedEnhetsbytteRequest(
+    val saksnummer: String,
+    val fraEnheter: Set<String>,
+    val tilEnhet: String,
+)
 
 @Component
 class BidragBBMConsumer(
@@ -43,5 +50,18 @@ class BidragBBMConsumer(
         } else {
             throw e
         }
+    }
+
+    @Retryable(
+        value = [Exception::class],
+        exclude = [HttpClientErrorException::class],
+        maxAttempts = 3,
+        backoff = Backoff(delay = 200, maxDelay = 1000, multiplier = 2.0),
+    )
+    fun flyttSøknaderVedEnhetsbytte(request: FlyttSøknaderVedEnhetsbytteRequest) {
+        postForEntity<Unit>(
+            bidragBBMUri.pathSegment("enhetsbytte").build().toUri(),
+            request,
+        )
     }
 }

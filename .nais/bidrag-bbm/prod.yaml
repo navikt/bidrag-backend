@@ -9,6 +9,8 @@ env:
   DB_NAME: DB2
   BBM_DB_SCHEMA: BI460P
   BISYS_DB_SCHEMA: BI464P
+  BIDRAG_SAK_URL: https://bidrag-sak.intern.nav.no
+  BIDRAG_SAK_SCOPE: prod-fss.bidrag.bidrag-sak
   JAVA_TOOL_OPTIONS: -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/tmp -XX:MaxRAMPercentage=80.0
   BIDRAG_PERSON_URL: https://bidrag-person.intern.nav.no/bidrag-person
   BIDRAG_PERSON_SCOPE: prod-fss.bidrag.bidrag-person
@@ -20,6 +22,9 @@ azure_access_inbound:
   - application: bidrag-arbeidsflyt
     namespace: bidrag
     cluster: prod-gcp
+    permissions:
+      roles:
+        - "flytt-soknader"
   - application: bidrag-dokument-forsendelse
     namespace: bidrag
     cluster: prod-gcp
@@ -34,3 +39,5 @@ azure_access_inbound:
     cluster: prod-gcp
 database:
   secret_name: bidrag-bbm-db
+outbound-access-apps:
+  - bidrag-sak
