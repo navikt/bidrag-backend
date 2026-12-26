@@ -1,6 +1,6 @@
 # Copilot-instruksjoner for kodegjennomgang i bidrag-backend
 
-Copilot code review leser også `AGENTS.md`. Den inneholder fellesregler for konvensjoner, perioder og beløp, sikkerhet, ytelse og testing. Denne filen legger bare til det som gjelder kodegjennomgang.
+Copilot code review leser også `AGENTS.md`, som lenker videre til fellesregler for konvensjoner, perioder og beløp, sikkerhet, ytelse og testing i `agents/`. Denne filen legger bare til det som gjelder kodegjennomgang.
 
 ## Hvordan skrive kommentarer
 
@@ -44,7 +44,7 @@ Feilene som betyr mest her, endrer hva folk betaler eller mottar, eller eksponer
 
 ## Sikkerhetsfikser (CodeQL)
 
-- Flagg fikser som bare legger til en boolsk `require()`/`check()` eller en nekteliste uten å utlede en sanert verdi (se `AGENTS.md`), eller som demper et varsel uten å håndtere de upålitelige inndataene.
+- Flagg fikser som bare legger til en boolsk `require()`/`check()` eller en nekteliste uten å utlede en sanert verdi (se `agents/security.md`), eller som demper et varsel uten å håndtere de upålitelige inndataene.
 
 ## Infrastruktur
 

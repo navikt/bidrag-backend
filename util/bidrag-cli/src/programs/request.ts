@@ -17,7 +17,7 @@ export default function init(program: Command) {
       config.set("env", options.q2 ? "q2" : "q1");
       const file = await FileService.readFile(configPath);
       const jsonData = JSON.parse(file) as RequestOption;
-      const result = await RestService.execute(jsonData);
-      console.log("Got respons from request: ", result);
+      await RestService.execute(jsonData);
+      console.log("Request completed successfully");
     });
 }

@@ -37,145 +37,48 @@ libs/bidrag-felles/        # Delte moduler (bidrag-domene, bidrag-transport, bid
 libs/bidrag-beregn-felles/ # Delt beregningslogikk
 .nais/<app>/               # Nais-manifester og miljøkonfigurasjon (q1, q2, prod)
 .github/workflows/         # Én workflow per app: detect_changes → bygg_og_test → deploy_q1/q2/prod
+agents/                    # Fagspesifikke regler og eksempler for agenter
 ```
 
-## Konvensjoner
+## Ufravikelige regler
 
-- Hold endringer små og avgrensede. Ikke endre navn på, omstrukturer eller reformater fungerende kode utenfor oppgaven.
-- Følg eksisterende mønstre i appen du endrer.
-- Bruk guard clauses og `require`/`check`. Foretrekk `val`, data classes og null-sikkerhet fremfor `!!`.
-- Bruk konstanter eller enums, ikke magiske tall eller strenger.
-- Gjenbruk hjelpefunksjoner fra `bidrag-commons` og `bidrag-domene` i stedet for å kopiere dem.
-- Ikke svelg feil. Kast et spesifikt unntak, bruk appens eksisterende feilhjelpere (for eksempel `ugyldigForespørsel(...)` i bidrag-behandling) eller `bidrag-backend-feilhandtering`. Kafka-lyttere må la feil propagere slik at retry fungerer.
-- Ikke commit utkommentert kode eller TODO-er uten et Favro-kort.
-- Legg avhengighetsversjoner som properties i appens egen `pom.xml`, ikke i rot-POM-en.
-- Flyway: endre aldri en migrasjon som allerede har kjørt. Følg appens eksisterende versjonsformat.
+- **Personopplysninger:** fnr, aktørId, navn og adresser skal kun til `secureLogger`, aldri til vanlige logger, unntak eller feilresponser.
+- **Tilgangskontroll:** alle kontrollere skal ha `@Protected` eller `@ProtectedWithClaims` (begrunn `@Unprotected` i kommentar), og person-/saksdata skal sjekkes via tilgangskontroll.
+- **Perioder og beløp:** skill mellom inklusiv `tom` og eksklusiv `til`, håndter `til = null` eksplisitt, sammenlign `BigDecimal` med `compareTo` og angi alltid `RoundingMode`.
+- **SQL og inndata:** bruk bind-parametere i SQL og `@Valid` på DTO-er/Kafka-payloads uten `${validatedValue}` i feilmeldinger.
+- **Feil og Flyway:** ikke svelg unntak (spesielt i Kafka-lyttere), og endre aldri en Flyway-migrasjon som allerede har kjørt.
 
-```kotlin
-// ❌ Svelger feilen, og kalleren ser ikke at noe gikk galt
-try {
-    vedtakConsumer.hentVedtak(vedtaksid)
-} catch (e: Exception) {
-    log.error(e) { "Feil" }
-    null
-}
+## Dokumentasjon i `agents/`
 
-// ✅ Håndterer det forventede tilfellet og lar andre feil propagere
-try {
-    vedtakConsumer.hentVedtak(vedtaksid)
-} catch (e: HttpClientErrorException.NotFound) {
-    null
-}
-```
+Les relevante filer før du endrer kode eller gjennomgår en PR:
 
-## Perioder og beløp
+| Fil | Les når du ... |
+|---|---|
+| [agents/conventions.md](agents/conventions.md) | skriver eller endrer Kotlin-kode, feilhåndtering, `pom.xml` eller Flyway-migrasjoner |
+| [agents/periods-and-amounts.md](agents/periods-and-amounts.md) | jobber med datoer, perioder (`til`/`tom`, `til = null`), `BigDecimal` eller avrunding |
+| [agents/calculation.md](agents/calculation.md) | jobber med beregning, `sluttberegning`, stønadsperioder, periodisering eller grunnlagstrær |
+| [agents/security.md](agents/security.md) | endrer logging, autentisering, tilgangskontroll, validering, SQL, CodeQL-funn eller GitHub Actions |
+| [agents/performance.md](agents/performance.md) | skriver JPA-spørringer, `@Transactional`, `@Cacheable`, `@Retryable` eller kall i løkker |
+| [agents/testing.md](agents/testing.md) | skriver eller oppdaterer tester |
+| [agents/pull-requests.md](agents/pull-requests.md) | oppretter eller oppdaterer en pull request |
 
-Feil i perioder og beløp endrer hva folk betaler eller mottar. Vær streng her.
-
-- Sjekk om `til`/`tom` er inklusiv eller eksklusiv der verdien kommer fra. Kildene varierer: en vedtaksperiodes `til` er eksklusiv (første måned etter perioden), mens en manuelt registrert `tom` er inklusiv (siste dag i perioden). Ikke sammenlign eller bland dem uten å konvertere.
-- Behandle `til = null` som en åpen periode. Håndter det eksplisitt ved sammenligning, overlapp og sortering.
-- Sammenlign `BigDecimal`-verdier med `compareTo`, ikke `==`. `BigDecimal("1.0") == BigDecimal("1.00")` gir `false`.
-- Angi alltid `RoundingMode` eksplisitt når du deler eller runder av.
-
-```kotlin
-// vedtaksperiode.til er eksklusiv: til = 2025-04 betyr at perioden slutter 2025-03-31
-
-// ❌ Gir 2025-04-30: perioden får én måned for mye
-val tom = vedtaksperiode.til?.atEndOfMonth()
-
-// ✅ Gir 2025-03-31
-val tom = vedtaksperiode.til?.minusMonths(1)?.atEndOfMonth()
-
-// ❌ Avhenger av skala
-if (beløp == BigDecimal.ZERO) return
-
-// ✅
-if (beløp.compareTo(BigDecimal.ZERO) == 0) return
-```
-
-## Sikkerhet
-
-- Ikke legg secrets, tokens eller passord i kode, `application*.yaml`, tester eller `.nais/*.yaml`. Secrets kommer fra Nais/Azure.
-- Personopplysninger (fnr, aktørId, navn, adresser) skal kun til `secureLogger` (team-logs). De må aldri havne i vanlige logger, unntaksmeldinger eller feilresponser.
-- Ikke logg tokens, headere eller hele request-/response-bodies.
-- Alle kontrollere skal ha `@Protected` eller `@ProtectedWithClaims`. Hvis du bruker `@Unprotected`, forklar hvorfor i en kommentar. Tilgang til person- og saksdata må gå gjennom tilgangskontroll (for eksempel `tilgangskontrollService.sjekkTilgangBehandling(...)`).
-- Valider inndata på DTO-er og Kafka-payloads med `@Valid` og Jakarta-constraints. Valideringsmeldinger må ikke gjenta inndataene (`${validatedValue}`).
-- SQL skal bruke bind-parametere, aldri strengkonkatenasjon.
-- CodeQL-fikser: en boolsk `require()` eller en nekteliste sanerer ikke inndata. Utled en ny verdi, for eksempel `Regex(...).matchEntire(value)?.value`.
-- Pinn GitHub Actions til en commit-SHA. Ikke bruk `pull_request_target`.
-
-```kotlin
-// ❌ fnr i vanlig logg, og SQL bygget fra inndata
-log.info { "Henter stønad for $fnr" }
-jdbcTemplate.query("SELECT * FROM stonad WHERE skyldner = '$fnr'", mapper)
-
-// ✅
-log.info { "Henter stønad for saksnummer=$saksnummer" }
-secureLogger.info { "Henter stønad for $fnr" }
-jdbcTemplate.query("SELECT * FROM stonad WHERE skyldner = ?", mapper, fnr)
-```
-
-## Ytelse
-
-- Unngå N+1-spørringer: ikke kall et repository eller `RestTemplate` inne i `map`/`forEach`. Bruk fetch joins, `@EntityGraph` eller batch-oppslag. Ikke legg `FetchType.EAGER` på samlinger.
-- Ikke gjør eksterne kall eller send Kafka-meldinger inne i en lang `@Transactional`-metode.
-- `@Transactional`, `@Cacheable` og `@Retryable` har ingen effekt når en metode kaller en annen metode i samme klasse.
-- Bruk paginering eller en grense på spørringer mot store tabeller.
-- Sjekk nøkkel og TTL på `@Cacheable`. En cache må aldri dele én brukers data med en annen bruker.
-- Lukk strømmer og responser. Ikke bruk `runBlocking` på request-tråder.
-
-```kotlin
-// ❌ Én spørring per barn
-barn.map { grunnlagRepository.findByRolleId(it.id) }
-
-// ✅ Én spørring for alle barna
-grunnlagRepository.findAllByRolleIdIn(barn.map { it.id })
-```
-
-## Testing
-
-- Ny logikk og bugfikser skal ha tester. Dekk `null`, tomme lister, overlappende og åpne perioder (`til = null`) og grensedatoer som første og siste dag i en måned.
-- Gi tester norske navn med backticks og strukturer dem som Given/When/Then.
-- Bruk Kotest-matchere (`shouldBe`, `shouldHaveSize`), ikke `assertTrue(x != null)`.
-- Mock eksterne tjenester (WireMock, MockK). Ikke mock domenelogikk.
-- Tester må være uavhengige og deterministiske. Ikke bruk `LocalDate.now()` uten en fast klokke eller en fast dato som inndata.
-- Verktøy: JUnit 5, Kotest, MockK/mockito-kotlin, WireMock, H2/Testcontainers.
-
-```kotlin
-@Test
-fun `skal returnere tom liste når stønad mangler`() {
-    // Given
-    every { stønadRepository.finnStønad(any()) } returns null
-
-    // When
-    val perioder = stønadService.hentPerioder(saksnummer)
-
-    // Then
-    perioder.shouldBeEmpty()
-}
-```
-
-## Pull requests
-
-- Fyll ut alle seksjoner i `.github/pull_request_template.md`. Lenk til Favro-kortet og kryss av hvert punkt i sjekklisten, eller forklar hvorfor det ikke gjelder.
-- Skriv PR-tittel og beskrivelse på norsk bokmål. Beskriv hva endringen løser for brukeren, ikke bare hvilke filer som er endret.
-- Én PR per oppgave. Legg urelaterte fikser i en egen PR.
+For filspesifikke mønstre, se også `.github/instructions/` (`kotlin-spring`, `testing-kotlin`, `database`, `docker`, `security-owasp`).
 
 ## Grenser
 
-### ✅ Alltid
+### Alltid
 
 - Kjør tester og ktlint for modulene du har endret
 - Valider all ekstern inndata
 
-### ⚠️ Spør først
+### Spør først
 
 - Endre autentisering eller autorisasjon
 - Legge til en ny avhengighet
 - Endre databaseskjemaet
 - Endre en REST- eller Kafka-kontrakt (DTO-er i `bidrag-transport`/`bidrag-domene`)
 
-### 🚫 Aldri
+### Aldri
 
 - Committe secrets eller påloggingsopplysninger
 - Hoppe over inndatavalidering ved eksterne grenser
