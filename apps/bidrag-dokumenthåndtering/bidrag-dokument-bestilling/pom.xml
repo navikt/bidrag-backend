@@ -18,20 +18,20 @@
   <packaging>jar</packaging>
 
   <properties>
-    <mockk.version>1.14.12</mockk.version>
-    <nav-token-support.version>7.1.0</nav-token-support.version>
+    <mockk.version>1.14.13</mockk.version>
+    <nav-token-support.version>7.1.10</nav-token-support.version>
     <spring-retry.version>2.0.13</spring-retry.version>
     <kotlin-logging-jvm.version>8.0.7</kotlin-logging-jvm.version>
-    <springdoc-openapi-ui.version>3.2.0</springdoc-openapi-ui.version>
+    <springdoc-openapi-ui.version>3.3.0</springdoc-openapi-ui.version>
     <logback-encoder.version>9.0</logback-encoder.version>
-    <wiremock-spring-boot.version>4.4.3</wiremock-spring-boot.version>
-    <wiremock-standalone.version>3.13.2</wiremock-standalone.version>
+    <wiremock-spring-boot.version>4.4.5</wiremock-spring-boot.version>
+    <wiremock-standalone.version>3.13.3</wiremock-standalone.version>
     <springmockk.version>5.0.1</springmockk.version>
-    <kotest.version>6.2.7</kotest.version>
-    <swagger-annotations.version>2.2.55</swagger-annotations.version>
-    <google-cloud-libraries-bom.version>26.93.0</google-cloud-libraries-bom.version>
-    <artemis.version>2.57.0</artemis.version>
-    <mq-jms-spring-boot-starter.version>4.1.2</mq-jms-spring-boot-starter.version>
+    <kotest.version>6.3.0</kotest.version>
+    <swagger-annotations.version>2.2.56</swagger-annotations.version>
+    <google-cloud-libraries-bom.version>26.97.0</google-cloud-libraries-bom.version>
+    <artemis.version>2.58.0</artemis.version>
+    <mq-jms-spring-boot-starter.version>4.2.1</mq-jms-spring-boot-starter.version>
     <bouncycastle.version>1.87</bouncycastle.version>
   </properties>
 

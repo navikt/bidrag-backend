@@ -19,22 +19,22 @@
     <description>Backend NAIS for bidrag-dokument-journalpost, henter metadata fra midlertidig brevlager (bisys)</description>
 
     <properties>
-        <nav-token-support.version>7.1.0</nav-token-support.version>
-        <springdoc-openapi-ui.version>3.2.0</springdoc-openapi-ui.version>
+        <nav-token-support.version>7.1.10</nav-token-support.version>
+        <springdoc-openapi-ui.version>3.3.0</springdoc-openapi-ui.version>
         <okhttp.version>5.5.1</okhttp.version>
         <jakarta.xml.ws-api.version>4.0.3</jakarta.xml.ws-api.version>
         <jaxws.version>4.0.5</jaxws.version>
         <db2.db2jcc4.version>10.5fp6</db2.db2jcc4.version>
         <ibm-mq-jakarta-client.version>10.0.1.0</ibm-mq-jakarta-client.version>
-        <wiremock-spring-boot.version>4.4.3</wiremock-spring-boot.version>
+        <wiremock-spring-boot.version>4.4.5</wiremock-spring-boot.version>
         <springmockk.version>5.0.1</springmockk.version>
-        <mockk.version>1.14.12</mockk.version>
-        <kotest.version>6.2.7</kotest.version>
-        <swagger-annotations.version>2.2.55</swagger-annotations.version>
+        <mockk.version>1.14.13</mockk.version>
+        <kotest.version>6.3.0</kotest.version>
+        <swagger-annotations.version>2.2.56</swagger-annotations.version>
         <!-- Egne versjoner for avhengigheter som ikke finnes i root-pom -->
-        <artemis.version>2.57.0</artemis.version>
+        <artemis.version>2.58.0</artemis.version>
         <commons-io.version>2.22.0</commons-io.version>
-        <cxf-spring-boot-starter-jaxws.version>4.2.4</cxf-spring-boot-starter-jaxws.version>
+        <cxf-spring-boot-starter-jaxws.version>4.2.5</cxf-spring-boot-starter-jaxws.version>
         <bouncycastle.version>1.87</bouncycastle.version>
     </properties>
 
